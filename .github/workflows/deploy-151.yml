@@ -47,6 +47,7 @@ jobs:
           python3 deploy/151/wait_for_ci.py "$GITHUB_SHA"
           --self "Deploy 151" --timeout 2700
           --required "Studio CI" --required "Research CI" --required "Translate CI"
+          --required "Editor CI" --required "Portable Team skills"
 
   deploy:
     name: Deploy to 151

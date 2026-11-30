@@ -24,14 +24,12 @@ compose-проект `editorteam` на сервере 151. Ручной запу
 ## Как работает пайплайн
 
 1. **CI gate** (GitHub-hosted, `ubuntu-latest`). Ждёт workflow runs этого
-   коммита. Обязательные — Studio CI, Research CI, Translate CI: если какой-то
-   из них запускался и упал, деплой отменяется. Падение прочих (Editor CI,
-   Portable Team skills) выводится предупреждением и деплой не блокирует:
-   на 2026-11-16 они красные по причинам вне деплоя (ruff format, ожидание
-   Docker E2E, Windows-тест пакетов), а от поломки сервиса защищают
-   health-check и откат в `deploy.sh`. Когда Editor CI снова станет зелёным,
-   добавьте `--required "Editor CI"` в `deploy-151.yml`. При ручном запуске
-   gate можно пропустить флагом `skip_ci_gate`.
+   коммита. Обязательные — Studio CI, Research CI, Translate CI, Editor CI и
+   Portable Team skills: если какой-то из них запускался и упал, деплой
+   отменяется. Editor CI и Portable Team skills стали обязательными
+   2026-11-30, когда их снова починили (ruff format, Docker E2E с проверками
+   владельца у критика, UTF-8 вывод на Windows). При ручном запуске gate
+   можно пропустить флагом `skip_ci_gate`.
 2. **Деплой** (self-hosted `[self-hosted, manacost-151]`). Раннер делает
    sparse-checkout `deploy/151` и запускает `deploy.sh "$GITHUB_SHA"`. Скрипт
    работает над `/srv/projects/web/ManacostTeam`:
