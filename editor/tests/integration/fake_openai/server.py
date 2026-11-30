@@ -125,6 +125,12 @@ def _review(payload: dict[str, Any], system: str, repair: bool) -> dict[str, Any
                 for b in payload["structure_assignment"]["blocks"]
             ],
         },
+        # The gateway assigns the owner rubric in the payload; mirror the Go
+        # reviewfixture and clear every assigned owner category.
+        "owner_checks": [
+            {**check(identifier), "reason": "Synthetic owner rubric for unrelated gates."}
+            for identifier in payload.get("owner_review_assignment") or []
+        ],
         "logic_checks": [
             check(identifier)
             for identifier in (
