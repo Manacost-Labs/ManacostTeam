@@ -55,10 +55,11 @@ def paragraphs(text, min_words=25):
 class Archive:
     """Обратный индекс по абзацам архива с весами IDF: редкие слова важнее частых."""
 
-    def __init__(self):
+    def __init__(self, records=None):
+        """`records` — (путь, метаданные, тело); по умолчанию одобренный корпус."""
         self.docs = []  # (имя, абзац, Counter, metadata)
         self.df = Counter()
-        for f, meta, body in C.corpus_records():
+        for f, meta, body in C.corpus_records() if records is None else records:
             name = re.sub(r"^\d+_", "", f.stem)[:52]
             for p in paragraphs(body):
                 tf = Counter(words(p))

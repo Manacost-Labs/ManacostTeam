@@ -214,3 +214,75 @@ def test_legacy_exemplar_fallback_keeps_game_genre_author_and_self_exclusion(mon
     assert server.style_examples("исходник", "news")[0] == []
     assert server.style_examples("исходник", "constructed-guide", author="other")[0] == []
     assert server.style_examples(CALM, "constructed-guide")[0] == []
+
+
+# ── R15: Поля сражений берут образцы из одобренного corpus-bg ────────────
+
+BG_MANIFEST = ROOT / "corpus-bg" / "manifest.json"
+BG_QUERY = (
+    "Наги на Полях сражений раскрываются, когда в таверне хватает заклинаний: каждое "
+    "заклинание таверны усиливает существ на столе, поэтому золотые наги быстро растут. "
+    "Механизмы с божественным щитом сильнее в начале, но к седьмому ходу без тройки и "
+    "уровня таверны композиция отстает, потому что противники уже собрали свои сборки."
+)
+
+
+def _bg_guides() -> list[dict]:
+    import json
+
+    return json.loads(BG_MANIFEST.read_text(encoding="utf-8"))["guides"]
+
+
+@pytest.fixture(scope="module")
+def has_bg_corpus() -> None:
+    if not BG_MANIFEST.exists() or not any(g["status"] == "approved" for g in _bg_guides()):
+        pytest.skip("одобренного corpus-bg нет")
+
+
+def test_battlegrounds_profiles_get_approved_bg_examples_not_deck_guides(has_bg_corpus):
+    approved = {g["id"]: g for g in _bg_guides() if g["status"] == "approved"}
+    for profile in ("battlegrounds-guide", "battlegrounds-tierlist"):
+        result = server.corpus_examples(BG_QUERY, "hearthstone", profile, author="manacost")
+        assert result["examples"], profile
+        assert result["corpus_version"].startswith("corpus-bg/")
+        for item in result["examples"]:
+            doc_id = item["id"].split("#")[0]
+            assert doc_id in approved, item["id"]
+            assert item["author"] == approved[doc_id]["author"]
+            assert item["author"] in {"Alexey", "Zulutan"}
+
+
+def test_battlegrounds_style_examples_skip_constructed_exemplars(has_bg_corpus):
+    approved = {g["id"] for g in _bg_guides() if g["status"] == "approved"}
+    examples, source = server.style_examples(BG_QUERY, "battlegrounds-guide")
+    assert examples
+    assert all(item["name"].split("#")[0] in approved for item in examples), source
+    # без совпадений в corpus-bg запасной пул гайдов по колодам не подставляется
+    other = server.style_examples(BG_QUERY, "battlegrounds-guide", author="кто-то")[0]
+    assert other == []
+
+
+def test_bg_author_filter_uses_manifest_authors(has_bg_corpus):
+    alexey = server.corpus_examples(BG_QUERY, "hearthstone", "battlegrounds-guide", author="alexey")
+    assert alexey["examples"]
+    assert {item["author"] for item in alexey["examples"]} == {"Alexey"}
+    nobody = server.corpus_examples(BG_QUERY, "hearthstone", "battlegrounds-guide", author="кто-то")
+    assert nobody["examples"] == []
+
+
+def test_bg_copy_guard_excludes_own_document(has_bg_corpus):
+    guide = next(g for g in _bg_guides() if g["status"] == "approved")
+    body = server._scripts().body(ROOT / guide["path"])
+    whole = server.corpus_examples(body, "hearthstone", "battlegrounds-guide")
+    assert all(not item["id"].startswith(guide["id"] + "#") for item in whole["examples"])
+    excluded = server.corpus_examples(
+        BG_QUERY, "hearthstone", "battlegrounds-guide", exclude_hash=server._content_hash(body)
+    )
+    assert all(not item["id"].startswith(guide["id"] + "#") for item in excluded["examples"])
+
+
+def test_constructed_guide_does_not_get_bg_examples(has_corpus: None) -> None:
+    examples = server.corpus_examples(QUERY, "hearthstone", "constructed-guide")["examples"]
+    assert examples
+    assert not any(item["id"].startswith("bg-") for item in examples)
+    assert all(item["author"] == "manacost" for item in examples)

@@ -822,6 +822,63 @@ def _archive(corpus_version: str):
     return C.sibling("echo").Archive()
 
 
+# Поля сражений: образцы только из одобренного corpus-bg, а не гайды по колодам
+# общего корпуса (docs/PUBLICATION_CONTEXT.md).
+BG_CORPUS = "corpus-bg"
+
+
+def _bg_profile(profile: str | None) -> bool:
+    return str(profile or "").strip().lower().startswith("battlegrounds-")
+
+
+def _bg_manifest() -> dict:
+    path = ROOT / BG_CORPUS / "manifest.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _bg_version() -> str:
+    return f"{BG_CORPUS}/{_bg_manifest().get('current_version', 'none')}"
+
+
+def _bg_authors() -> frozenset[str]:
+    """Авторы Manacost из манифеста corpus-bg (строчными), без «unknown»."""
+    names = {str(item.get("author") or "").strip() for item in _bg_manifest().get("guides", [])}
+    return frozenset(n.lower() for n in names if n and n.lower() != "unknown")
+
+
+@lru_cache(maxsize=2)
+def _bg_records(version: str) -> tuple:
+    """Одобренные документы corpus-bg: (путь, метаданные, тело)."""
+    C = _scripts()
+    records = []
+    for item in _bg_manifest().get("guides", []):
+        if item.get("status") != "approved":
+            continue
+        path = ROOT / item["path"]
+        if not path.exists():
+            continue
+        meta, text = C.read_document(path)
+        records.append((path, {**meta, **item, "corpus_status": "approved"}, text))
+    return tuple(records)
+
+
+@lru_cache(maxsize=2)
+def _bg_archive(version: str):
+    records = _bg_records(version)
+    return _scripts().sibling("echo").Archive(records) if records else None
+
+
+@lru_cache(maxsize=2)
+def _bg_document_hashes(version: str) -> dict[str, str]:
+    return {
+        str(meta.get("id", path.stem)): _content_hash(body)
+        for path, meta, body in _bg_records(version)
+    }
+
+
 def _good_example(text: str) -> bool:
     C = _scripts()
     words = len(text.split())
@@ -914,24 +971,30 @@ def corpus_examples(
     если он задан. Сам редактируемый текст исключается по хешу документа,
     по хешу абзаца и по вложенности. Возвращаются только выдержки: полный
     текст статьи наружу не уходит.
+
+    Профили battlegrounds-* ищут только в одобренных документах corpus-bg;
+    автор «manacost» там — любой автор Manacost из манифеста corpus-bg.
     """
     C = _scripts()
-    version = _corpus_version()
+    want_profile = str(profile or "").lower()
+    bg = _bg_profile(want_profile)
+    version = _bg_version() if bg else _corpus_version()
     out = {"status": "ok", "examples": [], "corpus_version": version}
     if not text or not str(text).strip():
         return out
     want_game = str(game or G.DEFAULT).lower()
-    want_profile = str(profile or "").lower()
     want_family = GENRE_FAMILIES.get(want_profile, want_profile) or GENRE_FAMILIES.get(
         str(genre or "").lower(), str(genre or "").lower()
     )
-    archive = _archive(version)
+    archive = _bg_archive(version) if bg else _archive(version)
     if archive is None:
         return out
+    want_author = str(author or "").strip().lower()
+    authors = _bg_authors() if bg and want_author == "manacost" else frozenset({want_author})
     limit = max(1, min(int(limit or RETRIEVAL_MAX), RETRIEVAL_MAX))
     query_hash = _content_hash(text)
     query_norm = _content_norm(text)
-    doc_hashes = _document_hashes(version)
+    doc_hashes = _bg_document_hashes(version) if bg else _document_hashes(version)
     echo = C.sibling("echo")
     queries = list(dict.fromkeys(C.paragraphs(text, min_words=25))) or [str(text)[:1500]]
     best: dict[str, dict] = {}
@@ -961,7 +1024,7 @@ def corpus_examples(
                 if GENRE_FAMILIES.get(doc_profile, doc_profile) != want_family:
                     continue
             doc_author = str(meta.get("author") or "manacost")
-            if author and doc_author.lower() != str(author).strip().lower():
+            if author and doc_author.lower() not in authors:
                 continue
             level = str(meta.get("reader_level") or "").strip().lower()
             if reader_level and level and level != reader_level.strip().lower():
@@ -1062,6 +1125,9 @@ def style_examples(
             if GENRE_FAMILIES.get(item_profile, item_profile) != GENRE_FAMILIES.get(
                 profile_id, profile_id
             ):
+                continue
+            if _bg_profile(profile_id) and not _bg_profile(item_profile):
+                # гайд по колоде не образец для Полей сражений
                 continue
             if reader_level and item.get("reader_level") and item["reader_level"] != reader_level:
                 continue

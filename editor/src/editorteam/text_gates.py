@@ -6,9 +6,11 @@
    вариантом и однозначные короткие имена (снимок HearthstoneJSON),
    ключевые слова, типы существ, базовые термины и жаргон с эквивалентом из
    корпуса (`config/terminology.yaml`, раздел `latin`) заменяются на русские
-   до валидации; каждая замена попадает в лог. Оставшаяся латиница вне
-   белого списка — нарушение с перечнем слов. Шорткоды, коды колод, URL,
-   ссылки, код и иноязычные цитаты не меняются и не проверяются.
+   до валидации в падеже по контексту (`editorteam.name_case`); каждая
+   замена попадает в лог с падежом. Где падеж не определён или склонение
+   ненадёжно, замены нет. Оставшаяся латиница вне белого списка — нарушение
+   с перечнем слов. Шорткоды, коды колод, URL, ссылки, код и иноязычные
+   цитаты не меняются и не проверяются.
 2. Служебный язык отчёта (`report_leak`): API, endpoint, TOP_50_PERCENT,
    survivorship bias, методика, «Уверенность:», «Тренд:» — нарушение.
    В гайды/ и corpus-bg вхождений нет.
@@ -29,6 +31,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
 
+from editorteam import name_case as NC
 from editorteam import text_metrics as TM
 
 REPLACEABLE = {"card", "alias", "mechanic", "type", "term", "jargon"}
@@ -50,8 +53,28 @@ class GateResult:
 def autofix_latin(text: str, names: dict | None = None) -> tuple[str, list[dict]]:
     """Заменить однозначные английские названия; вернуть текст и лог замен.
 
-    Короткое имя после «от» — ник автора колоды, а не карта: не меняется.
+    Замена ставится в падеже, который следует из контекста (`name_case`);
+    где падеж не определён или название не склоняется надёжно, английское
+    слово остаётся и становится нарушением `latin_in_body`. Лог: исходник,
+    подставленная форма и падеж. Короткое имя после «от» — ник автора колоды,
+    а не карта: не меняется.
     """
+    fixed, applied, _ = _autofix(text, names)
+    return fixed, applied
+
+
+# Однородные названия: «A, B», «A и B», «A или B», «A/B» — падеж первого
+_LINK = re.compile(r"[ \t]*(?:,[ \t]*(?:(?:и|или)[ \t]+)?|/[ \t]*|(?:и|или)[ \t]+)")
+_LATIN_BEFORE = re.compile(r"[A-Za-z0-9][ \t]+$")
+_LATIN_AFTER = re.compile(r"[ \t]+[A-Za-z]")
+_CYR_AFTER_HYPHEN = re.compile(r"-[А-Яа-яЁё]")
+_LETTER_HYPHEN_BEFORE = re.compile(r"[А-Яа-яЁёA-Za-z]-$")
+NOT_DECLINED = "не склоняется"
+COMPOUND = "часть составного слова"
+
+
+def _autofix(text: str, names: dict | None) -> tuple[str, list[dict], list[dict]]:
+    """Текст после замен, лог замен и названия без замены (падеж не определён)."""
     masked = TM.mask(text)
     hits = [
         h
@@ -60,26 +83,116 @@ def autofix_latin(text: str, names: dict | None = None) -> tuple[str, list[dict]
         and h.entry.ru
         and not (h.entry.kind == "alias" and _after_nick_marker(masked, h.start))
     ]
-    log: dict[tuple[str, str], dict] = {}
-    for hit in hits:
-        row = log.setdefault(
-            (hit.surface, hit.entry.ru),
-            {
-                "from": hit.surface,
-                "to": hit.entry.ru,
-                "kind": hit.entry.kind,
-                "count": 0,
-                "lines": [],
-            },
-        )
+    patterns = {(h.start, h.end) for h in TM._pattern_hits(text, masked)}
+    applied: dict[tuple[str, str, str], dict] = {}
+    skipped: dict[tuple[str, str], dict] = {}
+    edits: list[tuple[int, int, str]] = []
+    for hit, form, case in _decide(text, masked, hits, patterns):
+        if form is None:
+            row = skipped.setdefault(
+                (hit.surface, hit.entry.ru),
+                {"from": hit.surface, "to": hit.entry.ru, "count": 0, "lines": []},
+            )
+        else:
+            edits.append((hit.start, hit.end, form))
+            row = applied.setdefault(
+                (hit.surface, form, case),
+                {
+                    "from": hit.surface,
+                    "to": form,
+                    "kind": hit.entry.kind,
+                    "case": case,
+                    "count": 0,
+                    "lines": [],
+                },
+            )
         row["count"] += 1
         line = TM._line_of(text, hit.start)
         if line not in row["lines"]:
             row["lines"].append(line)
     out = text
-    for hit in sorted(hits, key=lambda h: h.start, reverse=True):
-        out = out[: hit.start] + hit.entry.ru + out[hit.end :]
-    return out, sorted(log.values(), key=lambda r: (-r["count"], r["from"]))
+    for start, end, form in sorted(edits, reverse=True):
+        out = out[:start] + form + out[end:]
+
+    def order(rows: dict) -> list[dict]:
+        return sorted(rows.values(), key=lambda r: (-r["count"], r["from"], r["to"]))
+
+    return out, order(applied), order(skipped)
+
+
+def _is_compound(text: str, hit: TM.NameHit) -> bool:
+    """«Glambot-мидгейм», «combo-раса»: название — первая часть составного слова."""
+    return bool(
+        _CYR_AFTER_HYPHEN.match(text, hit.end) or _LETTER_HYPHEN_BEFORE.search(text[: hit.start])
+    )
+
+
+def _english_compound(masked: str, hit: TM.NameHit) -> bool:
+    """«Glambot Mechs», «APM Pirates»: английское словосочетание по частям не переводится."""
+    return bool(
+        _LATIN_BEFORE.search(masked[max(0, hit.start - 40) : hit.start])
+        or _LATIN_AFTER.match(masked, hit.end)
+    )
+
+
+def _chains(text: str, hits: list, compounds: set) -> list[list]:
+    chains: list[list] = []
+    for hit in hits:
+        prev = chains[-1][-1] if chains else None
+        if (
+            prev is not None
+            and id(prev) not in compounds
+            and id(hit) not in compounds
+            and _LINK.fullmatch(text[prev.end : hit.start])
+        ):
+            chains[-1].append(hit)
+        else:
+            chains.append([hit])
+    return chains
+
+
+def _chain_subject(text: str, chain: list) -> tuple[str | None, str | None]:
+    """Число и род подлежащего-цепочки для проверки глагола."""
+    if len(chain) > 1:
+        links = [text[a.end : b.start] for a, b in zip(chain, chain[1:])]
+        if any("," in gap or re.search(r"(?<!\w)и(?!\w)", gap) for gap in links):
+            return "plur", None
+        return None, None
+    head = NC.head(chain[0].entry.ru)
+    return (head.number, head.gender) if head else (None, None)
+
+
+def _decide(text: str, masked: str, hits: list, patterns: set):
+    """(название, форма или None, падеж) для каждого вхождения."""
+    compounds = {id(h) for h in hits if _is_compound(text, h)}
+    for chain in _chains(text, hits, compounds):
+        ctx = NC.context(text, chain[0].start)
+        if ctx.clause_start:
+            number, gender = _chain_subject(text, chain)
+            if not NC.subject_allowed(text, chain[-1].end, number, gender):
+                ctx = NC.UNKNOWN
+        case = NC.CASE_NAMES.get(ctx.case or "")
+        for i, hit in enumerate(chain):
+            ru = hit.entry.ru
+            if (hit.start, hit.end) in patterns:
+                yield hit, ru, NOT_DECLINED
+            elif _english_compound(masked, hit):
+                yield hit, None, None
+            elif id(hit) in compounds:
+                yield (hit, ru, COMPOUND) if " " not in ru else (hit, None, None)
+            elif NC.indeclinable(ru):
+                yield hit, _capital(ru, ctx, i), case or NOT_DECLINED
+            elif ctx.case is None:
+                yield hit, None, None
+            else:
+                form = NC.decline(ru, ctx.case)
+                yield hit, (_capital(form, ctx, i) if form else None), case
+
+
+def _capital(form: str, ctx, index: int) -> str:
+    if ctx.capitalize and index == 0:
+        return form[:1].upper() + form[1:]
+    return form
 
 
 def _official_latin_words(names: dict) -> frozenset:
@@ -134,11 +247,13 @@ def leftover_latin(text: str, names: dict | None = None) -> Counter:
 
 def latin_gate(text: str, names: dict | None = None) -> GateResult:
     before = TM.latin_tokens(text)["count"]
-    fixed, log = autofix_latin(text, names)
+    fixed, log, unresolved = _autofix(text, names)
     left = leftover_latin(fixed, names)
     result = GateResult(text=fixed, replacements=log)
     if log:
-        shown = ", ".join(f"{r['from']} → {r['to']} ×{r['count']}" for r in log[:SHOWN_WORDS])
+        shown = ", ".join(
+            f"{r['from']} → {r['to']} ({r['case']}) ×{r['count']}" for r in log[:SHOWN_WORDS]
+        )
         result.warnings.append(
             {
                 "kind": "latin_autofix",
@@ -150,22 +265,31 @@ def latin_gate(text: str, names: dict | None = None) -> GateResult:
     if left:
         words = [{"word": w, "count": n} for w, n in left.most_common()]
         shown = ", ".join(f"{w}×{n}" if n > 1 else w for w, n in left.most_common(SHOWN_WORDS))
+        message = f"латиница в тексте статьи: {shown}"
+        if unresolved:
+            names_shown = ", ".join(
+                f"{r['from']} → {r['to']} ×{r['count']}" for r in unresolved[:SHOWN_WORDS]
+            )
+            message += f"; без автозамены, падеж не определён: {names_shown}"
         result.violations.append(
             {
                 "kind": "latin_in_body",
                 "severity": "error",
-                "message": f"латиница в тексте статьи: {shown}",
+                "message": message,
                 "suggestion": (
-                    "переведите на русский или замените русским названием карты; ник, площадку "
-                    "или бренд добавьте в белый список config/terminology.yaml (latin.whitelist)"
+                    "переведите на русский или замените русским названием карты в нужном "
+                    "падеже; ник, площадку или бренд добавьте в белый список "
+                    "config/terminology.yaml (latin.whitelist)"
                 ),
                 "words": words,
+                "case_unresolved": unresolved,
             }
         )
     result.metrics = {
         "latin_tokens_before_autofix": before,
         "latin_tokens_after_autofix": TM.latin_tokens(fixed)["count"],
         "latin_replaced": sum(r["count"] for r in log),
+        "latin_case_unresolved": sum(r["count"] for r in unresolved),
         "latin_in_body": sum(left.values()),
     }
     return result

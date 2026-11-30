@@ -36,23 +36,24 @@ def _latin_words(result: G.GateResult) -> set[str]:
 
 
 def test_autofix_replaces_cards_and_mechanics_with_log() -> None:
-    text = "После нерфа Tasty Lobster берите Glambot, Battlecry и Taunt.\nGlambot снова."
+    text = "Tasty Lobster слабеет. Играйте с Glambot, Battlecry и Taunt.\nGlambot снова."
 
     fixed, log = G.autofix_latin(text, NAMES)
 
-    assert (
-        fixed
-        == "После нерфа Вкусный омар берите Гламбот, Боевой клич и Провокация.\nГламбот снова."
+    assert fixed == (
+        "Вкусный омар слабеет. Играйте с Гламботом, Боевым кличем и Провокацией.\nГламбот снова."
     )
-    rows = {(r["from"], r["to"], r["count"], r["kind"]) for r in log}
-    assert ("Glambot", "Гламбот", 2, "card") in rows
-    assert ("Battlecry", "Боевой клич", 1, "mechanic") in rows
-    assert next(r for r in log if r["from"] == "Glambot")["lines"] == [1, 2]
+    rows = {(r["from"], r["to"], r["count"], r["kind"], r["case"]) for r in log}
+    assert ("Glambot", "Гламботом", 1, "card", "творительный") in rows
+    assert ("Glambot", "Гламбот", 1, "card", "именительный") in rows
+    assert ("Battlecry", "Боевым кличем", 1, "mechanic", "творительный") in rows
+    assert ("Tasty Lobster", "Вкусный омар", 1, "card", "именительный") in rows
+    assert next(r for r in log if r["to"] == "Гламботом")["lines"] == [1]
 
 
 def test_autofix_keeps_nicks_urls_deck_codes_shortcodes_links_and_code() -> None:
     text = (
-        "Jeef, Shadybunny и Slyders берут Glambot.\n"
+        "Jeef, Shadybunny и Slyders играют с Glambot.\n"
         '[hs_card id="BG_X"]Glambot[/hs_card] и [Glambot guide](https://x.example.com/Glambot)\n'
         "Код: AAECAZ8FBvoO+w6NFq8Z0xkMtAPlB/0HigIAAA== и `Glambot`\n"
         "https://hsreplay.net/battlegrounds/comps/Glambot\n"
@@ -60,13 +61,15 @@ def test_autofix_keeps_nicks_urls_deck_codes_shortcodes_links_and_code() -> None
 
     fixed, log = G.autofix_latin(text, NAMES)
 
-    assert fixed == text.replace("берут Glambot.", "берут Гламбот.")
+    assert fixed == text.replace("с Glambot.", "с Гламботом.")
     assert [r["count"] for r in log] == [1]
     assert not _latin_words(G.run(fixed, game="hearthstone", names=NAMES))
 
 
 def test_leftover_latin_is_violation_with_word_list() -> None:
-    result = G.run("Берите Glambot и utility, это scam и Tinker.", game="hearthstone", names=NAMES)
+    result = G.run(
+        "Играйте с Glambot и utility, это scam и Tinker.", game="hearthstone", names=NAMES
+    )
 
     assert _latin_words(result) == {"utility", "scam", "Tinker"}
     violation = next(v for v in result.violations if v["kind"] == "latin_in_body")
@@ -104,11 +107,17 @@ def test_meta_report_autofix_cuts_latin_and_keeps_nicks_urls() -> None:
     result = G.latin_gate(text)
 
     after_left = result.metrics["latin_in_body"]
-    # Приёмка T2.1: латиница вне белого списка сокращается минимум в 5 раз;
-    # остаток — служебный язык, неоднозначные имена и жаргон без эквивалента
-    # (docs/text-gates-calibration.md).
-    assert before_left / after_left >= 5.0
-    assert result.metrics["latin_replaced"] >= 170
+    # Приёмка T2.1 «в 5 раз» (T2.1b: 322 → 64) держалась на подстановке
+    # именительного падежа в любом контексте: «с Боевой клич», «при Балинда
+    # Каменный Очаг», «Провокация держите». С T2.1c русское название ставится,
+    # только где падеж определён и склонение надёжно; остальные вхождения —
+    # latin_in_body для переплавки (грамматика важнее метрики). Факт: 322 → 260
+    # (в 1,24 раза), 44 замены, разбивка — docs/text-gates-calibration.md.
+    # Порог — достигнутый уровень, не ниже.
+    assert after_left <= 260
+    assert before_left / after_left >= 322 / 260
+    assert result.metrics["latin_replaced"] >= 44
+    assert all(r["case"] for r in result.replacements)
     for nick in ("Jeef", "Shadybunny", "Slyders"):
         assert result.text.count(nick) == text.count(nick)
     urls = re.compile(r"https?://\S+")
@@ -156,7 +165,7 @@ def test_validate_reports_autofix_without_latin_violation() -> None:
     assert "latin_autofix" in _kinds(result["warnings"])
     assert (
         result["text_autofix"]["text"]
-        == "Карты с Боевой клич сильны в мете Арены после мини-набора."
+        == "Карты с Боевым кличем сильны в мете Арены после мини-набора."
     )
 
 
@@ -241,17 +250,20 @@ def test_validate_blocks_report_leak() -> None:
 
 
 def test_autofix_replaces_bg_types_terms_and_corpus_jargon() -> None:
+    # падеж каждого слова определён: начало пункта, «и» и «/» перечня, часть
+    # составного слова через дефис
     text = (
-        "Naga и Quilboar; В конце хода/Spell Buff; shop-buff двигатель и hand-buff план; "
-        "S-tier и combo-раса; economy и comp; Tier 2; Magnetics/Spells и spell-триггеры; Golden."
+        "Naga и Quilboar остаются в топе.\n- Spell Buff: shop-buff и hand-buff.\n"
+        "- S-tier и combo-раса.\n- economy и comp.\n- Tier 2.\n"
+        "- Magnetics/Spells и spell-триггеры.\n- Golden."
     )
 
     result = G.latin_gate(text, NAMES)
 
     assert result.text == (
-        "наги и свинобразы; В конце хода/бафф заклинаний; бафф таверны двигатель и хэндбафф "
-        "план; S-тир и комбо-раса; экономика и композиция; тир 2; магнетизмы/заклинания и "
-        "заклинание-триггеры; золотой."
+        "Наги и свинобразы остаются в топе.\n- Бафф заклинаний: бафф таверны и хэндбафф.\n"
+        "- S-тир и комбо-раса.\n- Экономика и композиция.\n- Тир 2.\n"
+        "- Магнетизмы/заклинания и заклинание-триггеры.\n- Золотой."
     )
     assert result.metrics["latin_in_body"] == 0
     kinds = {r["from"]: r["kind"] for r in result.replacements}
@@ -286,9 +298,10 @@ def test_jargon_without_corpus_equivalent_stays_violation() -> None:
 
 
 def test_alias_from_snapshot_replaces_unambiguous_short_names_only() -> None:
-    result = G.latin_gate("Экономика Silas и Balinda; в Reno-выборке Brann и Leeroy слабее.")
+    result = G.latin_gate("Silas и Balinda остаются в пуле; в Reno-выборке Brann и Leeroy слабее.")
     assert result.text == (
-        "Экономика Сайлас Новолуний и Балинда Каменный Очаг; в Reno-выборке Brann и Leeroy слабее."
+        "Сайлас Новолуний и Балинда Каменный Очаг остаются в пуле; в Reno-выборке Brann и "
+        "Leeroy слабее."
     )
     assert {r["kind"] for r in result.replacements} == {"alias"}
     assert _latin_words(result) == {"Reno", "Brann", "Leeroy"}
@@ -296,8 +309,8 @@ def test_alias_from_snapshot_replaces_unambiguous_short_names_only() -> None:
 
 def test_alias_after_nick_marker_is_a_nick() -> None:
     names = {**NAMES, "aliases": {"Silas": "Сайлас Новолуний"}}
-    result = G.latin_gate("Темпо Маг от Silas, а Silas — герой.", names)
-    assert result.text == "Темпо Маг от Silas, а Сайлас Новолуний — герой."
+    result = G.latin_gate("Темпо Маг от Silas. Silas — герой.", names)
+    assert result.text == "Темпо Маг от Silas. Сайлас Новолуний — герой."
     assert not result.violations
 
 
@@ -314,3 +327,122 @@ def test_new_dictionaries_keep_nicks_urls_deck_codes_and_shortcodes() -> None:
     first, *rest = result.text.split("\n")
     assert first == "Jeef, Shadybunny и Slyders: Сайлас Новолуний, бафф таверны, 3 на 3."
     assert rest == text.split("\n")[1:]
+
+
+# ── T2.1c: падеж замены по контексту ──────────────────────────────────────
+
+
+def _case_of(result: G.GateResult, source: str) -> set[str]:
+    return {r["case"] for r in result.replacements if r["from"] == source}
+
+
+def test_preposition_s_gives_instrumental() -> None:
+    result = G.latin_gate("Карты с Battlecry и Taunt сильны.", NAMES)
+    assert result.text == "Карты с Боевым кличем и Провокацией сильны."
+    assert _case_of(result, "Battlecry") == {"творительный"}
+
+
+def test_preposition_bez_gives_genitive_and_k_dative() -> None:
+    result = G.latin_gate("Без Taunt стол падает, а к Glambot нужен второй механизм.", NAMES)
+    assert result.text == "Без Провокации стол падает, а к Гламботу нужен второй механизм."
+    assert _case_of(result, "Taunt") == {"родительный"}
+    assert _case_of(result, "Glambot") == {"дательный"}
+
+
+def test_sentence_list_heading_and_colon_starts_are_nominative() -> None:
+    text = (
+        "### Naga\n\n"
+        "Стол просел. Taunt держит линию.\n"
+        "- **Glambot** — ключ к механизмам.\n"
+        "Главный вопрос: Glambot или Taunt."
+    )
+    result = G.latin_gate(text, NAMES)
+    assert result.text == (
+        "### Наги\n\n"
+        "Стол просел. Провокация держит линию.\n"
+        "- **Гламбот** — ключ к механизмам.\n"
+        "Главный вопрос: Гламбот или Провокация."
+    )
+    assert _case_of(result, "Taunt") == {"именительный"}
+
+
+def test_ambiguous_context_keeps_word_as_latin_violation() -> None:
+    # «Taunt держите»: дополнение, а не подлежащее; «в»/«на» — два падежа;
+    # после глагола, существительного или прилагательного падеж не ясен
+    text = (
+        "Taunt держите до конца. Ставьте в Taunt щит, правильный Taunt снимает урон, "
+        "тег Naga ничего не дает, Blizzard ослабила Tasty Lobster."
+    )
+    result = G.latin_gate(text, NAMES)
+    assert result.text == text
+    assert not result.replacements
+    assert _latin_words(result) == {"Taunt", "Naga", "Tasty", "Lobster"}
+    violation = next(v for v in result.violations if v["kind"] == "latin_in_body")
+    unresolved = {(r["from"], r["to"], r["count"]) for r in violation["case_unresolved"]}
+    assert ("Taunt", "Провокация", 3) in unresolved
+    assert "падеж не определён" in violation["message"]
+
+
+def test_multiword_name_agrees_adjective_and_keeps_dependent_words() -> None:
+    names = {
+        "names": {
+            "Tasty Lobster": "Вкусный омар",
+            "Warcry Totem": "Тотем боевого клича",
+            "Moat Custodian": "Смотритель за рвом",
+            "Sanguine Refiner": "Кровавый очиститель",
+            "Sanguine Champion": "Кровавый защитник",
+        }
+    }
+    text = (
+        "Урон от Tasty Lobster, бой с Divine Shield, ставка через Taunt и игра с Warcry Totem.\n"
+        "Сила перед Moat Custodian и между Sanguine Refiner и Sanguine Champion."
+    )
+    result = G.latin_gate(text, names)
+    assert result.text == (
+        "Урон от Вкусного омара, бой с Божественным щитом, ставка через Провокацию и игра с "
+        "Тотемом боевого клича.\n"
+        "Сила перед Смотрителем за рвом и между Кровавым очистителем и Кровавым защитником."
+    )
+
+
+def test_unreliable_declension_is_not_replaced() -> None:
+    # прозвище («Каменный Очаг»), дефисное несловарное название и род глагола,
+    # не согласованный с русским названием, — без замены
+    text = (
+        "Баг при Balinda исправлен. Повтор с Imp-lusionist слабее. Groundbreaker получил прирост."
+    )
+    result = G.latin_gate(text)
+    assert result.text == text
+    assert _latin_words(result) == {"Balinda", "Imp-lusionist", "Groundbreaker"}
+
+
+def test_english_compound_is_not_translated_piecewise() -> None:
+    result = G.latin_gate("Glambot Mechs и APM Pirates сильнее.", NAMES)
+    assert result.text == "Glambot Mechs и APM Pirates сильнее."
+    assert not result.replacements
+
+
+def test_case_aware_autofix_keeps_nicks_urls_deck_codes_and_shortcodes() -> None:
+    text = (
+        "С Glambot играют Jeef и Slyders.\n"
+        '[hs_card id="BG_X"]Glambot[/hs_card] с [Glambot](https://x.example.com/Glambot)\n'
+        "Код: AAECAZ8FBvoO+w6NFq8Z0xkMtAPlB/0HigIAAA== и `с Glambot`\n"
+    )
+    result = G.latin_gate(text, NAMES)
+    first, *rest = result.text.split("\n")
+    assert first == "С Гламботом играют Jeef и Slyders."
+    assert rest == text.split("\n")[1:]
+
+
+def test_plural_transitive_verb_after_names_is_ambiguous() -> None:
+    # неопределённо-личное: «(их) спустили» — названия дополнение, а не подлежащее
+    names = {
+        "names": {
+            "Sanguine Refiner": "Кровавый очиститель",
+            "Motley Phalanx": "Разношерстная фаланга",
+        }
+    }
+    text = "Sanguine Refiner и Motley Phalanx спустили на 5-й уровень."
+    assert G.latin_gate(text, names).text == text
+    passive = G.latin_gate("Sanguine Refiner и Motley Phalanx были усилены.", names)
+    assert passive.text == "Кровавый очиститель и Разношерстная фаланга были усилены."
