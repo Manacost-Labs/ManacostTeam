@@ -23,9 +23,22 @@ jobs:
       - run: python .claude/skills/hs-edit/scripts/update_cards.py
       - name: Validate snapshot
         run: python -c "import json; d=json.load(open('.claude/skills/hs-edit/assets/cards-ru.json', encoding='utf-8')); assert len(d['карты']) > 6000; print(d['_снято'], len(d['карты']))"
+      # Снимок en→ru для гейта латиницы (editorteam.text_metrics): та же
+      # публичная HearthstoneJSON, без секретов.
+      - name: Refresh latin gate card names
+        env:
+          HEARTHSTONEJSON_CACHE: ${{ runner.temp }}/hearthstonejson
+          PYTHONPATH: src
+          PYTHONUTF8: "1"
+        run: |
+          python -m pip install --quiet "PyYAML>=6.0"
+          python -m editorteam.text_metrics --update-names --download
+      - name: Validate latin gate card names
+        run: python -c "import json; d=json.load(open('src/editorteam/card_names_en_ru.json', encoding='utf-8')); assert len(d['names']) > 6000 and d['aliases']; print(d['_снято'], len(d['names']), len(d['ambiguous']), len(d['aliases']))"
       - name: Describe candidate
         run: |
           git diff --stat -- .claude/skills/hs-edit/assets/cards-ru.json >> "$GITHUB_STEP_SUMMARY"
+          git diff --stat -- src/editorteam/card_names_en_ru.json >> "$GITHUB_STEP_SUMMARY"
           echo 'Candidate only: import this snapshot in a versioned EditorTeam release, then run packages checks. Published package bytes must remain immutable.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload candidate snapshot
         uses: actions/upload-artifact@v4
@@ -33,5 +46,12 @@ jobs:
           name: editor-card-snapshot-candidate
           path: editor/.claude/skills/hs-edit/assets/cards-ru.json
           include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload candidate latin gate card names
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-card-names-candidate
+          path: editor/src/editorteam/card_names_en_ru.json
           if-no-files-found: error
           retention-days: 14
