@@ -621,6 +621,31 @@ class ReadingPriorityTest(unittest.TestCase):
         self.assertTrue(failed_reads)
         self.assertTrue(all(record["status"] == "failed" and "provider down" in record["failure_reason"] for record in failed_reads))
 
+    def test_a_host_that_refused_two_opens_is_not_read_again(self) -> None:
+        from collections import Counter
+        from urllib.parse import urlsplit
+
+        class BlockedSocial(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                with self.lock:
+                    self.log.append(("fetch", url))
+                if "reddit.com" in url or "youtube.com" in url:
+                    return None
+                return {"source_url": url, "title": "page", "content": "text", "links": []}
+
+        searcher = BlockedSocial()
+        with tempfile.TemporaryDirectory() as temp:
+            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), searcher, budget=30, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=3, names=None)
+            live.run_waves()
+        attempts = Counter(urlsplit(url).hostname for kind, url in searcher.log if kind == "fetch")
+        self.assertEqual((attempts["www.reddit.com"], attempts["www.youtube.com"]), (2, 2))
+        self.assertEqual(live.actions, 30)
+        opened = Counter(urlsplit(source["final_url"]).hostname for source in live.sources)
+        self.assertEqual(opened["hs.blizzard.cn"], 5, "the saved actions read the other lanes' unread results")
+        skipped = [c for c in live.candidates if c.get("decision_reason") == "host refused 2 earlier opens in this run"]
+        self.assertTrue(skipped and all("reddit.com" in c["url"] or "youtube.com" in c["url"] for c in skipped))
+
     def test_reading_order_prefers_pages_several_queries_surfaced_then_rank(self) -> None:
         candidates = [
             {"candidate_id": "C1", "query_id": "Q1", "url": "https://a.example/one", "rank": 1, "decision": "deferred"},
