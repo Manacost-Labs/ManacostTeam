@@ -12,18 +12,22 @@ unread pages across lanes (most agreeing queries, then rank), up to
 ``--max-opens`` pages per read lane on average per wave within ``--budget``;
 mirrors of one article are one page; results an earlier wave left unread are
 opened before the next wave's queries, and a host that refused two opens and
-served none is not read again in the run. Before the first wave the statistics lane reads the
-registry's first-party ``koloda-*`` datasets for the case mode from the free
-Koloda statistics API (the step 0 of every Hearthstone research run), at one
-budget action each. Search goes through the existing
+served none is not read again in the run (``search_waves.host_refused``, the
+planner's own rule). Before the first wave the statistics lane reads the
+first-party statistics of the case mode from the free Koloda statistics API
+(the step 0 of every Hearthstone research run), at one budget action each: the
+registry's ``koloda-*`` routes, and for Wild the ``stats-bundle --mode wild``
+set. Search goes through the existing
 TinyFish adapter in ``community_sources.py`` or, with ``--search-backend brave``,
-through Brave Search with pages opened over direct HTTP and YouTube videos read
+through Brave Search with pages opened over direct HTTP, Telegram channels and
+posts through their public ``t.me/s/`` preview, and YouTube videos read
 through a local ``yt-dlp`` when it is on PATH (description and spoken captions,
 no media); responses are cached so
 planners are compared on identical results. A 401/403 from the search provider
-stops the run; a run with a failed search is not recorded. ``--record`` appends the result to
-``history.jsonl``; ``history`` prints the trend. ``check-gold`` re-opens every
-gold URL and venue.
+stops the run; a run with a failed search is not recorded, and ``--planner both``
+records nothing until both planners finished. ``--record`` appends the result to
+``history.jsonl`` with every opened source per lane (gold or not); ``history``
+prints the trend. ``check-gold`` re-opens every gold URL and venue.
 
 Live recall is discovery-level by design: a gold page counts when the search
 surfaced it (``discovery_recall``) and, separately, when a wave opened it
@@ -52,16 +56,19 @@ from urllib.request import Request, urlopen
 
 import validate_recall
 from plan_queries import DEFAULT_FAMILIES_BY_DEPTH, build_plan
-from search_support import canonical_url, next_id, page_identity
+from search_support import canonical_url, in_site_scope, next_id, page_identity, site_scope, telegram_preview_url
 from search_waves import (
     DEFAULT_MAX_LINKS,
     DEFAULT_MAX_READS,
     READ_LANES,
+    REFUSED_HOST_REASON,
     WaveContext,
     close_wave,
     fill_entity_names,
+    host_refused,
     interleave,
     new_state,
+    note_open,
     plan_wave,
     reading_order,
 )
@@ -74,14 +81,13 @@ BUILD_DIR = RESEARCH.parent / "build/recall"
 HISTORY_FILE = "history.jsonl"
 RESULTS_PER_QUERY = 10
 MIN_WAVE_ACTIONS = 16
-# A host that refused this many opens and served none is not read again in the run.
-REFUSED_HOST_OPENS = 2
-REFUSED_HOST_REASON = f"host refused {REFUSED_HOST_OPENS} earlier opens in this run"
 # Same budget as the recorded baselines; reading gets more of it, not more budget.
 DEFAULT_BUDGET = 36
 DEFAULT_MAX_OPENS = DEFAULT_MAX_READS
 # Case mode -> registry dataset mode of the first-party statistics API.
-STATS_MODES = {"constructed": "constructed", "wild": "constructed", "battlegrounds": "battlegrounds", "arena": "arena"}
+STATS_MODES = {"constructed": "constructed", "battlegrounds": "battlegrounds", "arena": "arena"}
+# Wild has no registry route of its own: step 0 reads ``stats-bundle --mode wild``.
+STATS_BUNDLE_MODES = {"wild": "wild"}
 STATS_HOST = "api.kolodahearthstone.com"
 
 
@@ -104,7 +110,7 @@ def append_history(directory: Path, entry: dict[str, Any]) -> None:
 def history_entry(*, label: str, mode: str, summary: dict[str, Any], extra: dict[str, Any] | None = None) -> dict[str, Any]:
     cases = {
         case_id: {key: report[key] for key in ("recall", "discovery_recall", "gold_found", "gold_discovered", "gold_total", "queries_total")}
-        | {key: report[key] for key in ("actions", "waves_closed", "stop_reason") if key in report}
+        | {key: report[key] for key in ("actions", "waves_closed", "stop_reason", "opened_by_class") if key in report}
         for case_id, report in summary["results"].items()
         if report.get("status") in {"pass", "fail"}
     }
@@ -118,6 +124,7 @@ def history_entry(*, label: str, mode: str, summary: dict[str, Any], extra: dict
         "recall": summary["recall"],
         "discovery_recall": summary["discovery_recall"],
         "by_class": summary["by_class"],
+        **{key: summary[key] for key in ("opened_by_class", "cases_with_opened_by_class") if key in summary},
         "cases": cases,
         **(extra or {}),
     }
@@ -213,6 +220,8 @@ class Searcher:
 
     def search(self, query: str, include_domains: list[str]) -> list[dict[str, Any]]:
         domains = ",".join(include_domains) or None
+        # A scope with a path (the Russian forum) searches its host; rows are kept under the path below.
+        hosts = ",".join(dict.fromkeys(site_scope(scope)[0] for scope in include_domains)) or None
         if self.backend == "brave":
             from community_sources import brave_search, normalize_brave_search
 
@@ -228,9 +237,9 @@ class Searcher:
             def produce() -> dict[str, Any]:
                 payload = self._with_rate_limit(
                     "tinyfish-search", 1, TINYFISH_SEARCH_LIMIT,
-                    lambda: tinyfish_search(query, 0, include_domains=domains),
+                    lambda: tinyfish_search(query, 0, include_domains=hosts),
                 )
-                return normalize_tinyfish_search(payload, query, 0, include_domains=domains)
+                return normalize_tinyfish_search(payload, query, 0, include_domains=hosts)
 
             key = {"query": query, "domains": domains}
         try:
@@ -241,14 +250,21 @@ class Searcher:
             with self._lock:
                 self.failures["search"] += 1
             raise
-        return [row for row in envelope["results"] if row.get("source_url")][:RESULTS_PER_QUERY]
+        rows = [row for row in envelope["results"] if row.get("source_url")]
+        if include_domains:
+            rows = [row for row in rows if any(in_site_scope(str(row["source_url"]), scope) for scope in include_domains)]
+        return rows[:RESULTS_PER_QUERY]
 
     def fetch(self, url: str) -> dict[str, Any] | None:
         if self.backend == "brave":
             route = page_route(url)
-            page = self._cached("fetch", {"url": url, "route": route},
-                                lambda: youtube_page(url) if route == "yt-dlp" else direct_page(url))
-            return dict(page, route=page.get("route") or route) if page.get("content") else None
+            if route == "telegram-preview":
+                preview = telegram_preview_url(url)
+                page = self._cached("fetch", {"url": preview, "route": "direct"}, lambda: direct_page(preview))
+            else:
+                page = self._cached("fetch", {"url": url, "route": route},
+                                    lambda: youtube_page(url) if route == "yt-dlp" else direct_page(url))
+            return dict(page, route=route) if page.get("content") else None
         from community_sources import TINYFISH_FETCH_URL_LIMIT, normalize_tinyfish_fetch, tinyfish_fetch
 
         def produce() -> dict[str, Any]:
@@ -308,9 +324,16 @@ URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>\"')\]]+")
 
 
 def page_route(url: str) -> str:
-    """``yt-dlp`` for a YouTube video when the program is on PATH; ``direct`` HTTP otherwise."""
+    """How the Brave backend opens a page.
+
+    ``yt-dlp`` for a YouTube video when the program is on PATH; ``telegram-preview``
+    for a Telegram channel or post, opened as its public ``t.me/s/`` preview over
+    direct HTTP; ``direct`` HTTP otherwise.
+    """
     import community_sources
 
+    if telegram_preview_url(url) != url:
+        return "telegram-preview"
     if (urlsplit(url).hostname or "").lower().removeprefix("www.") not in YOUTUBE_HOSTS:
         return "direct"
     try:
@@ -350,14 +373,26 @@ def youtube_page(url: str) -> dict[str, Any]:
             "access_integrity": "transcript" if track else "partial", "retrieval": item.get("retrieval")}
 
 
-def stats_datasets(mode: str | None) -> list[dict[str, Any]]:
-    """Registry ``koloda-*`` statistics datasets that serve a case mode."""
+def stats_routes(mode: str | None) -> list[tuple[str, str]]:
+    """``(dataset id, URL)`` of the first-party statistics a case mode reads at step 0.
+
+    Constructed, Battlegrounds and Arena read the registry's ``koloda-*`` routes as
+    their ``stats-api --operation`` command does, without paging options. Wild reads
+    the ``stats-bundle --mode wild`` set (HSGuru Wild meta), not the Standard routes.
+    """
+    from community_sources import STATS_BUNDLE_SETS, stats_api_endpoint, stats_bundle_url
+
+    bundle = STATS_BUNDLE_MODES.get(str(mode))
+    if bundle:
+        return [(source_id or operation, stats_bundle_url(operation, source_id))
+                for operation, source_id in STATS_BUNDLE_SETS[bundle]]
     wanted = STATS_MODES.get(str(mode))
     if not wanted:
         return []
     registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
     return [
-        entry for entry in registry.get("datasets", [])
+        (str(entry["id"]), stats_api_endpoint(str(entry["operation"]), {})[0])
+        for entry in registry.get("datasets", [])
         if str(entry.get("id", "")).startswith("koloda-") and entry.get("host") == STATS_HOST
         and wanted in entry.get("modes", []) and "statistics" in entry.get("use_for", []) and entry.get("operation")
     ]
@@ -453,16 +488,14 @@ class LiveRun:
 
     def _note_open(self, url: str, source_type: str, success: bool) -> None:
         if source_type != "dataset":
-            counts = self.host_opens.setdefault((urlsplit(url).hostname or "").lower(), [0, 0])
-            counts[0 if success else 1] += 1
+            note_open(self.host_opens, url, success)
 
     def _refused(self, url: str) -> bool:
-        """The page's host refused ``REFUSED_HOST_OPENS`` opens in this case and served none."""
-        served, refused = self.host_opens.get((urlsplit(url).hostname or "").lower(), (0, 0))
-        return not served and refused >= REFUSED_HOST_OPENS
+        """The planner's rule (``search_waves.host_refused``) on this run's live open counts."""
+        return host_refused(self.host_opens, url)
 
     def _without_refused(self, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Drop planned page reads on refused hosts so their actions go to other unread results."""
+        """Drop carried-over page reads on hosts that refused after they were planned."""
         kept = []
         for record in records:
             url = record.get("follow_url")
@@ -489,16 +522,12 @@ class LiveRun:
 
     def _open_stats(self) -> None:
         """Step 0: read the first-party statistics datasets of the case mode before any search."""
-        from community_sources import stats_api_endpoint
-
-        for dataset in stats_datasets(self.case.get("mode")):
+        for dataset_id, url in stats_routes(self.case.get("mode")):
             if self.actions >= self.budget:
                 return
-            # The registry route as its ``stats-api --operation`` command reads it, without paging options.
-            url, _ = stats_api_endpoint(str(dataset["operation"]), {})
             query_id = next_id("QRY", {str(record.get("query_id")) for record in self.queries})
             record = {"query_id": query_id, "pass": "collection", "family": "statistics", "language": "en", "query": url,
-                      "topic": self.case["title"], "query_kind": "stats_dataset", "dataset_id": dataset["id"],
+                      "topic": self.case["title"], "query_kind": "stats_dataset", "dataset_id": dataset_id,
                       "wave": 1, "executor": "statistics", "include_domains": [STATS_HOST], "executor_query": url,
                       "executed_at": utc_now(), "result_source_ids": [], "result_candidate_ids": []}
             self.actions += 1
@@ -515,10 +544,12 @@ class LiveRun:
             self.wave = wave
             # Later waves lead with reads of what earlier waves surfaced (search_waves.read_wave),
             # so the budget cut below drops new queries before unread results.
+            # The planner skips reads and links on refused hosts. It gets this run's live counts:
+            # they span the cases of one run and the in-wave reads that the ledgers attach to searches.
             fresh = plan_wave(self.ctx, wave, root=self.root, queries=self.queries, sources=self.sources, claims=[],
                               planned=self.planned + backlog, candidates=self.candidates, max_links=DEFAULT_MAX_LINKS,
-                              max_reads=self.max_opens)
-            fresh, backlog = self._without_refused(fresh), self._without_refused(backlog)
+                              max_reads=self.max_opens, host_opens=self.host_opens)
+            backlog = self._without_refused(backlog)
             # Spread the budget over the remaining waves so later waves can follow links;
             # queries that do not fit stay in the backlog for the next wave.
             remaining = self.budget - self.actions
@@ -656,6 +687,8 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
 
     label = args.label or utc_now()
     failed_queries = 0
+    # Entries are written after every planner finished: a run stopped by the provider records nothing.
+    entries: list[dict[str, Any]] = []
     for planner in planners:
         results: dict[str, Any] = {}
         planner_failed = 0
@@ -685,6 +718,9 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
         summary = summarize(results, len(selected))
         print(f"{planner}: discovery recall {summary['discovery_recall']}, opened recall {summary['recall']}; "
               f"by class: {validate_recall.format_classes(summary['by_class'])}")
+        print(f"{planner}: opened sources by lane, gold or not: "
+              + ", ".join(f"{lane} {count} in {summary['cases_with_opened_by_class'][lane]}/{len(selected)} cases"
+                          for lane, count in summary["opened_by_class"].items()))
         failed_queries += planner_failed
         searched = searcher.calls["search"] + searcher.hits["search"] - searched_before
         failed_searches = searcher.failures["search"] - failures_before
@@ -695,7 +731,7 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
             # A query that got no answer skews recall; rerun (cached answers are reused) instead of recording.
             print(f"{planner}: {failed_searches} search request(s) failed; history not recorded", file=sys.stderr)
         elif args.record:
-            append_history(Path(args.directory), history_entry(
+            entries.append(history_entry(
                 label=label, mode="live-search", summary=summary,
                 extra={"planner": planner, "budget": args.budget, "provider": args.search_backend,
                        "search_backend": args.search_backend,
@@ -704,6 +740,8 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
                        "failed_queries": planner_failed,
                        "saturation": {"threshold_waves": args.threshold, "min_new_sources": args.min_new}},
             ))
+    for entry in entries:
+        append_history(Path(args.directory), entry)
     print(f"provider calls: {searcher.calls}; {args.search_backend} requests: {searcher.provider_requests}; "
           f"failed searches: {searcher.failures['search']}; failed queries: {failed_queries}")
     return 0
@@ -712,12 +750,18 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
 def summarize(results: dict[str, Any], count: int) -> dict[str, Any]:
     reports = list(results.values())
     total = sum(item["gold_total"] for item in reports)
+    lanes = sorted({lane for item in reports for lane, opened in item.get("opened_by_class", {}).items() if opened})
     return {
         "cases": count,
         "results": results,
         "recall": round(sum(item["gold_found"] for item in reports) / total, 3) if total else None,
         "discovery_recall": round(sum(item["gold_discovered"] for item in reports) / total, 3) if total else None,
         "by_class": validate_recall.aggregate_by_class(reports),
+        # Every opened source per lane, gold or not, and how many cases read that lane at all.
+        "opened_by_class": {lane: sum(item.get("opened_by_class", {}).get(lane, 0) for item in reports) for lane in lanes},
+        "cases_with_opened_by_class": {
+            lane: sum(1 for item in reports if item.get("opened_by_class", {}).get(lane)) for lane in lanes
+        },
     }
 
 

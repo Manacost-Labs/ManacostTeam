@@ -107,6 +107,20 @@ class BraveAdapterTest(unittest.TestCase):
         self.assertNotIn("search_lang", params)
         self.assertEqual(community_sources.brave_search_lang("炉石传说 补丁"), "zh-hans")
 
+    def test_a_path_scope_searches_the_host_and_keeps_only_pages_under_the_path(self) -> None:
+        scope = "eu.forums.blizzard.com/ru/hearthstone"
+        fake = FakeBrave()
+        community_sources.brave_search("мета", include_domains=[scope, "t.me"], transport=fake, sleep=lambda _: None)
+        community_sources.brave_search("мета", include_domains=[scope], transport=fake, sleep=lambda _: None)
+        queries = [parse_qs(urlsplit(request.full_url).query)["q"][0] for request in fake.requests]
+        self.assertEqual(queries, ["мета (site:eu.forums.blizzard.com OR site:t.me)", "мета site:eu.forums.blizzard.com"])
+        topic = "https://eu.forums.blizzard.com/ru/hearthstone/t/meta/41460"
+        payload = {"web": {"results": [{"url": topic, "title": "RU"},
+                                       {"url": "https://eu.forums.blizzard.com/en/hearthstone/t/meta/1", "title": "EN"},
+                                       {"url": "https://eu.forums.blizzard.com/ru/wow/t/meta/2", "title": "WoW"}]}}
+        envelope = community_sources.normalize_brave_search(payload, "мета", include_domains=[scope])
+        self.assertEqual([row["source_url"] for row in envelope["results"]], [topic])
+
     def test_rate_limit_is_retried_with_backoff(self) -> None:
         fake, waits = FakeBrave([429], headers={"Retry-After": "2"}), []
         payload = community_sources.brave_search("Aberrations", transport=fake, sleep=waits.append)
@@ -207,8 +221,8 @@ class RecordedRunTest(unittest.TestCase):
         ],
     }
 
-    def run_search(self, fake: FakeBrave, temp: str) -> tuple[int, str]:
-        args = run_recall.parse_args(["--directory", temp, "search", "--planner", "waves", "--record", "--label", "probe",
+    def run_search(self, fake: FakeBrave, temp: str, planner: str = "waves") -> tuple[int, str]:
+        args = run_recall.parse_args(["--directory", temp, "search", "--planner", planner, "--record", "--label", "probe",
                                       "--search-backend", "brave", "--budget", "20", "--out", str(Path(temp) / "out")])
         page = b"<html><head><title>t</title></head><body><p>" + b"text " * 100 + b"</p></body></html>"
 
@@ -243,6 +257,24 @@ class RecordedRunTest(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("HTTP 401", errors)
         self.assertLessEqual(len(fake.requests), 10, "each lane stops at its first rejected request")
+
+    def test_both_planners_are_recorded_only_when_neither_was_stopped(self) -> None:
+        # The baseline searches en/ru only; the waves planner's Chinese queries meet a rejected key.
+        class ChineseRejected(FakeBrave):
+            def __call__(self, request: Any, timeout: float) -> tuple[int, dict[str, str], bytes]:
+                query = parse_qs(urlsplit(request.full_url).query).get("q", [""])[0]
+                if any("一" <= char <= "鿿" for char in query):
+                    self.requests.append(request)
+                    return response(401)
+                return super().__call__(request, timeout)
+
+        with tempfile.TemporaryDirectory() as temp:
+            fake = ChineseRejected()
+            code, errors = self.run_search(fake, temp, planner="both")
+            self.assertFalse((Path(temp) / run_recall.HISTORY_FILE).exists(),
+                             "the finished baseline was written although the waves planner was stopped")
+        self.assertEqual(code, 3)
+        self.assertIn("HTTP 401", errors)
 
     def test_a_run_with_a_failed_search_is_not_recorded(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

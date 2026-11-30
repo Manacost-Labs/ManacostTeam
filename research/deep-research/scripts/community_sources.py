@@ -29,6 +29,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+from search_support import in_site_scope, site_scope
+
 try:
     import fcntl
 except ImportError:  # pragma: no cover - Windows fallback
@@ -1265,9 +1267,13 @@ def brave_search_lang(query: str) -> str | None:
 
 
 def brave_query(query: str, include_domains: list[str] | None = None) -> str:
-    """One ``site:`` operator for one venue, an ``OR`` group for a lane of venues."""
+    """One ``site:`` operator for one venue, an ``OR`` group for a lane of venues.
 
-    domains = [domain.strip() for domain in include_domains or [] if domain.strip()]
+    A venue with a path (``eu.forums.blizzard.com/ru/hearthstone``) is searched on
+    its host; ``normalize_brave_search`` keeps only results under the path.
+    """
+
+    domains = list(dict.fromkeys(_scope_host(domain) for domain in include_domains or [] if domain.strip()))
     if not domains:
         return query
     if len(domains) == 1:
@@ -1353,9 +1359,23 @@ def brave_search(
     raise ProviderError("brave", "Brave Search retries exhausted.", retryable=True)
 
 
+def _scope_host(domain: str) -> str:
+    try:
+        return site_scope(domain)[0]
+    except ValueError:
+        return domain.strip()
+
+
 def _in_domains(url: str, domains: list[str]) -> bool:
-    host = (urlsplit(url).hostname or "").lower()
-    return any(host == domain or host.endswith(f".{domain}") for domain in (d.strip().lower() for d in domains) if domain)
+    """Whether ``url`` is on one of the venues; a venue with a path keeps only pages under it."""
+
+    def inside(domain: str) -> bool:
+        try:
+            return in_site_scope(url, domain)
+        except ValueError:
+            return False
+
+    return any(inside(domain) for domain in domains if domain.strip())
 
 
 def normalize_brave_search(

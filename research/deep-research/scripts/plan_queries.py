@@ -167,9 +167,11 @@ TEMPLATES: dict[str, dict[str, tuple[str, ...]]] = {
         # Reddit is an English venue: Russian queries there return noise.
         "reddit": (),
         # Russian community line: Telegram channels, the Russian Blizzard forum, Russian media.
+        # The Russian Hearthstone forum leads: a Telegram site search spans every channel and in the
+        # recorded Brave runs surfaced mostly Manacost's own channel and other games.
         "ru_community": (
+            "site:eu.forums.blizzard.com/ru/hearthstone {topic}",
             "site:t.me {topic}",
-            "site:eu.forums.blizzard.com {topic}",
             "site:t.me {topic} {version}",
             "site:cybersport.ru {topic}",
             "site:t.me {entity}",

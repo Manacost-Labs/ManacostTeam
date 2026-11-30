@@ -128,7 +128,7 @@ Upgrade a 1.1 bundle with `migrate_research_bundle.py RUN --to 1.2 --family-map 
 
 `query_id`, `pass`, `family`, `query`, `executed_at`, `status`, and optional `result_source_ids`. Under the editor-ready coverage contract, also include a non-empty `deliverable_section_ids` list.
 
-Use canonical values so search coverage can be measured. `pass` is one of `discovery`, `collection`, `gap`, `contradiction`, `freshness`, or `audit`. `family` is one of `general`, `primary`, `statistics`, `experts`, `reddit`, `x`, `youtube`, `mistakes`, `synergies`, `counterargument`, `freshness`, `localized`, `background`, `archetype`, `decklist`, `matchup`, or `mulligan`. Record `language` as an ISO code. The validator warns on non-canonical values, and `search_coverage.py` cannot count such a query toward any branch. `plan_queries.py` emits records that already follow this contract.
+Use canonical values so search coverage can be measured. `pass` is one of `discovery`, `collection`, `gap`, `contradiction`, `freshness`, or `audit`. `family` is one of `general`, `primary`, `statistics`, `experts`, `reddit`, `x`, `youtube`, `mistakes`, `synergies`, `counterargument`, `freshness`, `localized`, `background`, `archetype`, `decklist`, `matchup`, `mulligan`, or `ru_community`. Record `language` as an ISO code. The validator warns on non-canonical values, and `search_coverage.py` cannot count such a query toward any branch. `plan_queries.py` emits records that already follow this contract.
 
 ### Query plan
 
