@@ -13,8 +13,10 @@ same ``--budget``. Before the first wave the statistics lane reads the
 registry's first-party ``koloda-*`` datasets for the case mode from the free
 Koloda statistics API (the step 0 of every Hearthstone research run), at one
 budget action each. Search goes through the existing
-TinyFish adapter in ``community_sources.py``; responses are cached so planners
-are compared on identical results. ``--record`` appends the result to
+TinyFish adapter in ``community_sources.py`` or, with ``--search-backend brave``,
+through Brave Search with pages opened over direct HTTP; responses are cached so
+planners are compared on identical results. A 401/403 from the search provider
+stops the run; a run with a failed search is not recorded. ``--record`` appends the result to
 ``history.jsonl``; ``history`` prints the trend. ``check-gold`` re-opens every
 gold URL and venue.
 
