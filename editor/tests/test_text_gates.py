@@ -270,10 +270,76 @@ def test_profile_without_calibrated_threshold_has_no_concrete_warning() -> None:
 
 def test_concrete_thresholds_live_in_profiles() -> None:
     assert P.load("constructed-guide").text_gates["concrete_share_min"] == 0.68
-    assert P.load("battlegrounds-guide").text_gates["concrete_share_min"] == 0.64
+    assert P.load("battlegrounds-guide").text_gates["concrete_share_min"] == 0.61
     assert P.load("battlegrounds-article").text_gates["concrete_share_min"] == 0.52
     assert P.load("battlegrounds-tierlist").text_gates["concrete_share_min"] == 0.57
     assert P.load("meta-report").text_gates == {}
+
+
+# Порог конкретики — только по одобренным текстам вида: от 20 текстов —
+# 5-й процентиль, от 5 до 19 — минимум (5-й процентиль такой выборки не
+# оценивается точнее минимума); меньше 5 одобренных — порог по всем текстам
+# вида (кандидатам) остаётся предупреждением до набора одобренных.
+APPROVED_MIN, PERCENTILE_MIN = 5, 20
+BG_KINDS = {
+    "composition-guide": "battlegrounds-guide",
+    "hero-or-mechanic-guide": "battlegrounds-guide",
+    "battlegrounds-article": "battlegrounds-article",
+    "ranking": "battlegrounds-tierlist",
+}
+
+
+def _p5(values: list[float]) -> float:
+    values = sorted(values)
+    k = (len(values) - 1) * 0.05
+    low = int(k)
+    high = min(low + 1, len(values) - 1)
+    return values[low] + (values[high] - values[low]) * (k - low)
+
+
+def _floor(value: float) -> float:
+    return int(value * 100 + 1e-9) / 100
+
+
+def test_concrete_thresholds_come_from_approved_texts() -> None:
+    import json
+
+    def share(path: Path) -> float:
+        return TM.concrete_share(path.read_text(encoding="utf-8"))["share"]
+
+    approved: dict[str, list[float]] = {}
+    every: dict[str, list[float]] = {}
+    # гайды/ — одобренный корпус по умолчанию (legacy), плюс одобренные corpus/
+    for path in sorted((ROOT / "гайды").glob("*.md")):
+        approved.setdefault("constructed-guide", []).append(share(path))
+    for corpus in ("corpus", "corpus-bg"):
+        manifest = json.loads((ROOT / corpus / "manifest.json").read_text(encoding="utf-8"))
+        for item in manifest["guides"]:
+            kind = item["genre"]
+            if corpus == "corpus-bg":
+                kind = BG_KINDS[re.sub(r"^bg-\d{4}-\d\d-\d\d-|-[0-9a-f]{10}$", "", item["id"])]
+            value = share(ROOT / item["path"])
+            every.setdefault(kind, []).append(value)
+            if item["status"] == "approved":
+                approved.setdefault(kind, []).append(value)
+
+    for profile in (
+        "constructed-guide",
+        "battlegrounds-guide",
+        "battlegrounds-article",
+        "battlegrounds-tierlist",
+    ):
+        own = approved.get(profile, [])
+        if len(own) >= PERCENTILE_MIN:
+            expected = _floor(_p5(own))
+        elif len(own) >= APPROVED_MIN:
+            expected = _floor(min(own))
+        else:
+            expected = _floor(_p5(every[profile]))
+        assert P.load(profile).text_gates["concrete_share_min"] == expected, profile
+        # ни один одобренный текст не получает предупреждения от порога
+        if len(own) >= APPROVED_MIN:
+            assert sum(v < expected for v in own) <= len(own) * 0.05, profile
 
 
 def test_validate_blocks_report_leak() -> None:
