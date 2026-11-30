@@ -32,7 +32,7 @@ from pathlib import Path
 
 from editorteam import games as G
 from editorteam import profiles as P
-from editorteam import rules
+from editorteam import rules, text_gates
 from editorteam.corpus_learning import CorpusError, CorpusStore
 from editorteam.finding import Finding, Report
 from editorteam.integrity import arithmetic_issues, diagnostic_scope
@@ -315,6 +315,11 @@ def validate(
     C = _scripts()
     g = G.load(game)
     prof = P.load(profile or (g.profiles[0] if g.profiles else P.DEFAULT))
+    # Гейты текста (editorteam.text_gates) регистрируются только здесь:
+    # автозамена однозначных английских названий до всех проверок, затем
+    # их нарушения и предупреждения открывают общие списки ниже.
+    text_gate = text_gates.run(after, game=g.id, profile=prof)
+    after = text_gate.text
     soul = C.sibling("soul")
     rhythm = C.sibling("rhythm")
     report_mod = C.sibling("report")
@@ -337,8 +342,8 @@ def validate(
         before, after, game=g.id, protected=g.protected, preserve_repetitions=not rewrite
     )
 
-    violations = []
-    warnings = []
+    violations = list(text_gate.violations)
+    warnings = list(text_gate.warnings)
     if author_context is not None:
         from .publication_context import validate as validate_author_context
 
@@ -592,6 +597,7 @@ def validate(
             "voice_after": voice_after,
             **{f"clarity_{key}": value for key, value in clarity_metrics.items()},
             **rewrite_metrics,
+            **text_gate.metrics,
         },
         "norms_provisional": g.norms.provisional,
         "editorial_mode": mode,
@@ -653,6 +659,9 @@ def validate(
         if not errors and source_handoff is not None:
             result["source_verification"] = "supplied_sources_checked"
         result["accepted"] = result["accepted"] and not errors
+    if text_gate.replacements:
+        # проверен текст после автозамены: его и нужно публиковать
+        result["text_autofix"] = {"text": after, "replacements": text_gate.replacements}
     return result
 
 

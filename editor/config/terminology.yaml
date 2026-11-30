@@ -189,3 +189,152 @@ rules:
     corpus: {slang: 0, preferred: 0}
     note: "«На счет колоды/карт/игры» в значении «о» — «насчет»; «положить на счет» не трогать"
 
+# Латиница в теле статьи: editorteam.text_metrics (метрика) и
+# editorteam.text_gates (гейт latin_in_body). Шорткоды, коды колод, URL,
+# ссылки Markdown, код и фронтматтер не проверяются и не меняются.
+# Английские названия карт с одним русским вариантом берутся из снимка
+# HearthstoneJSON src/editorteam/card_names_en_ru.json.
+latin:
+  # Ключевые слова: заменяются до валидации, каждая замена пишется в лог.
+  # Русские названия сняты с ruRU HearthstoneJSON (latest от 2026-11-03):
+  # жирное ключевое слово того же текста карты в enUS и ruRU; «тёмный дар» —
+  # docs/TEAM_STANDARD.md («дар», «дары» — там же). Совпадающие с обычными английскими словами
+  # (Combo, Secret, Echo, Charge, Titan, Forge) не заменяются.
+  mechanics:
+    Battlecry: Боевой клич
+    Deathrattle: Предсмертный хрип
+    Divine Shield: Божественный щит
+    Reborn: Перерождение
+    Taunt: Провокация
+    Magnetic: Магнетизм
+    Venomous: Токсичность
+    Poisonous: Яд
+    Windfury: Неистовство ветра
+    Mega-Windfury: Меганеистовство ветра
+    Stealth: Маскировка
+    Rush: Натиск
+    Lifesteal: Похищение жизни
+    Spellcraft: Чародейство
+    Rally: Боевой раж
+    Avenge: Месть
+    Frenzy: Бешенство
+    Overkill: Сверхурон
+    Start of Combat: Начало боя
+    End of Turn: В конце хода
+    Elusive: Неуловимость
+    Overload: Перегрузка
+    Outcast: Изгой
+    Dormant: Спячка
+    Spellburst: Резонанс
+    Twinspell: Дуплет
+    Quickdraw: Навскидку
+    Spell Damage: Урон от заклинаний
+    Dark Gift: тёмный дар
+    Dark Gifts: тёмные дары
+    Gift: дар
+    Gifts: дары
+    Blood Gem: кровавый самоцвет
+    Blood Gems: кровавые самоцветы
+    Trinket: аксессуар
+    Trinkets: аксессуары
+    Tavern Spell: заклинание таверны
+    Tavern Spells: заклинания таверны
+    Hero Power: сила героя
+    Buddy: компаньон
+  # Типы существ: только формы с однозначным числом. Naga и Quilboar
+  # одинаковы в обоих числах и не заменяются.
+  types:
+    Beast: зверь
+    Beasts: звери
+    Demon: демон
+    Demons: демоны
+    Dragon: дракон
+    Dragons: драконы
+    Elemental: элементаль
+    Elementals: элементали
+    Mech: механизм
+    Mechs: механизмы
+    Murloc: мурлок
+    Murlocs: мурлоки
+    Pirate: пират
+    Pirates: пираты
+    Undead: нежить
+  # Латиница, которую автор пишет латиницей: ники, площадки, бренды, названия
+  # игр. Регистр не учитывается. Ники из гайды/ и corpus-bg — из корпусов
+  # автора; без них гейт отклонил бы эталоны.
+  whitelist:
+    # площадки, программы и бренды
+    - HSReplay
+    - HSGuru
+    - Firestone
+    - DeckTracker
+    - Track-o-bot
+    - Vicious Syndicate
+    - Syndicate                 # «Vicious Syndicate», разорванный переносом строки в гайды/
+    - Data Reaper
+    - BobsTavern
+    - Blizzard
+    - BlizzCon
+    - Battle.net
+    - Hearthstone
+    - HS
+    - Battlegrounds
+    - Shadowlands
+    - Warcraft
+    - WoW
+    - YouTube
+    - Twitch
+    - Reddit
+    - Twitter
+    - X
+    - Discord
+    - Telegram
+    - VK
+    - Masters
+    - Masters Tour
+    - Grandmasters
+    - VS
+    # ники игроков и авторов
+    - Jeef
+    - JeefHS
+    - Shadybunny
+    - Slyders
+    - Kripp
+    - Kripparian
+    - Redsnapper
+    - Histeria
+    - Dog
+    - RDU
+    - Apxvoid
+    - Meati
+    - Otsuna
+    - Zetalot
+    - Feno
+    - Asmodai
+    - Jambre
+    - Reqvam
+    - Reqvan
+    - Slyssa
+    - FlyingKraken
+    - BoneMasher
+    - Canway6288
+    - Jiminator
+    - Lezzemos
+    - Nohandsgamer
+    - wiRer
+    - Babybear
+    - Boarcontrol
+    - dogdog
+    - Fenrir112
+    # устоявшиеся аббревиатуры и сленг автора
+    - APM
+    - MMR
+    - OTK
+    - f2p
+    - Exodia
+    - Cheese
+    - Menagerie                 # сборка из разных типов существ, corpus-bg
+    - Jeef curve
+  # Одно латинское слово сразу после этих слов — ник автора колоды:
+  # «Темпо Маг от Apxvoid», «Шадоу Жрец от Luker» (в гайды/ 30 разных ников).
+  nick_after: [от]

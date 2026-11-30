@@ -154,6 +154,14 @@ curl -X POST localhost:8080/edit -H 'Content-Type: application/json' -d '{
 Сайдкар: `POST /validate` принимает `depth` и `declared_missing`; `POST /rules`
 — `depth` и `text`; `POST /outline/validate` — `{outline, source, game, profile}`.
 
+Для Hearthstone `/validate` до всех проверок заменяет однозначные английские
+названия карт, ключевые слова и типы существ на русские (`editorteam.text_gates`).
+Проверяется текст после замены; он и лог замен возвращаются в `text_autofix`
+(`{text, replacements}`), и публиковать нужно именно его. Оставшаяся латиница
+вне белого списка `config/terminology.yaml` (`latin.whitelist`) — нарушение
+`latin_in_body` с перечнем слов. Шорткоды, ссылки, URL, код и коды колод не
+меняются. Числа и пороги — `docs/text-gates-calibration.md`.
+
 Проверка ритма блокирует правку только когда и исходник, и кандидат содержат
 не менее 15 предложений и итоговый разброс падает ниже допустимой границы.
 На коротких фрагментах эта метрика остаётся в отчёте, но слишком шумна для

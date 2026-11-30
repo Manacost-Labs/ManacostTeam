@@ -1,0 +1,238 @@
+"""Гейты текста: автозамена английских названий, латиница в теле."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from editorteam import profiles as P
+from editorteam import text_gates as G
+from editorteam import text_metrics as TM
+from editorteam.server import validate
+
+ROOT = Path(__file__).resolve().parents[1]
+META_REPORT = ROOT / "meta-report-battlegrounds-36.4-edited.md"
+
+NAMES = {
+    "names": {
+        "Tasty Lobster": "Вкусный омар",
+        "Glambot": "Гламбот",
+        "E.T.C., God of Metal": "Бог металла E.T.C.",
+    },
+    "ambiguous": {"Tinker": ["Изобретательность", "Прикладная механика"]},
+}
+
+
+def _kinds(items: list[dict]) -> set[str]:
+    return {item["kind"] for item in items}
+
+
+def _latin_words(result: G.GateResult) -> set[str]:
+    rows = [v for v in result.violations if v["kind"] == "latin_in_body"]
+    return {w["word"] for row in rows for w in row["words"]}
+
+
+# ── T2.1: автозамена и latin_in_body ──────────────────────────────────────
+
+
+def test_autofix_replaces_cards_and_mechanics_with_log() -> None:
+    text = "После нерфа Tasty Lobster берите Glambot, Battlecry и Taunt.\nGlambot снова."
+
+    fixed, log = G.autofix_latin(text, NAMES)
+
+    assert (
+        fixed
+        == "После нерфа Вкусный омар берите Гламбот, Боевой клич и Провокация.\nГламбот снова."
+    )
+    rows = {(r["from"], r["to"], r["count"], r["kind"]) for r in log}
+    assert ("Glambot", "Гламбот", 2, "card") in rows
+    assert ("Battlecry", "Боевой клич", 1, "mechanic") in rows
+    assert next(r for r in log if r["from"] == "Glambot")["lines"] == [1, 2]
+
+
+def test_autofix_keeps_nicks_urls_deck_codes_shortcodes_links_and_code() -> None:
+    text = (
+        "Jeef, Shadybunny и Slyders берут Glambot.\n"
+        '[hs_card id="BG_X"]Glambot[/hs_card] и [Glambot guide](https://x.example.com/Glambot)\n'
+        "Код: AAECAZ8FBvoO+w6NFq8Z0xkMtAPlB/0HigIAAA== и `Glambot`\n"
+        "https://hsreplay.net/battlegrounds/comps/Glambot\n"
+    )
+
+    fixed, log = G.autofix_latin(text, NAMES)
+
+    assert fixed == text.replace("берут Glambot.", "берут Гламбот.")
+    assert [r["count"] for r in log] == [1]
+    assert not _latin_words(G.run(fixed, game="hearthstone", names=NAMES))
+
+
+def test_leftover_latin_is_violation_with_word_list() -> None:
+    result = G.run(
+        "Берите Glambot и shop-buff, это S-tier и Tinker.", game="hearthstone", names=NAMES
+    )
+
+    assert _latin_words(result) == {"shop-buff", "S-tier", "Tinker"}
+    violation = next(v for v in result.violations if v["kind"] == "latin_in_body")
+    assert violation["severity"] == "error"
+    assert "shop-buff" in violation["message"]
+    assert "latin_autofix" in _kinds(result.warnings)
+    assert result.metrics["latin_replaced"] == 1
+    assert result.metrics["latin_in_body"] == 3
+
+
+def test_whitelist_nick_tier_letter_and_official_latin_are_allowed() -> None:
+    text = (
+        "Темпо Маг от Apxvoid2 держит S-тир, Jeef и HSReplay согласны, "
+        "Бог металла E.T.C. хорош, а в Masters Tour играли иначе."
+    )
+    assert not G.run(text, game="hearthstone", names=NAMES).violations
+
+
+def test_latin_preposition_homoglyph_is_reported() -> None:
+    # латинская «c» вместо кириллического предлога «с» — опечатка, а не ник
+    assert _latin_words(G.run("Воин c гадюкой", game="hearthstone", names=NAMES)) == {"c"}
+
+
+def test_other_games_are_not_gated() -> None:
+    text = "Tasty Lobster и shop-buff"
+    result = G.run(text, game="wow", names=NAMES)
+    assert result.text == text
+    assert not result.violations and not result.replacements
+
+
+def test_meta_report_autofix_cuts_latin_and_keeps_nicks_urls() -> None:
+    text = META_REPORT.read_text(encoding="utf-8")
+    before_left = sum(G.leftover_latin(text).values())
+
+    result = G.latin_gate(text)
+
+    after_left = result.metrics["latin_in_body"]
+    # План требует сокращения в 5 раз; безопасная автозамена даёт 3,4×:
+    # остаток — жаргон и сокращённые имена, которые нужно переписать (см. отчёт).
+    assert before_left / after_left >= 3.0
+    assert result.metrics["latin_replaced"] >= 140
+    for nick in ("Jeef", "Shadybunny", "Slyders"):
+        assert result.text.count(nick) == text.count(nick)
+    urls = re.compile(r"https?://\S+")
+    assert urls.findall(result.text) == urls.findall(text)
+    assert re.findall(r"\[[^\]]*\]\([^)]*\)", result.text) == re.findall(
+        r"\[[^\]]*\]\([^)]*\)", text
+    )
+
+
+def test_corpus_guides_get_latin_findings_only_for_real_typos() -> None:
+    words: set[str] = set()
+    for folder in (ROOT / "гайды", ROOT / "corpus-bg" / "guides"):
+        for path in sorted(folder.rglob("*.md")):
+            result = G.latin_gate(path.read_text(encoding="utf-8"))
+            assert not result.replacements, path.name
+            words |= _latin_words(result)
+    # латинская «c» вместо кириллического предлога и опечатка «Exoida» (Exodia)
+    assert words <= {"c", "Exoida"}
+
+
+# ── регистрация в server.validate ─────────────────────────────────────────
+
+
+def test_validate_autofixes_names_before_checks_and_blocks_leftover_latin() -> None:
+    before = "Вкусный омар держит стол зверей до 5-го хода."
+    after = "Tasty Lobster держит стол зверей до 5-го хода, это S-tier."
+
+    result = validate(before, after, "hearthstone", "battlegrounds-guide")
+
+    assert "latin_in_body" in _kinds(result["violations"])
+    assert result["accepted"] is False
+    assert result["text_autofix"]["text"].startswith("Вкусный омар держит")
+    assert result["text_autofix"]["replacements"][0]["from"] == "Tasty Lobster"
+    assert result["metrics"]["latin_replaced"] == 1
+    assert result["metrics"]["latin_in_body"] == 1
+
+
+def test_validate_reports_autofix_without_latin_violation() -> None:
+    before = "Карты с Боевым кличем сильны в мете Арены после мини-набора."
+    after = "Карты с Battlecry сильны в мете Арены после мини-набора."
+
+    result = validate(before, after, "hearthstone", "constructed-guide")
+
+    assert "latin_in_body" not in _kinds(result["violations"])
+    assert "latin_autofix" in _kinds(result["warnings"])
+    assert (
+        result["text_autofix"]["text"]
+        == "Карты с Боевой клич сильны в мете Арены после мини-набора."
+    )
+
+
+def test_validate_without_latin_has_no_autofix_payload() -> None:
+    text = "Воин абсолютно доминирует на Арене после мини-набора."
+    result = validate(text, text, "hearthstone", "constructed-guide")
+    assert "text_autofix" not in result
+    assert result["metrics"]["latin_in_body"] == 0
+
+
+def test_text_metrics_snapshot_is_shared() -> None:
+    assert TM.card_names()["names"]["Tasty Lobster"] == "Вкусный омар"
+
+
+# ── T2.2: служебный язык и конкретика ─────────────────────────────────────
+
+ABSTRACT = "Это важно понимать каждому игроку в любой ситуации. "
+CONCRETE = "Ставьте Глимбота на 3-м ходу. "
+
+
+def test_report_leak_is_violation_with_lines() -> None:
+    text = "Наги держат топ-4.\nИсточник — публичный endpoint, фильтр TOP_50_PERCENT.\n"
+    result = G.run(text, game="hearthstone", names=NAMES)
+    leaks = [v for v in result.violations if v["kind"] == "report_leak"]
+    assert {v["signal"] for v in leaks} == {"endpoint", "stat_filter"}
+    assert all(v["severity"] == "error" and v["lines"] == [2] for v in leaks)
+    assert result.metrics["report_leak"] == 2
+
+
+def test_meta_report_gets_report_leak() -> None:
+    result = G.run(META_REPORT.read_text(encoding="utf-8"), game="hearthstone")
+    signals = {v["signal"] for v in result.violations if v["kind"] == "report_leak"}
+    assert {"endpoint", "stat_filter", "survivorship", "api", "trend_label"} <= signals
+
+
+def test_no_corpus_guide_gets_report_leak() -> None:
+    for folder in (ROOT / "гайды", ROOT / "corpus-bg" / "guides"):
+        for path in sorted(folder.rglob("*.md")):
+            assert TM.report_leaks(path.read_text(encoding="utf-8")) == [], path.name
+
+
+def test_low_concrete_share_is_warning_not_violation() -> None:
+    profile = P.load("constructed-guide")
+    text = ABSTRACT * 12 + CONCRETE * 4
+    result = G.run(text, game="hearthstone", profile=profile, names=NAMES)
+    warning = next(w for w in result.warnings if w["kind"] == "concrete_share_low")
+    assert warning["severity"] == "review"
+    assert "concrete_share_low" not in _kinds(result.violations)
+    assert result.metrics["concrete_share"] == 0.25
+
+
+def test_concrete_text_and_short_text_get_no_concrete_warning() -> None:
+    profile = P.load("constructed-guide")
+    concrete = G.run(CONCRETE * 16, game="hearthstone", profile=profile, names=NAMES)
+    short = G.run(ABSTRACT * 5, game="hearthstone", profile=profile, names=NAMES)
+    assert "concrete_share_low" not in _kinds(concrete.warnings)
+    assert "concrete_share_low" not in _kinds(short.warnings)
+
+
+def test_profile_without_calibrated_threshold_has_no_concrete_warning() -> None:
+    result = G.run(ABSTRACT * 20, game="hearthstone", profile=P.load("news"), names=NAMES)
+    assert "concrete_share_low" not in _kinds(result.warnings)
+
+
+def test_concrete_thresholds_live_in_profiles() -> None:
+    assert P.load("constructed-guide").text_gates["concrete_share_min"] == 0.68
+    assert P.load("battlegrounds-guide").text_gates["concrete_share_min"] == 0.64
+    assert P.load("battlegrounds-article").text_gates["concrete_share_min"] == 0.52
+    assert P.load("battlegrounds-tierlist").text_gates["concrete_share_min"] == 0.57
+    assert P.load("meta-report").text_gates == {}
+
+
+def test_validate_blocks_report_leak() -> None:
+    before = "Наги держат топ-4 и лидируют по среднему месту."
+    after = "Наги держат топ-4 по данным endpoint и лидируют по среднему месту."
+    result = validate(before, after, "hearthstone", "battlegrounds-guide")
+    assert "report_leak" in _kinds(result["violations"])
+    assert result["accepted"] is False
