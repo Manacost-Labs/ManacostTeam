@@ -3,8 +3,11 @@
 
 Wave 1 seeds every executor lane (official, statistics, reddit, x, youtube,
 chinese, podcast, web) across en/ru/zh with the localized entity names from
-``plan.query_localization``. Each later wave combines three passes:
+``plan.query_localization``. Each later wave starts with a read pass and then
+combines three more:
 
+* read results earlier waves surfaced but nobody opened, best first and up to
+  ``max_reads`` pages per lane, before any new query of the wave;
 * follow links from sources inspected in earlier waves (``outbound_links`` from
   ``fetch_source.py``, or URLs printed in the snapshot);
 * a refutation pass for critical/material claims that have neither challenging
@@ -34,6 +37,9 @@ from typing import Any, Callable
 
 from platform_coverage import INSPECTED, inspection_identity, platform_for_url
 from plan_queries import (
+    GENRE_FAMILIES,
+    GENRES,
+    NO_BACKGROUND_GENRES,
     PLAN_FILE,
     TEMPLATES,
     branch_list,
@@ -42,6 +48,7 @@ from plan_queries import (
     load_jsonl,
     localized_phrase,
     render as template_render,
+    site_operators,
     version_markers,
 )
 from search_support import canonical_url, next_id, normalize_query
@@ -53,10 +60,11 @@ DEFAULT_THRESHOLD = 2
 DEFAULT_MIN_NEW = 1
 DEFAULT_MAX_WAVES = 6
 DEFAULT_MAX_LINKS = 20
+DEFAULT_MAX_READS = 3
 DEFAULT_LANGUAGES = ("en", "ru", "zh")
 SEED_FAMILIES = (
     "general", "primary", "statistics", "experts", "reddit", "x", "youtube",
-    "mistakes", "counterargument", "freshness", "localized",
+    "mistakes", "counterargument", "freshness", "localized", "ru_community",
 )
 FAILED = {"blocked", "failed", "error", "unavailable"}
 DONE = {"executed", "completed", "partial", "no_results"} | FAILED | {"skipped"}
@@ -73,6 +81,7 @@ EXECUTOR_DOMAINS: dict[str, tuple[str, ...]] = {
         "vicioussyndicate.com", "coinconcede.com", "hearthstonecommute.libsyn.com",
         "borntobewildhs.com", "podcasts.apple.com", "open.spotify.com",
     ),
+    "ru_community": ("t.me", "eu.forums.blizzard.com", "cybersport.ru", "cyber.sports.ru", "vgtimes.ru"),
     "web": (),
 }
 PODCAST_TEMPLATES = {
@@ -87,7 +96,11 @@ ANCHOR_TEMPLATES = {
     "ru": (),
     "zh": (("chinese", "炉石传说 {version} 补丁说明"),),
 }
-REFUTATION_EXECUTORS = ("web", "reddit")
+REFUTATION_EXECUTORS = ("web", "reddit", "ru_community")
+# English-language venues: Russian and Chinese queries are not sent there.
+ENGLISH_ONLY_LANES = frozenset({"reddit"})
+# Lanes that take queries in one language only.
+LANE_LANGUAGE = {"chinese": "zh", "ru_community": "ru"}
 GAP_TEMPLATES = {"en": ("{entity} {version}", "{entity}"), "ru": ("{entity} {version}", "{entity}"), "zh": ("{entity}",)}
 SKIPPED_LINK_RE = re.compile(
     r"\.(?:css|js|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|mp4|mp3|zip)(?:$|\?)"
@@ -95,7 +108,10 @@ SKIPPED_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>\"')\]]+")
-LANE_PRIORITY = ("official", "statistics", "chinese", "podcast", "reddit", "youtube", "x", "web")
+LANE_PRIORITY = ("official", "statistics", "chinese", "podcast", "reddit", "youtube", "ru_community", "x", "web")
+# Lanes whose surfaced pages open without a login wall; X and the open web stay search-only.
+READ_LANES = ("official", "statistics", "chinese", "podcast", "reddit", "youtube", "ru_community")
+PAGE_KINDS = ("follow_link", "read_candidate")
 
 
 def utc_now() -> str:
@@ -113,14 +129,16 @@ def executor_for(record: dict[str, Any]) -> str:
 
 def annotate(record: dict[str, Any], wave: int, executor: str | None = None) -> dict[str, Any]:
     lane = executor or executor_for(record)
-    sites = [part[5:].lower() for part in str(record["query"]).split() if part.lower().startswith("site:")]
+    sites = [] if record.get("query_kind") in PAGE_KINDS else site_operators(str(record["query"]))
+    if len(sites) > 1:
+        raise ValueError(f"{record.get('query_id')}: one site: operator per query, got {', '.join(sites)}")
     record.update(
         {
             "wave": wave,
             "executor": lane,
             # An explicit site: operator narrows the executor to that venue.
             "include_domains": sites or list(EXECUTOR_DOMAINS[lane]),
-            "executor_query": strip_site(str(record["query"])) if record.get("query_kind") != "follow_link" else record["query"],
+            "executor_query": record["query"] if record.get("query_kind") in PAGE_KINDS else strip_site(str(record["query"])),
         }
     )
     return record
@@ -137,11 +155,13 @@ def _round_robin(queues: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
 
 
 def interleave(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Anchors first, then round-robin across executors (languages alternate inside each)."""
-    anchors = [record for record in records if record.get("priority") == "anchor"]
+    """Reads and anchors first, then round-robin across executors (languages alternate inside each)."""
+    first = ("read", "anchor")
+    anchors = sorted((record for record in records if record.get("priority") in first),
+                     key=lambda record: first.index(record["priority"]))
     lanes: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for record in records:
-        if record.get("priority") != "anchor":
+        if record.get("priority") not in first:
             lanes.setdefault(record["executor"], {}).setdefault(str(record.get("language", "")), []).append(record)
     per_lane = [_round_robin([languages[key] for key in sorted(languages)]) for _, languages in
                 sorted(lanes.items(), key=lambda item: LANE_PRIORITY.index(item[0]))]
@@ -160,10 +180,14 @@ class WaveContext:
         markers: list[str],
         year: str,
         coverage_enabled: bool,
+        genre: str | None = None,
     ) -> None:
         unsupported = [language for language in languages if language not in TEMPLATES]
         if unsupported:
             raise ValueError(f"unsupported language: {', '.join(unsupported)}")
+        if genre is not None and genre not in GENRES:
+            raise ValueError(f"genre must be one of {', '.join(GENRES)}")
+        self.genre = genre
         self.branches = branches
         self.languages = languages
         self.localization = localization
@@ -187,6 +211,7 @@ class WaveContext:
             markers=version_markers(manifest, []),
             year=as_of[:4] if as_of[:4].isdigit() else utc_now()[:4],
             coverage_enabled="coverage_contract_version" in manifest,
+            genre=(plan or {}).get("genre"),
         )
 
     def topics(self, language: str) -> list[tuple[str | None, str, str]]:
@@ -197,12 +222,20 @@ class WaveContext:
         return result
 
     def for_language(self, language: str) -> dict[str, Any]:
-        """Entities without a name in this language are skipped, not translated."""
-        entries = [
-            entry for entry in self.localization.get("entities", [])
-            if isinstance(entry, dict) and isinstance(entry.get("names"), dict) and entry["names"].get(language)
-        ]
-        return {**self.localization, "entities": entries}
+        """Entities and opponents without a name in this language are skipped, not translated."""
+        def named(key: str) -> list[dict[str, Any]]:
+            return [
+                entry for entry in self.localization.get(key, [])
+                if isinstance(entry, dict) and isinstance(entry.get("names"), dict) and entry["names"].get(language)
+            ]
+
+        return {**self.localization, "entities": named("entities"), "opponents": named("opponents")}
+
+    def seed_families(self) -> list[str]:
+        families = [*GENRE_FAMILIES.get(self.genre or "", ()), *SEED_FAMILIES]
+        if self.genre not in NO_BACKGROUND_GENRES:
+            families.append("background")
+        return list(dict.fromkeys(families))
 
     def missing_names(self) -> dict[str, list[str]]:
         missing: dict[str, list[str]] = {}
@@ -255,7 +288,7 @@ def seed_wave(ctx: WaveContext, existing: list[dict[str, Any]]) -> list[dict[str
     records: list[dict[str, Any]] = []
     for language in ctx.languages:
         lane_records = build_plan(
-            branches=ctx.branches, families=list(SEED_FAMILIES), languages=[language],
+            branches=ctx.branches, families=ctx.seed_families(), languages=[language],
             entities=[], markers=ctx.markers, year=ctx.year, existing_queries=texts + [r["query"] for r in records],
             existing_ids=ids, coverage_enabled=ctx.coverage_enabled, localization=ctx.for_language(language),
         )
@@ -326,7 +359,8 @@ def follow_wave(root: Path | None, wave: int, queries: list[dict[str, Any]], sou
     picks: dict[str, tuple[str, dict[str, Any]]] = {}
     for source in sources:
         identity = str(source.get("source_id"))
-        if source.get("access_integrity") not in INSPECTED or first.get(identity, 0) >= wave:
+        # A dataset is read as data: the URLs inside its rows are not links to follow.
+        if source.get("access_integrity") not in INSPECTED or first.get(identity, 0) >= wave or source.get("source_type") == "dataset":
             continue
         origin_host = (canonical_url(source_url(source)).split("/") + ["", "", ""])[2]
         for link in outbound_links(root, source):
@@ -353,6 +387,68 @@ def follow_wave(root: Path | None, wave: int, queries: list[dict[str, Any]], sou
             target_platform=platform_for_url(link),
         )
         records.append(annotate(record, wave, source_class(link)))
+    return records
+
+
+def reading_order(candidates: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Unread results grouped by page, best first.
+
+    A page several queries surfaced comes first, then the best rank, then the
+    order of discovery. Nothing here looks at a gold set.
+    """
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for candidate in candidates:
+        if candidate.get("decision") == "deferred" and candidate.get("url"):
+            groups.setdefault(canonical_url(str(candidate["url"])), []).append(candidate)
+    order = list(groups.values())
+    first = {id(group): position for position, group in enumerate(order)}
+
+    def rank(item: dict[str, Any]) -> int:
+        return item["rank"] if type(item.get("rank")) is int and item["rank"] > 0 else 10**6
+
+    order.sort(key=lambda group: (-len({str(item.get("query_id")) for item in group}),
+                                  min(rank(item) for item in group), first[id(group)]))
+    return order
+
+
+def read_wave(wave: int, queries: list[dict[str, Any]], sources: list[dict[str, Any]], planned: list[dict[str, Any]],
+              candidates: list[dict[str, Any]], ids: set[str], *, max_reads: int, coverage: bool) -> list[dict[str, Any]]:
+    """Open what earlier waves surfaced and left unread before searching again."""
+    if max_reads < 1:
+        return []
+    origin = {
+        str(record.get("query_id")): record for record in queries
+        if isinstance(record.get("wave"), int) and record["wave"] < wave and record.get("executed_at")
+        and record.get("status") not in FAILED
+    }
+    known = {canonical_url(source_url(source)) for source in sources if source_url(source)}
+    known |= {canonical_url(str(record.get("follow_url"))) for record in planned + queries if record.get("follow_url")}
+    records = []
+    for lane in READ_LANES:
+        pool = [candidate for candidate in candidates if origin.get(str(candidate.get("query_id")), {}).get("executor") == lane]
+        picked = 0
+        for group in reading_order(pool):
+            if picked >= max_reads:
+                break
+            url = str(group[0]["url"])
+            if canonical_url(url) in known:
+                continue
+            known.add(canonical_url(url))
+            picked += 1
+            source_query = origin[str(group[0]["query_id"])]
+            query_id = next_id("QRY", ids)
+            ids.add(query_id)
+            sections = source_query.get("deliverable_section_ids") or []
+            record = _record(
+                query_id, language=str(source_query.get("language") or "en"), query=url,
+                topic=str(source_query.get("topic") or ""), family=str(source_query.get("family") or "general"),
+                pass_name="collection", section_id=sections[0] if sections else None, coverage=coverage,
+                query_kind="read_candidate", follow_url=url, priority="read",
+                read_candidate_ids=[str(item.get("candidate_id")) for item in group if item.get("candidate_id")],
+                origin_query_ids=sorted({str(item.get("query_id")) for item in group}),
+                target_platform=platform_for_url(url),
+            )
+            records.append(annotate(record, wave, lane))
     return records
 
 
@@ -396,7 +492,9 @@ def refutation_wave(ctx: WaveContext, wave: int, claims: list[dict[str, Any]], p
                     query = render(template, topic=phrase, entity=entity)
                     if not query:
                         continue
-                    for lane in REFUTATION_EXECUTORS if language != "zh" else ("chinese",):
+                    lanes = REFUTATION_EXECUTORS if language != "zh" else ("chinese",)
+                    for lane in (lane for lane in lanes if (language == "en" or lane not in ENGLISH_ONLY_LANES)
+                                 and LANE_LANGUAGE.get(lane, language) == language):
                         key = (lane, normalize_query(query))
                         if key in seen:
                             continue
@@ -434,7 +532,8 @@ def gap_wave(ctx: WaveContext, wave: int, queries: list[dict[str, Any]], sources
     for lane in SOURCE_CLASSES:
         if lane == "web" or found[lane] or lane not in tried:
             continue
-        languages = ["zh"] if lane == "chinese" else [language for language in ctx.languages if language != "zh"]
+        languages = [LANE_LANGUAGE[lane]] if lane in LANE_LANGUAGE else ["en"] if lane in ENGLISH_ONLY_LANES else [
+            language for language in ctx.languages if language != "zh"]
         for language in languages:
             if language not in ctx.languages:
                 continue
@@ -461,13 +560,15 @@ def gap_wave(ctx: WaveContext, wave: int, queries: list[dict[str, Any]], sources
 
 def plan_wave(ctx: WaveContext, wave: int, *, root: Path | None, queries: list[dict[str, Any]],
               sources: list[dict[str, Any]], claims: list[dict[str, Any]], planned: list[dict[str, Any]],
-              candidates: list[dict[str, Any]], max_links: int = DEFAULT_MAX_LINKS) -> list[dict[str, Any]]:
+              candidates: list[dict[str, Any]], max_links: int = DEFAULT_MAX_LINKS,
+              max_reads: int = DEFAULT_MAX_READS) -> list[dict[str, Any]]:
     prior = planned + queries
     if wave == 1:
         return seed_wave(ctx, prior)
     ids = {str(record.get("query_id")) for record in prior}
-    records = follow_wave(root, wave, queries, sources, planned, candidates, ids,
-                          max_links=max_links, coverage=ctx.coverage_enabled)
+    records = read_wave(wave, queries, sources, planned, candidates, ids, max_reads=max_reads, coverage=ctx.coverage_enabled)
+    records += follow_wave(root, wave, queries, sources, planned + records, candidates, ids,
+                           max_links=max_links, coverage=ctx.coverage_enabled)
     records += refutation_wave(ctx, wave, claims, prior + records, ids)
     records += gap_wave(ctx, wave, queries, sources, prior + records, ids)
     return interleave(records)
@@ -657,6 +758,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     plan.add_argument("--min-new", type=int, default=DEFAULT_MIN_NEW, help="New inspected sources a wave needs to not be dry")
     plan.add_argument("--max-waves", type=int, default=DEFAULT_MAX_WAVES)
     plan.add_argument("--max-links", type=int, default=DEFAULT_MAX_LINKS)
+    plan.add_argument("--max-reads", type=int, default=DEFAULT_MAX_READS,
+                      help="Unread surfaced pages per lane a later wave opens before its new queries")
     plan.add_argument("--apply", action="store_true")
     plan.add_argument("--json", action="store_true")
     tasks = sub.add_parser("tasks", help="Print one executor's queue for a wave as JSONL")
@@ -746,7 +849,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"search stopped: {state['saturation']['reason']}")
         ctx = WaveContext.from_bundle(root, languages)
         records = plan_wave(ctx, wave, root=root, queries=queries, sources=sources, claims=claims,
-                            planned=planned, candidates=load_jsonl(root / "candidates.jsonl"), max_links=args.max_links)
+                            planned=planned, candidates=load_jsonl(root / "candidates.jsonl"), max_links=args.max_links,
+                            max_reads=args.max_reads)
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

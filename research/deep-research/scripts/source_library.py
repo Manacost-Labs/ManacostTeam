@@ -61,39 +61,89 @@ def required_sources() -> list[dict[str, Any]]:
     ]
 
 
-def checklist() -> dict[str, Any]:
+DEPTHS = ("quick", "deep", "exhaustive")
+# Owner decision 2026-11-30: core sources in every run, extended ones at these
+# depths or when the topic touches them (``extended_when`` tags in the registry).
+EXTENDED_DEPTHS = frozenset({"deep", "exhaustive"})
+
+
+def topic_tags() -> set[str]:
+    return {tag for item in required_sources() for tag in item.get("extended_when", [])}
+
+
+def tier_requirement(item: dict[str, Any], depth: str, tags: list[str]) -> tuple[bool, str]:
+    """Whether one owner source is required in a run, and why."""
+    if item.get("tier", "core") == "core":
+        return True, "core tier: every Hearthstone research run"
+    if depth in EXTENDED_DEPTHS:
+        return True, f"extended tier: {depth} depth"
+    touched = sorted(set(item.get("extended_when", [])) & set(tags))
+    if touched:
+        return True, f"extended tier: the topic touches {', '.join(touched)}"
+    return False, (f"extended tier: {depth} depth and the topic does not touch "
+                   f"{', '.join(item.get('extended_when', [])) or 'it'}")
+
+
+def checklist(depth: str = "deep", tags: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+    if depth not in DEPTHS:
+        raise ValueError(f"depth must be one of {', '.join(DEPTHS)}")
+    unknown = sorted(set(tags) - topic_tags())
+    if unknown:
+        raise ValueError(f"unknown topic tag: {', '.join(unknown)}; known: {', '.join(sorted(topic_tags()))}")
+    sources = []
+    for item in required_sources():
+        required, why = tier_requirement(item, depth, list(tags))
+        sources.append({
+            "id": item["id"],
+            "urls": item["owner_urls"],
+            "language": item.get("language", "und"),
+            "tier": item.get("tier", "core"),
+            "required": required,
+            "required_reason": why,
+            "status": "planned" if required else "not_required",
+            "query": None,
+            "attempted_at": None,
+            "inspected_urls": [],
+            "findings": [],
+            "reason": None if required else why,
+        })
     return {
         "schema_version": 1,
         "created_at": utc_now(),
-        "sources": [
-            {
-                "id": item["id"],
-                "urls": item["owner_urls"],
-                "language": item.get("language", "und"),
-                "status": "planned",
-                "query": None,
-                "attempted_at": None,
-                "inspected_urls": [],
-                "findings": [],
-                "reason": None,
-            }
-            for item in required_sources()
-        ],
+        "depth": depth,
+        "topic_tags": sorted(set(tags)),
+        "sources": sources,
     }
 
 
 def coverage(plan: dict[str, Any]) -> dict[str, Any]:
     entries = plan.get("sources", [])
     ids = [entry.get("id") for entry in entries]
-    required = {entry["id"] for entry in required_sources()}
+    registry = {entry["id"]: entry for entry in required_sources()}
+    depth = plan.get("depth")
     invalid: list[str] = []
+    if depth is not None and depth not in DEPTHS:
+        invalid.append(f"invalid depth: {depth}")
+    # A checklist without depth predates the tiers: every owner source is required.
+    tags = plan.get("topic_tags") or []
+    why = {sid: tier_requirement(item, str(depth), tags) for sid, item in registry.items()}
+    required = {sid for sid in registry if depth is None or why[sid][0]}
     pending = sorted(required - set(ids))
+    skipped: list[str] = []
     if len(set(ids)) != len(ids):
         invalid.append("duplicate source ids")
     for entry in entries:
         sid, status = entry.get("id"), entry.get("status")
-        if sid not in required:
+        if sid not in registry:
             invalid.append(f"unknown source: {sid}")
+        if status == "not_required":
+            if sid in required:
+                invalid.append(f"{sid}: required by its tier ({why[sid][1] if depth else 'checklist without depth'})")
+            elif not entry.get("reason"):
+                invalid.append(f"{sid}: missing reason")
+            else:
+                skipped.append(str(sid))
+            continue
         if status == "planned":
             pending.append(sid)
         elif status not in {"inspected", "no_relevant_results", "blocked", "excluded"}:
@@ -106,6 +156,9 @@ def coverage(plan: dict[str, Any]) -> dict[str, Any]:
             invalid.append(f"{sid}: missing reason")
     return {
         "required": len(required),
+        "listed": len(registry),
+        "depth": depth,
+        "not_required": sorted(skipped),
         "pending": sorted(set(pending)),
         "invalid": invalid,
         "checklist_complete": not pending and not invalid,
@@ -511,6 +564,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("doctor")
     plan = sub.add_parser("plan")
     plan.add_argument("output", type=Path)
+    plan.add_argument("--depth", choices=DEPTHS, help="Default: the run's manifest.json depth, else deep")
+    plan.add_argument("--topic-tag", action="append", default=[],
+                      help="Extended source tag the topic touches (fr, ja, ko, zh-TW, zh-CN, podcast, decks, forum, wild or a creator id)")
     audit = sub.add_parser("coverage")
     audit.add_argument("file", type=Path)
     fetch = sub.add_parser("fetch")
@@ -559,7 +615,11 @@ def main(argv: list[str] | None = None) -> int:
                 "library": str(args.library or library_root()),
             }
         elif args.command == "plan":
-            result = checklist()
+            depth = args.depth
+            manifest = args.output.parent / "manifest.json"
+            if depth is None and manifest.is_file():
+                depth = json.loads(manifest.read_text(encoding="utf-8")).get("depth")
+            result = checklist(depth or "deep", args.topic_tag)
             write_json(args.output, result, overwrite=False)
         elif args.command == "coverage":
             result = coverage(json.loads(args.file.read_text(encoding="utf-8")))

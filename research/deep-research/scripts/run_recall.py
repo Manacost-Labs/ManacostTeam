@@ -6,7 +6,13 @@
 carry ``search_setup``: the ``baseline`` planner executes the old en/ru query
 matrix in plan order; the ``waves`` planner runs ``search_waves.py`` waves with
 one executor per source class (in parallel), en/ru/zh queries, link following,
-a refutation pass and the saturation stop. Search goes through the existing
+a refutation pass and the saturation stop. Reading comes before new queries:
+each lane opens up to ``--max-opens`` surfaced pages per wave, and results an
+earlier wave left unread are opened before the next wave's queries within the
+same ``--budget``. Before the first wave the statistics lane reads the
+registry's first-party ``koloda-*`` datasets for the case mode from the free
+Koloda statistics API (the step 0 of every Hearthstone research run), at one
+budget action each. Search goes through the existing
 TinyFish adapter in ``community_sources.py``; responses are cached so planners
 are compared on identical results. ``--record`` appends the result to
 ``history.jsonl``; ``history`` prints the trend. ``check-gold`` re-opens every
@@ -38,14 +44,17 @@ from plan_queries import DEFAULT_FAMILIES_BY_DEPTH, build_plan
 from search_support import canonical_url, next_id
 from search_waves import (
     DEFAULT_MAX_LINKS,
+    DEFAULT_MAX_READS,
+    READ_LANES,
     WaveContext,
     close_wave,
     fill_entity_names,
     interleave,
     new_state,
     plan_wave,
+    reading_order,
 )
-from source_classes import SOURCE_CLASSES
+from source_classes import REGISTRY, SOURCE_CLASSES
 
 SCRIPTS = Path(__file__).resolve().parent
 RESEARCH = SCRIPTS.parents[1]
@@ -54,7 +63,12 @@ BUILD_DIR = RESEARCH.parent / "build/recall"
 HISTORY_FILE = "history.jsonl"
 RESULTS_PER_QUERY = 10
 MIN_WAVE_ACTIONS = 16
-OPEN_LANES = ("official", "statistics", "chinese", "podcast", "reddit", "youtube")
+# Same budget as the recorded baselines; reading gets more of it, not more budget.
+DEFAULT_BUDGET = 36
+DEFAULT_MAX_OPENS = DEFAULT_MAX_READS
+# Case mode -> registry dataset mode of the first-party statistics API.
+STATS_MODES = {"constructed": "constructed", "wild": "constructed", "battlegrounds": "battlegrounds", "arena": "arena"}
+STATS_HOST = "api.kolodahearthstone.com"
 
 
 def utc_now() -> str:
@@ -105,13 +119,15 @@ class Searcher:
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.offline = offline
-        self.calls = {"search": 0, "fetch": 0, "cache_hits": 0}
+        self.calls = {"search": 0, "fetch": 0, "stats": 0, "cache_hits": 0}
+        self.hits = {"search": 0, "fetch": 0, "stats": 0}
 
     def _cached(self, kind: str, key: dict[str, Any], produce: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         digest = hashlib.sha256(json.dumps([kind, key], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         path = self.cache_dir / f"{kind}-{digest}.json"
         if path.is_file():
             self.calls["cache_hits"] += 1
+            self.hits[kind] += 1
             return json.loads(path.read_text(encoding="utf-8"))
         if self.offline:
             raise RuntimeError(f"offline: no cached {kind} response")
@@ -166,6 +182,30 @@ class Searcher:
         results = envelope["results"]
         return results[0] if results and results[0].get("content") else None
 
+    def stats(self, url: str) -> dict[str, Any] | None:
+        """One first-party statistics route, read from the free Koloda API (no search provider)."""
+        from community_sources import stats_api_get_bytes
+
+        def produce() -> dict[str, Any]:
+            return {"source_url": url, "title": f"Koloda statistics {url}",
+                    "content": stats_api_get_bytes(url).decode("utf-8")}
+
+        page = self._cached("stats", {"url": url}, produce)
+        return page if page.get("content") else None
+
+
+def stats_datasets(mode: str | None) -> list[dict[str, Any]]:
+    """Registry ``koloda-*`` statistics datasets that serve a case mode."""
+    wanted = STATS_MODES.get(str(mode))
+    if not wanted:
+        return []
+    registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    return [
+        entry for entry in registry.get("datasets", [])
+        if str(entry.get("id", "")).startswith("koloda-") and entry.get("host") == STATS_HOST
+        and wanted in entry.get("modes", []) and "statistics" in entry.get("use_for", []) and entry.get("operation")
+    ]
+
 
 class LiveRun:
     """One case, one planner: ledgers in a scratch bundle scored like any bundle."""
@@ -176,6 +216,8 @@ class LiveRun:
         self.case, self.planner, self.root, self.searcher = case, planner, root, searcher
         self.budget, self.max_opens = budget, max_opens
         self.actions = 0
+        self.wave = 0
+        self.opened_in_wave: dict[tuple[int, str], int] = {}
         self.queries: list[dict[str, Any]] = []
         self.candidates: list[dict[str, Any]] = []
         self.sources: list[dict[str, Any]] = []
@@ -192,6 +234,7 @@ class LiveRun:
         self.ctx = WaveContext(
             branches=[(None, case["title"])], languages=languages, localization=localization,
             markers=list(setup.get("version_markers", [])), year=case["as_of"][:4], coverage_enabled=False,
+            genre=case.get("case_type") if planner == "waves" else None,
         )
         self.depth = setup.get("depth", "deep")
         self.state = new_state(threshold, min_new, max_waves, languages)
@@ -214,9 +257,16 @@ class LiveRun:
             record.update({"executed_at": stamp, "status": status, "result_source_ids": [], "result_candidate_ids": candidate_ids})
             self.queries.append(record)
 
-    def _open(self, url: str, record: dict[str, Any]) -> bool:
-        """Open one page as a researcher would: snapshot, outbound links, source record."""
-        page = self.searcher.fetch(url)
+    def _open(self, url: str, record: dict[str, Any], *, source_type: str = "other") -> bool:
+        """Open one page as a researcher would: snapshot, outbound links, source record.
+
+        A provider error is recorded on the query record as a failed open, like a failed search.
+        """
+        try:
+            page = self.searcher.stats(url) if source_type == "dataset" else self.searcher.fetch(url)
+        except Exception as exc:  # noqa: BLE001 -- provider failures are recorded per open, not hidden
+            record["failure_reason"] = f"{type(exc).__name__}: {exc}"
+            return False
         if not page:
             return False
         source_id = next_id("SRC", {source["source_id"] for source in self.sources})
@@ -226,10 +276,10 @@ class LiveRun:
         final = page.get("source_url") or url
         self.sources.append({
             "source_id": source_id, "title": page.get("title") or final, "requested_url": url, "final_url": final,
-            "canonical_url": canonical_url(final), "access_integrity": "full", "source_type": "other",
+            "canonical_url": canonical_url(final), "access_integrity": "full", "source_type": source_type,
             "lineage_id": f"LIN-{hashlib.sha256(canonical_url(final).encode()).hexdigest()[:10]}",
             "snapshot_path": f"snapshots/{source_id}.txt", "outbound_links": page.get("links", [])[:300],
-            "found_by_query_ids": [record["query_id"]],
+            "found_by_query_ids": [record["query_id"]], "opened_wave": self.wave,
         })
         record.setdefault("result_source_ids", []).append(source_id)
         return True
@@ -248,14 +298,37 @@ class LiveRun:
             self.actions += 1
             self._search(record, record["query"], [])
 
+    def _open_stats(self) -> None:
+        """Step 0: read the first-party statistics datasets of the case mode before any search."""
+        from community_sources import stats_api_endpoint
+
+        for dataset in stats_datasets(self.case.get("mode")):
+            if self.actions >= self.budget:
+                return
+            # The registry route as its ``stats-api --operation`` command reads it, without paging options.
+            url, _ = stats_api_endpoint(str(dataset["operation"]), {})
+            query_id = next_id("QRY", {str(record.get("query_id")) for record in self.queries})
+            record = {"query_id": query_id, "pass": "collection", "family": "statistics", "language": "en", "query": url,
+                      "topic": self.case["title"], "query_kind": "stats_dataset", "dataset_id": dataset["id"],
+                      "wave": 1, "executor": "statistics", "include_domains": [STATS_HOST], "executor_query": url,
+                      "executed_at": utc_now(), "result_source_ids": [], "result_candidate_ids": []}
+            self.actions += 1
+            record["status"] = "completed" if self._open(url, record, source_type="dataset") else "failed"
+            self.queries.append(record)
+
     def run_waves(self) -> None:
         wave = 0
         backlog: list[dict[str, Any]] = []
         max_waves = self.state["config"]["max_waves"]
+        self._open_stats()
         while self.actions < self.budget and not self.state["saturation"]["stop"]:
             wave += 1
+            self.wave = wave
+            # Later waves lead with reads of what earlier waves surfaced (search_waves.read_wave),
+            # so the budget cut below drops new queries before unread results.
             fresh = plan_wave(self.ctx, wave, root=self.root, queries=self.queries, sources=self.sources, claims=[],
-                              planned=self.planned + backlog, candidates=self.candidates, max_links=DEFAULT_MAX_LINKS)
+                              planned=self.planned + backlog, candidates=self.candidates, max_links=DEFAULT_MAX_LINKS,
+                              max_reads=self.max_opens)
             # Spread the budget over the remaining waves so later waves can follow links;
             # queries that do not fit stay in the backlog for the next wave.
             remaining = self.budget - self.actions
@@ -264,8 +337,8 @@ class LiveRun:
             records, backlog = queue[: min(cap, remaining)], queue[min(cap, remaining):]
             self.planned.extend(records)
             self.state["waves_planned"][str(wave)] = [record["query_id"] for record in records]
-            follows = [record for record in records if record.get("query_kind") == "follow_link"]
-            searches = [record for record in records if record.get("query_kind") != "follow_link"]
+            follows = [record for record in records if record.get("follow_url")]
+            searches = [record for record in records if not record.get("follow_url")]
             self.actions += len(records)
             lanes: dict[str, list[dict[str, Any]]] = {}
             for record in searches:
@@ -281,33 +354,55 @@ class LiveRun:
             for record in follows:
                 record.update({"executed_at": utc_now(), "result_source_ids": [], "result_candidate_ids": []})
                 record["status"] = "completed" if self._open(record["follow_url"], record) else "failed"
-                if record["status"] == "completed":
+                if record.get("query_kind") == "read_candidate":
+                    lane = (wave, record["executor"])
+                    self.opened_in_wave[lane] = self.opened_in_wave.get(lane, 0) + 1
+                    self._decide(record["follow_url"], record["status"] == "completed")
+                elif record["status"] == "completed":
                     self.candidates.append({"candidate_id": f"CAN-{len(self.candidates) + 1:05d}", "query_id": record["query_id"],
                                             "url": record["follow_url"], "decision": "opened", "rank": 1})
                 self.queries.append(record)
-            self._open_top(wave)
+            self._open_new(wave)
             close_wave(self.state, wave, queries=self.queries, sources=self.sources + self._pseudo_sources(),
                        claims=[], evidence=[], novelty=lambda source: True)
 
-    def _open_top(self, wave: int) -> None:
-        """Open the best new candidate of each non-web lane so the next wave can follow links."""
-        opened = {canonical_url(source["final_url"]) for source in self.sources}
-        by_query = {record["query_id"]: record for record in self.queries if record.get("wave") == wave}
-        for lane in OPEN_LANES:
-            if self.actions >= self.budget:
-                return
-            picks = [
+    def _decide(self, url: str, opened: bool) -> None:
+        """Mark every unread result of one page as opened, or rejected when the open failed."""
+        page = canonical_url(url)
+        for candidate in self.candidates:
+            if candidate["decision"] == "deferred" and canonical_url(str(candidate["url"])) == page:
+                candidate["decision"] = "opened" if opened else "rejected"
+                if not opened:
+                    candidate["decision_reason"] = "open returned no page content"
+
+    def _open_new(self, wave: int) -> None:
+        """Open this wave's best results, up to ``max_opens`` pages per lane including the wave's reads.
+
+        Whatever stays unread is picked up by the next wave's read pass before its queries.
+        """
+        by_query = {record["query_id"]: record for record in self.queries}
+        opened = {canonical_url(source[field]) for source in self.sources for field in ("requested_url", "final_url")}
+        for lane in READ_LANES:
+            pool = [
                 candidate for candidate in self.candidates
-                if by_query.get(candidate["query_id"], {}).get("executor") == lane and candidate["decision"] == "deferred"
-                and canonical_url(candidate["url"]) not in opened
-            ][: self.max_opens]
-            for candidate in picks:
+                if by_query.get(candidate["query_id"], {}).get("executor") == lane
+                and by_query[candidate["query_id"]].get("wave") == wave
+            ]
+            for group in reading_order(pool):
                 if self.actions >= self.budget:
                     return
+                if self.opened_in_wave.get((wave, lane), 0) >= self.max_opens:
+                    break
+                url = str(group[0]["url"])
+                if canonical_url(url) in opened:
+                    self._decide(url, True)
+                    continue
                 self.actions += 1
-                if self._open(candidate["url"], by_query[candidate["query_id"]]):
-                    candidate["decision"] = "opened"
-                    opened.add(canonical_url(candidate["url"]))
+                self.opened_in_wave[(wave, lane)] = self.opened_in_wave.get((wave, lane), 0) + 1
+                success = self._open(url, by_query[group[0]["query_id"]])
+                self._decide(url, success)
+                if success:
+                    opened |= {canonical_url(url), canonical_url(self.sources[-1]["final_url"])}
 
     def _pseudo_sources(self) -> list[dict[str, Any]]:
         """Discovery novelty: every surfaced URL is a candidate source for saturation."""
@@ -347,6 +442,8 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
     failed_queries = 0
     for planner in planners:
         results: dict[str, Any] = {}
+        planner_failed = 0
+        searched_before = searcher.calls["search"] + searcher.hits["search"]
         for case in selected:
             root = out / label.replace(" ", "_") / planner / case["case_id"]
             run = LiveRun(case, planner, root, searcher, budget=args.budget, threshold=args.threshold,
@@ -354,7 +451,7 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
             (run.run_baseline if planner == "baseline" else run.run_waves)()
             run.write()
             report = validate_recall.score_bundle(case, root)
-            failed_queries += sum(1 for record in run.queries if record.get("status") == "failed")
+            planner_failed += sum(1 for record in run.queries if record.get("status") == "failed")
             report.update({"actions": run.actions, "waves_closed": len(run.state["waves"]),
                            "stop_reason": run.state["saturation"]["reason"] if planner == "waves" else "budget"})
             results[case["case_id"]] = report
@@ -364,10 +461,17 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
         summary = summarize(results, len(selected))
         print(f"{planner}: discovery recall {summary['discovery_recall']}, opened recall {summary['recall']}; "
               f"by class: {validate_recall.format_classes(summary['by_class'])}")
-        if args.record:
+        failed_queries += planner_failed
+        searched = searcher.calls["search"] + searcher.hits["search"] - searched_before
+        if args.record and not searched:
+            # An empty cache offline (or a dead provider) scores zero; that is not a recall measurement.
+            print(f"{planner}: no search response in this run; history not recorded", file=sys.stderr)
+        elif args.record:
             append_history(Path(args.directory), history_entry(
                 label=label, mode="live-search", summary=summary,
                 extra={"planner": planner, "budget": args.budget, "provider": "tinyfish",
+                       "max_opens": args.max_opens, "max_waves": args.max_waves, "offline": args.offline,
+                       "failed_queries": planner_failed,
                        "saturation": {"threshold_waves": args.threshold, "min_new_sources": args.min_new}},
             ))
     print(f"provider calls: {searcher.calls}; failed queries: {failed_queries}")
@@ -455,11 +559,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     search = sub.add_parser("search", help="Live discovery search for cases with search_setup")
     search.add_argument("--case", action="append", default=[])
     search.add_argument("--planner", choices=("baseline", "waves", "both"), default="both")
-    search.add_argument("--budget", type=int, default=60, help="Search queries plus page opens per case")
+    search.add_argument("--budget", type=int, default=DEFAULT_BUDGET, help="Search queries plus page opens per case")
     search.add_argument("--threshold", type=int, default=2)
     search.add_argument("--min-new", type=int, default=5, help="New surfaced URLs a wave needs to not be dry")
     search.add_argument("--max-waves", type=int, default=4)
-    search.add_argument("--max-opens", type=int, default=1, help="Pages opened per lane per wave for link following")
+    search.add_argument("--max-opens", type=int, default=DEFAULT_MAX_OPENS,
+                        help="Surfaced pages each lane opens per wave; unread ones are opened before the next wave's queries")
     search.add_argument("--label")
     search.add_argument("--record", action="store_true")
     search.add_argument("--offline", action="store_true", help="Use cached provider responses only")

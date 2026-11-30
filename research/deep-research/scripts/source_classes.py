@@ -3,8 +3,9 @@
 
 The classes are the lanes the recall benchmark scores and the coverage map
 reports: ``official``, ``statistics``, ``reddit``, ``x``, ``youtube``,
-``chinese``, ``podcast`` and ``web`` for everything else. Hosts come from the
-Hearthstone source registry, so a venue added there is classified everywhere.
+``chinese``, ``podcast``, ``ru_community`` (Russian forums, media and Telegram)
+and ``web`` for everything else. Hosts come from the Hearthstone source
+registry, so a venue added there is classified everywhere.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-SOURCE_CLASSES = ("official", "statistics", "reddit", "x", "youtube", "chinese", "podcast", "web")
+SOURCE_CLASSES = ("official", "statistics", "reddit", "x", "youtube", "chinese", "podcast", "ru_community", "web")
 REGISTRY = Path(__file__).resolve().parents[1] / "references/domains/hearthstone-sources.json"
 
 PLATFORM_HOSTS = {
@@ -27,6 +28,7 @@ REGISTRY_CLASSES = {
     "official_social": "official",
     "statistics": "statistics",
     "podcast": "podcast",
+    "ru_community": "ru_community",
 }
 # Venues outside the registry that are still unambiguous for the lanes.
 EXTRA_HOSTS = {
@@ -47,6 +49,9 @@ EXTRA_HOSTS = {
     "anchor.fm": "podcast",
     "podcasters.spotify.com": "podcast",
     "feeds.libsyn.com": "podcast",
+    # Telegram is the Russian community line's venue; listed channels live in the registry.
+    "t.me": "ru_community",
+    "telegram.me": "ru_community",
 }
 # Path-specific venues win over their host class.
 PATH_CLASSES = (
@@ -76,6 +81,17 @@ def _matches(host: str, domain: str) -> bool:
 
 
 @lru_cache(maxsize=1)
+def registry_paths() -> tuple[tuple[str, str, str], ...]:
+    """(host, path prefix, class) for registry venues that are one part of a host."""
+    data = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    return tuple(
+        (entry["host"].lower(), entry["path_prefix"], REGISTRY_CLASSES[entry["class"]])
+        for entry in data.get("hosts", [])
+        if entry.get("host") and entry.get("path_prefix") and entry.get("class") in REGISTRY_CLASSES
+    )
+
+
+@lru_cache(maxsize=1)
 def registry_hosts() -> tuple[tuple[str, str], ...]:
     """(host, class) pairs; the Chinese section wins over a generic class."""
     data = json.loads(REGISTRY.read_text(encoding="utf-8"))
@@ -88,7 +104,7 @@ def registry_hosts() -> tuple[tuple[str, str], ...]:
         if entry.get("host") and language.lower().startswith("zh-cn"):
             pairs.append((entry["host"].lower(), "chinese"))
         mapped = REGISTRY_CLASSES.get(str(entry.get("class")))
-        if entry.get("host") and mapped:
+        if entry.get("host") and mapped and not entry.get("path_prefix"):
             pairs.append((entry["host"].lower(), mapped))
     pairs.extend(EXTRA_HOSTS.items())
     return tuple(pairs)
@@ -100,8 +116,8 @@ def source_class(url: str, source_type: str | None = None) -> str:
     path = urlsplit(url).path if host else ""
     if source_type in SOURCE_TYPE_CLASSES:
         return SOURCE_TYPE_CLASSES[source_type]
-    for domain, prefix, value in PATH_CLASSES:
-        if _matches(host, domain) and path.startswith(prefix):
+    for domain, prefix, value in (*PATH_CLASSES, *registry_paths()):
+        if _matches(host, domain) and path.lower().startswith(prefix.lower()):
             return value
     for domain, value in HOST_OVERRIDES.items():
         if _matches(host, domain):
@@ -127,7 +143,14 @@ FAMILY_EXECUTOR = {
     "reddit": "reddit",
     "x": "x",
     "youtube": "youtube",
+    # Deck codes, matchup tables and mulligan data live on the statistics sites.
+    "decklist": "statistics",
+    "matchup": "statistics",
+    "mulligan": "statistics",
+    "ru_community": "ru_community",
 }
+# Player families in Russian go to the Russian community line: the statistics sites are English venues.
+PLAYER_FAMILIES = frozenset({"archetype", "decklist", "matchup", "mulligan"})
 
 
 def query_lane(record: dict) -> str:
@@ -135,5 +158,7 @@ def query_lane(record: dict) -> str:
         return str(record["executor"])
     if record.get("language") == "zh":
         return "chinese"
+    if record.get("language") == "ru" and record.get("family") in PLAYER_FAMILIES:
+        return "ru_community"
     return FAMILY_EXECUTOR.get(str(record.get("family")), "web")
 

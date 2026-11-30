@@ -83,7 +83,7 @@
 Статусы needs_reader_questions, search_required, interrupted_search,
 unresolved_no_search, questions_answered описывают очередь. Даже последний
 возвращает factual_approval=false: semantic review и publication handoff
-остаются обязательными. Обход всех 39 источников владельца, provenance,
+остаются обязательными. Обход источников владельца по уровням core/extended, provenance,
 актуальность и независимость не заменяются этим адресным циклом.
 
 ## Проза после поиска

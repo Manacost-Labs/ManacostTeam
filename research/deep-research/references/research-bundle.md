@@ -128,7 +128,7 @@ Upgrade a 1.1 bundle with `migrate_research_bundle.py RUN --to 1.2 --family-map 
 
 `query_id`, `pass`, `family`, `query`, `executed_at`, `status`, and optional `result_source_ids`. Under the editor-ready coverage contract, also include a non-empty `deliverable_section_ids` list.
 
-Use canonical values so search coverage can be measured. `pass` is one of `discovery`, `collection`, `gap`, `contradiction`, `freshness`, or `audit`. `family` is one of `general`, `primary`, `statistics`, `experts`, `reddit`, `x`, `youtube`, `mistakes`, `synergies`, `counterargument`, `freshness`, or `localized`. Record `language` as an ISO code. The validator warns on non-canonical values, and `search_coverage.py` cannot count such a query toward any branch. `plan_queries.py` emits records that already follow this contract.
+Use canonical values so search coverage can be measured. `pass` is one of `discovery`, `collection`, `gap`, `contradiction`, `freshness`, or `audit`. `family` is one of `general`, `primary`, `statistics`, `experts`, `reddit`, `x`, `youtube`, `mistakes`, `synergies`, `counterargument`, `freshness`, `localized`, `background`, `archetype`, `decklist`, `matchup`, or `mulligan`. Record `language` as an ISO code. The validator warns on non-canonical values, and `search_coverage.py` cannot count such a query toward any branch. `plan_queries.py` emits records that already follow this contract.
 
 ### Query plan
 
@@ -194,7 +194,7 @@ At the final `editor-ready` stage, any accepted insight makes the «Неочев
 
 ### Coverage map and search waves
 
-`coverage-map.json` is written by `platform_coverage.py --write-map` and lists every source class with its status, query counts, inspected source IDs and reason; it is required for a schema 1.2 final report and always checked against the ledgers when present. `search-waves.json` is written by `search_waves.py`: the saturation configuration (`threshold_waves`, `min_new_sources`, `max_waves`, languages), the query IDs planned per wave, one closed record per wave and the saturation decision. Query records planned by a wave keep `wave`, `executor`, `include_domains` and `executor_query`; follow-link records add `query_kind: follow_link`, `follow_url` and `origin_source_ids`; refutation records add `challenge_claim_ids`. Sources fetched by `fetch_source.py` keep up to 300 `outbound_links`.
+`coverage-map.json` is written by `platform_coverage.py --write-map` and lists every source class with its status, query counts, inspected source IDs and reason; it is required for a schema 1.2 final report and always checked against the ledgers when present. `search-waves.json` is written by `search_waves.py`: the saturation configuration (`threshold_waves`, `min_new_sources`, `max_waves`, languages), the query IDs planned per wave, one closed record per wave and the saturation decision. Query records planned by a wave keep `wave`, `executor`, `include_domains` and `executor_query`; follow-link records add `query_kind: follow_link`, `follow_url` and `origin_source_ids`; read records for unopened results add `query_kind: read_candidate`, `follow_url`, `read_candidate_ids` and `origin_query_ids`; refutation records add `challenge_claim_ids`. Sources fetched by `fetch_source.py` keep up to 300 `outbound_links`.
 
 ### Checkpoint
 

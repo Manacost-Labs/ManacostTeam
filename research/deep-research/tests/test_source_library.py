@@ -93,6 +93,62 @@ class SourceLibraryTests(unittest.TestCase):
             | {f"https://www.youtube.com/@{h}" for h in expected_handles},
         )
 
+    CORE = {"blizzard-cn", "jeefhs", "shadybunny", "xqn", "kris-o-five", "zeddy"}
+
+    def test_tiers_split_the_39_into_core_and_extended(self):
+        records = library.required_sources()
+        tiers = {item["id"]: item.get("tier") for item in records}
+        self.assertEqual({key for key, tier in tiers.items() if tier == "core"}, self.CORE)
+        self.assertEqual(set(tiers.values()), {"core", "extended"})
+        for item in records:
+            if item["tier"] == "extended":
+                self.assertTrue(item.get("extended_when"), item["id"])
+        policy = json.loads(library.REGISTRY.read_text(encoding="utf-8"))["owner_policy"]
+        self.assertEqual(
+            (policy["source_count"], policy["tiers"]["core"]["count"], policy["tiers"]["extended"]["count"]),
+            (39, 6, 33),
+        )
+        self.assertNotIn("required_every_hearthstone_research", policy)
+
+    def test_quick_run_requires_core_and_only_the_extended_sources_its_topic_touches(self):
+        plan = library.checklist(depth="quick", tags=["fr"])
+        self.assertEqual(len(plan["sources"]), 39)
+        required = {item["id"] for item in plan["sources"] if item["required"]}
+        self.assertEqual(required, self.CORE | {"hearthstone-decks", "judgehype"})
+        skipped = [item for item in plan["sources"] if not item["required"]]
+        self.assertTrue(all(item["status"] == "not_required" and item["reason"] for item in skipped))
+        self.assertEqual(len(library.coverage(plan)["pending"]), 8)
+        for item in plan["sources"]:
+            if item["required"]:
+                item.update(status="no_relevant_results", attempted_at="2026-11-30T10:00:00Z", query="q", reason="none")
+        report = library.coverage(plan)
+        self.assertTrue(report["checklist_complete"], report)
+        self.assertEqual((report["required"], len(report["not_required"])), (8, 31))
+        core = next(item for item in plan["sources"] if item["id"] == "jeefhs")
+        core.update(status="not_required")
+        self.assertIn("jeefhs: required by its tier", " ".join(library.coverage(plan)["invalid"]))
+        with self.assertRaisesRegex(ValueError, "unknown topic tag"):
+            library.checklist(depth="quick", tags=["french"])
+
+    def test_deep_exhaustive_and_legacy_checklists_require_all_39(self):
+        for depth in ("deep", "exhaustive"):
+            self.assertTrue(all(item["required"] for item in library.checklist(depth=depth)["sources"]))
+        legacy = library.checklist(depth="quick")
+        legacy.pop("depth")
+        for item in legacy["sources"]:
+            item.update(status="planned")
+        self.assertEqual(len(library.coverage(legacy)["pending"]), 39)
+
+    def test_plan_reads_the_run_depth_from_its_manifest(self):
+        run = self.root / "run"
+        run.mkdir()
+        (run / "manifest.json").write_text(json.dumps({"depth": "quick"}), encoding="utf-8")
+        with patch("sys.stdout"):
+            self.assertEqual(library.main(["plan", str(run / "owner-source-coverage.json")]), 0)
+        plan = json.loads((run / "owner-source-coverage.json").read_text(encoding="utf-8"))
+        self.assertEqual(plan["depth"], "quick")
+        self.assertEqual(sum(item["required"] for item in plan["sources"]), 6)
+
     def test_planned_or_missing_attempts_never_count_as_completed(self):
         plan = library.checklist()
         report = library.coverage(plan)
