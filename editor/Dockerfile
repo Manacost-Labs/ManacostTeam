@@ -11,7 +11,12 @@ COPY editor/src ./src
 COPY editor/.claude ./.claude
 COPY editor/config ./config
 COPY editor/гайды ./гайды
+# Одобренные образцы голоса: гайды по колодам (corpus) и Поля сражений (corpus-bg).
+# Без них /health и лог запуска предупреждают, а BG-профили остаются без образцов.
 COPY editor/corpus/manifest.json ./corpus/manifest.json
+COPY editor/corpus/guides ./corpus/guides
+COPY editor/corpus-bg/manifest.json ./corpus-bg/manifest.json
+COPY editor/corpus-bg/guides ./corpus-bg/guides
 COPY shared ./shared
 COPY games ./games
 COPY profiles ./profiles

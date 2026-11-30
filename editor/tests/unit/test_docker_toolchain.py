@@ -93,3 +93,37 @@ def test_vale_style_rules_are_soft_and_profile_aware() -> None:
     assert "EditorTeam.Overcertainty = NO" in ini
     for rule in (ROOT / ".vale/styles/EditorTeam").glob("*.yml"):
         assert "level: suggestion" in rule.read_text(encoding="utf-8"), rule.name
+
+
+def _analyzer_copies() -> list[tuple[str, str]]:
+    """(источник, цель) инструкций COPY стадии analyzer."""
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    stage = dockerfile.split("FROM python:3.12-slim AS analyzer", 1)[1].split("\nFROM ", 1)[0]
+    copies = []
+    for line in stage.splitlines():
+        parts = line.split()
+        if parts[:1] == ["COPY"] and not any(p.startswith("--") for p in parts[1:2]):
+            *sources, target = parts[1:]
+            copies.extend((source, target) for source in sources)
+    return copies
+
+
+def test_analyzer_image_contains_every_approved_corpus_document() -> None:
+    # без corpus-bg и corpus/guides BG-профили и гайд Раза в проде без образцов
+    import json
+
+    copies = [source for source, _ in _analyzer_copies()]
+    ignored = [
+        line.strip().rstrip("/")
+        for line in (ROOT.parent / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    for corpus in ("corpus", "corpus-bg"):
+        assert f"editor/{corpus}/manifest.json" in copies, corpus
+        manifest = json.loads((ROOT / corpus / "manifest.json").read_text(encoding="utf-8"))
+        approved = [g["path"] for g in manifest["guides"] if g["status"] == "approved"]
+        assert approved, corpus
+        for path in approved:
+            source = f"editor/{path}"
+            assert any(source == c or source.startswith(c.rstrip("/") + "/") for c in copies), path
+            assert not any(source.startswith(pattern + "/") for pattern in ignored), path
