@@ -72,7 +72,6 @@ _LATIN_AFTER = re.compile(r"[ \t]+[A-Za-z]")
 _CYR_AFTER_HYPHEN = re.compile(r"-[А-Яа-яЁё]")
 _LETTER_HYPHEN_BEFORE = re.compile(r"[А-Яа-яЁёA-Za-z]-$")
 NOT_DECLINED = "не склоняется"
-COMPOUND = "часть составного слова"
 
 
 def _autofix(text: str, names: dict | None) -> tuple[str, list[dict], list[dict]]:
@@ -123,7 +122,7 @@ def _autofix(text: str, names: dict | None) -> tuple[str, list[dict], list[dict]
 
 
 def _is_compound(text: str, hit: TM.NameHit) -> bool:
-    """«Glambot-мидгейм», «combo-раса»: название — первая часть составного слова."""
+    """«rush-колоду», «Taunt-существа»: название внутри составного слова не заменяется."""
     return bool(
         _CYR_AFTER_HYPHEN.match(text, hit.end) or _LETTER_HYPHEN_BEFORE.search(text[: hit.start])
     )
@@ -194,7 +193,8 @@ def _decide(text: str, masked: str, hits: list, patterns: set):
             elif _english_compound(masked, hit):
                 yield hit, None, None
             elif id(hit) in compounds:
-                yield (hit, ru, COMPOUND) if " " not in ru else (hit, None, None)
+                # «Натиск-колоду», «заклинание-цикл»: русская часть не согласуется
+                yield hit, None, None
             elif NC.indeclinable(ru):
                 yield hit, _capital(ru, ctx, i), case or NOT_DECLINED
             elif ctx.case is None:
@@ -285,7 +285,9 @@ def latin_gate(text: str, names: dict | None = None) -> GateResult:
             names_shown = ", ".join(
                 f"{r['from']} → {r['to']} ×{r['count']}" for r in unresolved[:SHOWN_WORDS]
             )
-            message += f"; без автозамены, падеж не определён: {names_shown}"
+            message += (
+                f"; без автозамены (падеж не определён или часть составного слова): {names_shown}"
+            )
         result.violations.append(
             {
                 "kind": "latin_in_body",

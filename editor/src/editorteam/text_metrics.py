@@ -282,8 +282,9 @@ def _runs(masked: str, tokens: list[Token]) -> Iterable[list[Token]]:
         yield run
 
 
-# Узнаются только с заглавной буквы: названия карт и короткие имена
-_CAPITALIZED = {"card", "alias", "ambiguous", "official_latin"}
+# Узнаются только с заглавной буквы: названия карт, короткие имена и ключевые
+# слова механик («rush», «taunt» строчными — не ключевое слово)
+_CAPITALIZED = {"card", "alias", "ambiguous", "official_latin", "mechanic"}
 # Словарные слова: перед английским служебным словом это часть имени собственного
 _DICTIONARY = {"mechanic", "type", "term", "jargon", "hold"}
 
@@ -305,9 +306,9 @@ def _pattern_hits(text: str, masked: str) -> list[NameHit]:
 def find_names(text: str, names: dict | None = None, masked: str | None = None) -> list[NameHit]:
     """Английские названия в теле: самое длинное совпадение побеждает.
 
-    Название карты и короткое имя узнаются только с заглавной буквы
-    (строчное «glambot» — не название); ключевые слова, типы, термины и
-    белый список — в любом регистре; жаргон — как в словаре или строчными
+    Название карты, короткое имя и ключевое слово механики узнаются только
+    с заглавной буквы (строчное «glambot», «taunt» — не название); типы,
+    термины и белый список — в любом регистре; жаргон — как в словаре или строчными
     («Combo» с заглавной — ключевое слово, а не «комбо»).
     """
     lex = _default_lexicon() if names is None else _lexicon(names)

@@ -114,11 +114,12 @@ def test_meta_report_autofix_cuts_latin_and_keeps_nicks_urls() -> None:
     # latin_in_body для переплавки (грамматика важнее метрики). Факт: 322 → 260
     # (в 1,24 раза), 44 замены. T2.1d: запятая без союза не переносит падеж
     # («двигатель: Glambot, Warcry Totem с …» — второе название не заменяется):
-    # 322 → 264, 42 замены; разбивка — docs/text-gates-calibration.md.
-    # Порог — достигнутый уровень, не ниже.
-    assert after_left <= 264
-    assert before_left / after_left >= 322 / 264
-    assert result.metrics["latin_replaced"] >= 42
+    # 322 → 264, 42 замены. Составные слова («combo-раса», «Reborn-…»,
+    # «Glambot-мидгейм») не заменяются: 322 → 273, 33 замены; разбивка —
+    # docs/text-gates-calibration.md. Порог — достигнутый уровень, не ниже.
+    assert after_left <= 273
+    assert before_left / after_left >= 322 / 273
+    assert result.metrics["latin_replaced"] >= 33
     assert all(r["case"] for r in result.replacements)
     for nick in ("Jeef", "Shadybunny", "Slyders"):
         assert result.text.count(nick) == text.count(nick)
@@ -252,20 +253,19 @@ def test_validate_blocks_report_leak() -> None:
 
 
 def test_autofix_replaces_bg_types_terms_and_corpus_jargon() -> None:
-    # падеж каждого слова определён: начало пункта, «и» и «/» перечня, часть
-    # составного слова через дефис
+    # падеж каждого слова определён: начало пункта, «и» и «/» перечня
     text = (
         "Naga и Quilboar остаются в топе.\n- Spell Buff: shop-buff и hand-buff.\n"
-        "- S-tier и combo-раса.\n- economy и comp.\n- Tier 2.\n"
-        "- Magnetics/Spells и spell-триггеры.\n- Golden."
+        "- S-tier и combo.\n- economy и comp.\n- Tier 2.\n"
+        "- Magnetics/Spells.\n- Golden."
     )
 
     result = G.latin_gate(text, NAMES)
 
     assert result.text == (
         "Наги и свинобразы остаются в топе.\n- Бафф заклинаний: бафф таверны и хэндбафф.\n"
-        "- S-тир и комбо-раса.\n- Экономика и композиция.\n- Тир 2.\n"
-        "- Магнетизмы/заклинания и заклинание-триггеры.\n- Золотой."
+        "- S-тир и комбо.\n- Экономика и композиция.\n- Тир 2.\n"
+        "- Магнетизмы/заклинания.\n- Золотой."
     )
     assert result.metrics["latin_in_body"] == 0
     kinds = {r["from"]: r["kind"] for r in result.replacements}
@@ -288,8 +288,8 @@ def test_phrase_without_equivalent_is_not_split_and_stays_violation() -> None:
 
 def test_capitalized_combo_is_keyword_not_jargon() -> None:
     # «Combo» с заглавной — ключевое слово «Серия приемов», а не жаргон «комбо»
-    result = G.latin_gate("Combo-карты и combo-колоды", NAMES)
-    assert result.text == "Combo-карты и комбо-колоды"
+    result = G.latin_gate("Карты с Combo и колоды с combo", NAMES)
+    assert result.text == "Карты с Combo и колоды с комбо"
     assert _latin_words(result) == {"Combo"}
 
 
@@ -472,6 +472,21 @@ def test_comma_after_conjunction_starts_a_new_phrase() -> None:
     result = G.latin_gate("Играйте с Glambot и Battlecry, Taunt держите до 6 хода.", NAMES)
     assert result.text == "Играйте с Гламботом и Боевым кличем, Taunt держите до 6 хода."
     assert _latin_words(result) == {"Taunt"}
+
+
+def test_compound_words_are_not_replaced_and_stay_violations() -> None:
+    # «Натиск-колоду», «Провокация-существа», «заклинание-цикл» — порча
+    text = "Соберите rush-колоду: Taunt-существа держат spell-цикл, а Glambot-мидгейм слабее."
+    result = G.latin_gate(text, NAMES)
+    assert result.text == text
+    assert not result.replacements
+    assert _latin_words(result) == {"rush", "Taunt", "spell", "Glambot"}
+
+
+def test_mechanic_keywords_are_replaced_only_when_capitalized() -> None:
+    result = G.latin_gate("Играйте с Taunt и с taunt, а без Rush и без rush слабее.", NAMES)
+    assert result.text == "Играйте с Провокацией и с taunt, а без Натиска и без rush слабее."
+    assert _latin_words(result) == {"taunt", "rush"}
 
 
 def test_plural_transitive_verb_after_names_is_ambiguous() -> None:
