@@ -3,8 +3,11 @@
 
 Wave 1 seeds every executor lane (official, statistics, reddit, x, youtube,
 chinese, podcast, web) across en/ru/zh with the localized entity names from
-``plan.query_localization``. Each later wave combines three passes:
+``plan.query_localization``. Each later wave starts with a read pass and then
+combines three more:
 
+* read results earlier waves surfaced but nobody opened, best first and up to
+  ``max_reads`` pages per lane, before any new query of the wave;
 * follow links from sources inspected in earlier waves (``outbound_links`` from
   ``fetch_source.py``, or URLs printed in the snapshot);
 * a refutation pass for critical/material claims that have neither challenging
@@ -53,6 +56,7 @@ DEFAULT_THRESHOLD = 2
 DEFAULT_MIN_NEW = 1
 DEFAULT_MAX_WAVES = 6
 DEFAULT_MAX_LINKS = 20
+DEFAULT_MAX_READS = 3
 DEFAULT_LANGUAGES = ("en", "ru", "zh")
 SEED_FAMILIES = (
     "general", "primary", "statistics", "experts", "reddit", "x", "youtube",
@@ -96,6 +100,9 @@ SKIPPED_LINK_RE = re.compile(
 )
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>\"')\]]+")
 LANE_PRIORITY = ("official", "statistics", "chinese", "podcast", "reddit", "youtube", "x", "web")
+# Lanes whose surfaced pages open without a login wall; X and the open web stay search-only.
+READ_LANES = ("official", "statistics", "chinese", "podcast", "reddit", "youtube")
+PAGE_KINDS = ("follow_link", "read_candidate")
 
 
 def utc_now() -> str:
@@ -120,7 +127,7 @@ def annotate(record: dict[str, Any], wave: int, executor: str | None = None) -> 
             "executor": lane,
             # An explicit site: operator narrows the executor to that venue.
             "include_domains": sites or list(EXECUTOR_DOMAINS[lane]),
-            "executor_query": strip_site(str(record["query"])) if record.get("query_kind") != "follow_link" else record["query"],
+            "executor_query": record["query"] if record.get("query_kind") in PAGE_KINDS else strip_site(str(record["query"])),
         }
     )
     return record
@@ -137,11 +144,13 @@ def _round_robin(queues: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
 
 
 def interleave(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Anchors first, then round-robin across executors (languages alternate inside each)."""
-    anchors = [record for record in records if record.get("priority") == "anchor"]
+    """Reads and anchors first, then round-robin across executors (languages alternate inside each)."""
+    first = ("read", "anchor")
+    anchors = sorted((record for record in records if record.get("priority") in first),
+                     key=lambda record: first.index(record["priority"]))
     lanes: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for record in records:
-        if record.get("priority") != "anchor":
+        if record.get("priority") not in first:
             lanes.setdefault(record["executor"], {}).setdefault(str(record.get("language", "")), []).append(record)
     per_lane = [_round_robin([languages[key] for key in sorted(languages)]) for _, languages in
                 sorted(lanes.items(), key=lambda item: LANE_PRIORITY.index(item[0]))]
@@ -356,6 +365,68 @@ def follow_wave(root: Path | None, wave: int, queries: list[dict[str, Any]], sou
     return records
 
 
+def reading_order(candidates: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Unread results grouped by page, best first.
+
+    A page several queries surfaced comes first, then the best rank, then the
+    order of discovery. Nothing here looks at a gold set.
+    """
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for candidate in candidates:
+        if candidate.get("decision") == "deferred" and candidate.get("url"):
+            groups.setdefault(canonical_url(str(candidate["url"])), []).append(candidate)
+    order = list(groups.values())
+    first = {id(group): position for position, group in enumerate(order)}
+
+    def rank(item: dict[str, Any]) -> int:
+        return item["rank"] if type(item.get("rank")) is int and item["rank"] > 0 else 10**6
+
+    order.sort(key=lambda group: (-len({str(item.get("query_id")) for item in group}),
+                                  min(rank(item) for item in group), first[id(group)]))
+    return order
+
+
+def read_wave(wave: int, queries: list[dict[str, Any]], sources: list[dict[str, Any]], planned: list[dict[str, Any]],
+              candidates: list[dict[str, Any]], ids: set[str], *, max_reads: int, coverage: bool) -> list[dict[str, Any]]:
+    """Open what earlier waves surfaced and left unread before searching again."""
+    if max_reads < 1:
+        return []
+    origin = {
+        str(record.get("query_id")): record for record in queries
+        if isinstance(record.get("wave"), int) and record["wave"] < wave and record.get("executed_at")
+        and record.get("status") not in FAILED
+    }
+    known = {canonical_url(source_url(source)) for source in sources if source_url(source)}
+    known |= {canonical_url(str(record.get("follow_url"))) for record in planned + queries if record.get("follow_url")}
+    records = []
+    for lane in READ_LANES:
+        pool = [candidate for candidate in candidates if origin.get(str(candidate.get("query_id")), {}).get("executor") == lane]
+        picked = 0
+        for group in reading_order(pool):
+            if picked >= max_reads:
+                break
+            url = str(group[0]["url"])
+            if canonical_url(url) in known:
+                continue
+            known.add(canonical_url(url))
+            picked += 1
+            source_query = origin[str(group[0]["query_id"])]
+            query_id = next_id("QRY", ids)
+            ids.add(query_id)
+            sections = source_query.get("deliverable_section_ids") or []
+            record = _record(
+                query_id, language=str(source_query.get("language") or "en"), query=url,
+                topic=str(source_query.get("topic") or ""), family=str(source_query.get("family") or "general"),
+                pass_name="collection", section_id=sections[0] if sections else None, coverage=coverage,
+                query_kind="read_candidate", follow_url=url, priority="read",
+                read_candidate_ids=[str(item.get("candidate_id")) for item in group if item.get("candidate_id")],
+                origin_query_ids=sorted({str(item.get("query_id")) for item in group}),
+                target_platform=platform_for_url(url),
+            )
+            records.append(annotate(record, wave, lane))
+    return records
+
+
 def unchallenged_claims(claims: list[dict[str, Any]]) -> list[str]:
     return [
         str(claim.get("claim_id")) for claim in claims
@@ -461,13 +532,15 @@ def gap_wave(ctx: WaveContext, wave: int, queries: list[dict[str, Any]], sources
 
 def plan_wave(ctx: WaveContext, wave: int, *, root: Path | None, queries: list[dict[str, Any]],
               sources: list[dict[str, Any]], claims: list[dict[str, Any]], planned: list[dict[str, Any]],
-              candidates: list[dict[str, Any]], max_links: int = DEFAULT_MAX_LINKS) -> list[dict[str, Any]]:
+              candidates: list[dict[str, Any]], max_links: int = DEFAULT_MAX_LINKS,
+              max_reads: int = DEFAULT_MAX_READS) -> list[dict[str, Any]]:
     prior = planned + queries
     if wave == 1:
         return seed_wave(ctx, prior)
     ids = {str(record.get("query_id")) for record in prior}
-    records = follow_wave(root, wave, queries, sources, planned, candidates, ids,
-                          max_links=max_links, coverage=ctx.coverage_enabled)
+    records = read_wave(wave, queries, sources, planned, candidates, ids, max_reads=max_reads, coverage=ctx.coverage_enabled)
+    records += follow_wave(root, wave, queries, sources, planned + records, candidates, ids,
+                           max_links=max_links, coverage=ctx.coverage_enabled)
     records += refutation_wave(ctx, wave, claims, prior + records, ids)
     records += gap_wave(ctx, wave, queries, sources, prior + records, ids)
     return interleave(records)
@@ -657,6 +730,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     plan.add_argument("--min-new", type=int, default=DEFAULT_MIN_NEW, help="New inspected sources a wave needs to not be dry")
     plan.add_argument("--max-waves", type=int, default=DEFAULT_MAX_WAVES)
     plan.add_argument("--max-links", type=int, default=DEFAULT_MAX_LINKS)
+    plan.add_argument("--max-reads", type=int, default=DEFAULT_MAX_READS,
+                      help="Unread surfaced pages per lane a later wave opens before its new queries")
     plan.add_argument("--apply", action="store_true")
     plan.add_argument("--json", action="store_true")
     tasks = sub.add_parser("tasks", help="Print one executor's queue for a wave as JSONL")
@@ -746,7 +821,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"search stopped: {state['saturation']['reason']}")
         ctx = WaveContext.from_bundle(root, languages)
         records = plan_wave(ctx, wave, root=root, queries=queries, sources=sources, claims=claims,
-                            planned=planned, candidates=load_jsonl(root / "candidates.jsonl"), max_links=args.max_links)
+                            planned=planned, candidates=load_jsonl(root / "candidates.jsonl"), max_links=args.max_links,
+                            max_reads=args.max_reads)
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

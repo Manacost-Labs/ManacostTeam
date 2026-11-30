@@ -129,6 +129,36 @@ class SearchWavesTest(unittest.TestCase):
         self.assertIn("reddit", gaps, "a searched lane with no inspected source gets gap queries")
         self.assertNotIn("official", gaps)
 
+    def test_later_wave_reads_unopened_results_before_new_queries(self) -> None:
+        ctx = context(["en"])
+        seed = search_waves.plan_wave(ctx, 1, root=None, queries=[], sources=[], claims=[], planned=[], candidates=[])
+        reddit = [record for record in seed if record["executor"] == "reddit"][:2]
+        x_lane = next(record for record in seed if record["executor"] == "x")
+        queries = [executed(record, []) for record in [*reddit, x_lane]]
+        thread = "https://www.reddit.com/r/BobsTavern/comments/{}/t/"
+        candidates = [
+            {"candidate_id": "CAN-1", "query_id": reddit[0]["query_id"], "url": thread.format("a"), "rank": 1, "decision": "opened"},
+            {"candidate_id": "CAN-2", "query_id": reddit[0]["query_id"], "url": thread.format("b"), "rank": 2, "decision": "deferred"},
+            {"candidate_id": "CAN-3", "query_id": reddit[1]["query_id"], "url": thread.format("c"), "rank": 1, "decision": "deferred"},
+            {"candidate_id": "CAN-4", "query_id": reddit[1]["query_id"], "url": thread.format("b"), "rank": 4, "decision": "deferred"},
+            {"candidate_id": "CAN-5", "query_id": reddit[0]["query_id"], "url": thread.format("d"), "rank": 3, "decision": "deferred"},
+            {"candidate_id": "CAN-6", "query_id": reddit[0]["query_id"], "url": thread.format("e"), "rank": 5, "decision": "deferred"},
+            {"candidate_id": "CAN-7", "query_id": reddit[0]["query_id"], "url": thread.format("f"), "rank": 6, "decision": "rejected"},
+            {"candidate_id": "CAN-8", "query_id": x_lane["query_id"], "url": "https://x.com/PlayHearthstone/status/1", "rank": 1,
+             "decision": "deferred"},
+        ]
+        sources = [inspected("SRC-0001", thread.format("a"))]
+        records = search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=sources, claims=[],
+                                         planned=seed, candidates=candidates)
+        reads = [record for record in records if record.get("query_kind") == "read_candidate"]
+        self.assertEqual([record["follow_url"] for record in reads], [thread.format(key) for key in ("b", "c", "d")])
+        self.assertEqual(records[:3], reads, "reads lead the wave so a budget cut drops new queries first")
+        self.assertEqual(reads[0]["read_candidate_ids"], ["CAN-2", "CAN-4"])
+        self.assertTrue(all(record["executor"] == "reddit" and record["pass"] == "collection" for record in reads))
+        self.assertEqual(reads[0]["executor_query"], thread.format("b"))
+        self.assertEqual(search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=sources, claims=[], planned=seed,
+                                                candidates=candidates, max_reads=0)[0].get("query_kind"), None)
+
     def test_saturation_needs_consecutive_dry_waves_at_the_configured_threshold(self) -> None:
         state = search_waves.new_state(2, 1, 6, ["en"])
         sources = [inspected("SRC-0001", "https://hearthstone.blizzard.com/en-us/news/1")]
@@ -340,6 +370,92 @@ class LiveRecallTest(unittest.TestCase):
             with redirect_stdout(buffer):
                 run_recall.show_history(directory, 10)
             self.assertIn("+0.250 vs previous", buffer.getvalue())
+
+
+class DeepIndexSearcher:
+    """Each indexed lane returns the same five pages; every call is logged in order."""
+
+    INDEX = {
+        "hearthstone.blizzard.com": "https://hearthstone.blizzard.com/en-us/news/2430{}",
+        "reddit.com": "https://www.reddit.com/r/hearthstone/comments/{}/t/",
+        "hs.blizzard.cn": "https://hs.blizzard.cn/news/2430{}/",
+        "youtube.com": "https://www.youtube.com/watch?v=v{}",
+    }
+
+    def __init__(self) -> None:
+        self.calls = {"search": 0, "fetch": 0, "cache_hits": 0}
+        self.log: list[tuple[str, str]] = []
+        self.lock = __import__("threading").Lock()
+
+    def search(self, query: str, include_domains: list[str]) -> list[dict[str, Any]]:
+        with self.lock:
+            self.log.append(("search", query))
+        if not include_domains:
+            return [{"source_url": f"https://web.example/{abs(hash(query)) % 1000}"}]
+        return [{"source_url": pattern.format(rank)} for domain, pattern in self.INDEX.items()
+                if domain in include_domains for rank in range(1, 6)]
+
+    def fetch(self, url: str) -> dict[str, Any] | None:
+        with self.lock:
+            self.log.append(("fetch", url))
+        return {"source_url": url, "title": "page", "content": "text", "links": []}
+
+
+class ReadingPriorityTest(unittest.TestCase):
+    CASE = LiveRecallTest.CASE
+
+    def test_defaults_read_more_pages_without_raising_the_budget(self) -> None:
+        args = run_recall.parse_args(["search"])
+        self.assertEqual((args.max_opens, args.budget), (3, 36))
+
+    def test_unopened_results_are_read_before_the_next_wave_queries(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            searcher = DeepIndexSearcher()
+            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), searcher, budget=30, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=3, names=None)
+            live.run_waves()
+        self.assertEqual(live.actions, 30)
+        wave_of = {record["query_id"]: record.get("wave") for record in live.queries}
+        later_searches = [record for record in live.queries if record.get("wave", 1) > 1 and not record.get("follow_url")]
+        self.assertEqual(later_searches, [], "a new query ran while surfaced pages were still unread")
+        opened = [source["final_url"] for source in live.sources]
+        self.assertEqual(len(opened), len(set(opened)), "a page was opened twice")
+        first_wave = [source for source in live.sources if source["opened_wave"] == 1]
+        per_lane: dict[str, int] = {}
+        for source in first_wave:
+            lane = source_class(source["final_url"])
+            per_lane[lane] = per_lane.get(lane, 0) + 1
+        self.assertEqual(per_lane, {"official": 3, "reddit": 3, "chinese": 3, "youtube": 3})
+        carried = [source for source in live.sources if source["opened_wave"] == 2]
+        self.assertEqual(len(carried), 2)
+        reads = {record["query_id"]: record for record in live.queries if record.get("query_kind") == "read_candidate"}
+        self.assertEqual(sorted(reads), sorted(source["found_by_query_ids"][0] for source in carried))
+        self.assertTrue(all(wave_of[origin] == 1 for record in reads.values() for origin in record["origin_query_ids"]))
+        self.assertTrue(all(url.endswith(("4", "4/", "5", "5/")) for url in (source["final_url"] for source in carried)))
+
+    def test_offline_run_without_cache_is_not_recorded_as_recall(self) -> None:
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+
+        with tempfile.TemporaryDirectory() as temp:
+            args = run_recall.parse_args(["--directory", temp, "search", "--planner", "waves", "--offline", "--record",
+                                          "--label", "empty-cache", "--out", str(Path(temp) / "out")])
+            errors = StringIO()
+            with redirect_stdout(StringIO()), redirect_stderr(errors):
+                self.assertEqual(run_recall.live_search(args, [self.CASE]), 0)
+            self.assertFalse((Path(temp) / run_recall.HISTORY_FILE).exists())
+            self.assertIn("history not recorded", errors.getvalue())
+
+    def test_reading_order_prefers_pages_several_queries_surfaced_then_rank(self) -> None:
+        candidates = [
+            {"candidate_id": "C1", "query_id": "Q1", "url": "https://a.example/one", "rank": 1, "decision": "deferred"},
+            {"candidate_id": "C2", "query_id": "Q1", "url": "https://a.example/two", "rank": 2, "decision": "deferred"},
+            {"candidate_id": "C3", "query_id": "Q2", "url": "https://a.example/two/", "rank": 3, "decision": "deferred"},
+            {"candidate_id": "C4", "query_id": "Q2", "url": "https://a.example/three", "rank": 1, "decision": "deferred"},
+            {"candidate_id": "C5", "query_id": "Q2", "url": "https://a.example/done", "rank": 1, "decision": "opened"},
+        ]
+        order = search_waves.reading_order(candidates)
+        self.assertEqual([[item["candidate_id"] for item in group] for group in order], [["C2", "C3"], ["C1"], ["C4"]])
 
 
 class NamesAndAdaptersTest(unittest.TestCase):
