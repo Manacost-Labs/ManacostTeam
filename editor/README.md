@@ -101,6 +101,9 @@ editor-team validate-edit before.md after.md \
   --current-patch 36.4 --current-meta-epoch 2026-08-31
 ```
 
+Без `--claims-after` контракт утверждений после правки не сверяется:
+`claim_contract: not_performed` (с ним — `checked`, без утверждений — `no_claims`).
+
 `FACTUAL_SEMANTIC_DRIFT`, `CERTAINTY_DRIFT` и `STALE_EVIDENCE` отклоняют правку. Исходные source/replay данные не попадают в промпт редактора: только `claim_id`, `meaning`, `confidence`, `patch` и `meta_epoch`.
 
 ### Continuous Corpus Learning

@@ -56,6 +56,10 @@ const (
 	ReasonNoImprovement          = "no_measurable_improvement"
 )
 
+// ClaimContractNotPerformed — затвор не получил снимок утверждений кандидата
+// и дрейф контракта (claim_contract_drift) не проверял.
+const ClaimContractNotPerformed = "not_performed"
+
 // Status описывает исход запроса независимо от причин отклонения.
 const (
 	StatusEdited    = "edited"
@@ -206,6 +210,10 @@ type Result struct {
 	ReviewerModel            string                             `json:"reviewer_model,omitempty"`
 	RevisionFallback         *RevisionFallback                  `json:"revision_fallback,omitempty"`
 	ProofreadSalvage         *ProofreadSalvage                  `json:"proofread_salvage,omitempty"`
+	// Сверка контракта утверждений (действие, условие, исключение) после
+	// правки. Pipeline не извлекает утверждения из кандидата и не передаёт
+	// затвору claims_after, поэтому при утверждениях здесь not_performed.
+	ClaimContract string `json:"claim_contract,omitempty"`
 }
 
 type RevisionFallback struct {
@@ -402,6 +410,9 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 		bundle.ProtectedEntities = append(bundle.ProtectedEntities, entity.Kind+": "+entity.Value)
 	}
 	base := analyzers.Input{Game: req.Game, Profile: req.Profile, Mode: req.EditorialMode, Depth: depthFor(mode), Language: req.Language, CurrentPatch: req.CurrentPatch, CurrentMeta: req.CurrentMetaEpoch, ClaimsBefore: claims, Author: req.Author, Meaning: req.Meaning}
+	if len(claims) > 0 {
+		result.ClaimContract = ClaimContractNotPerformed
+	}
 
 	// 1. Preflight: hard findings are mandatory; soft findings are advisory
 	// context for ordinary editing, not instructions to rewrite accepted prose.
@@ -474,7 +485,9 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 		result.UnsupportedAdditions = nil
 		critic = criticResult{}
 		postInput := base
-		postInput.Text, postInput.Before, postInput.After, postInput.ClaimsAfter = candidate, verifiedText, candidate, claims
+		// Снимка утверждений кандидата нет: claims_after не передаётся, и
+		// затвор не выдаёт сравнение claims_before с самим собой за проверку.
+		postInput.Text, postInput.Before, postInput.After = candidate, verifiedText, candidate
 		started := time.Now()
 		post = s.runChecks(ctx, postInput)
 		s.logStage(ctx, "postflight", started, result.Attempts, "")
