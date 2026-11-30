@@ -82,8 +82,8 @@ go run ./go/cmd/editor-gateway
 | `EDITOR_ANALYZER_URL` | `http://127.0.0.1:8731` | сайдкар |
 | `EDITOR_PROVIDER` | `openrouter` | `agui`, `openai`, `openrouter`, `cloudflare`, `ollama` или `none` |
 | `EDITOR_MODEL` | по провайдеру; в `docker-compose.yml` обязательна | модель; без неё Compose не стартует (для `none` подойдёт `disabled`) |
-| `EDITOR_TEMPERATURE_EDIT` | `0.2` | температура правки (лёгкая, обычная, глубокая) и `/v2/edit`; число 0–2 |
-| `EDITOR_TEMPERATURE_REWRITE` | `0.7` | температура прозы переплавки; план и чтение исходника идут с температурой правки |
+| `EDITOR_TEMPERATURE_EDIT` | `0.2` | температура правки (лёгкая, обычная, глубокая) и `/v2/edit`, кроме черновика `rewrite`; число 0–2 |
+| `EDITOR_TEMPERATURE_REWRITE` | `0.7` | температура прозы переплавки и черновика `/v2/edit` в режиме `rewrite`; план, чтение исходника, анализ и ремонт идут с температурой правки |
 | `EDITOR_API_KEY` | — | обязательно для внешних провайдеров |
 | `EDITOR_AGUI_URL` | — | внутренний AG-UI endpoint при `agui` |
 | `EDITOR_AGUI_TOKEN` | — | токен для исходящего `X-OpenBot-Agent-Token` к `agent-codex` |
@@ -132,6 +132,8 @@ curl -X POST localhost:8080/edit -H 'Content-Type: application/json' -d '{
 значение — `not_performed`: дрейф действия, условия и исключения утверждений
 после правки не сверялся, а в `caveats` есть соответствующее предупреждение.
 Свежесть (`patch`, `meta_epoch`) и уверенность по `claims` проверяются как раньше.
+`/v2/edit` возвращает то же `claim_contract: not_performed`, если есть утверждения
+(`source_claims`, handoff или защищённые сущности исходника).
 
 Редактор не перезаписывает файлы или сообщения: `saved` остаётся `false`, а
 принятый результат возвращается в чат. В AG-UI этот отчёт добавляется после
@@ -185,7 +187,12 @@ curl -X POST localhost:8080/edit -H 'Content-Type: application/json' -d '{
 Для Hearthstone `/validate` до всех проверок заменяет однозначные английские
 названия карт, ключевые слова и типы существ на русские (`editorteam.text_gates`).
 Проверяется текст после замены; он и лог замен возвращаются в `text_autofix`
-(`{text, replacements}`), и публиковать нужно именно его. Оставшаяся латиница
+(`{text, replacements}`), и публиковать нужно именно его. Шлюз так и делает в
+`/edit`, переплавке и `/v2/edit`: принятый (или лучший в переплавке) текст
+отдаётся после замены, а ответ получает `text_autofix: {applied, replacements}`.
+Если публикуемый текст не совпадает с тем, что проверял затвор, замена не
+применяется: `applied: false`, причина в `skipped` (в `/edit` — ещё и в `caveats`).
+Отклонённая правка возвращает исходник без замен. Оставшаяся латиница
 вне белого списка `config/terminology.yaml` (`latin.whitelist`) — нарушение
 `latin_in_body` с перечнем слов. Шорткоды, ссылки, URL, код и коды колод не
 меняются. Числа и пороги — `docs/text-gates-calibration.md`.

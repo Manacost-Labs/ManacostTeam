@@ -179,6 +179,77 @@ def test_validate_edit_rewrite_depth_json(capsys, tmp_path):
     assert code == 0, data["violations"]
 
 
+_CONTRACT_CLAIM = {
+    "claim_id": "m1",
+    "meaning": {
+        "action": "KEEP",
+        "card": "Глиняный голем",
+        "context": "VS_AGGRO",
+        "condition": "против агро",
+    },
+    "confidence": "MEDIUM",
+}
+
+
+def _contract_files(tmp_path):
+    before, after, claims = tmp_path / "b.md", tmp_path / "a.md", tmp_path / "c.json"
+    before.write_text("Против агро Глиняного голема оставляйте в руке.", encoding="utf-8")
+    # кандидат выбросил условие «против агро»
+    after.write_text("Глиняного голема оставляйте в руке.", encoding="utf-8")
+    claims.write_text(json.dumps([_CONTRACT_CLAIM], ensure_ascii=False), encoding="utf-8")
+    return before, after, claims
+
+
+def test_validate_edit_does_not_pass_source_claims_as_post_edit_claims(
+    capsys, tmp_path, monkeypatch
+):
+    # Без --claims-after CLI подставлял claims_before как утверждения правки,
+    # и дрейф контракта сравнивал список сам с собой.
+    import editorteam.server as server
+
+    seen = {}
+
+    def fake_validate(before, after, game, profile, **kwargs):
+        seen.update(kwargs)
+        return {"accepted": True, "violations": [], "warnings": []}
+
+    monkeypatch.setattr(server, "validate", fake_validate)
+    before, after, claims = _contract_files(tmp_path)
+    argv = ["validate-edit", str(before), str(after), "--claims-before", str(claims)]
+    code, data = run_json(capsys, *argv, "--format", "json")
+    assert code == 0
+    assert seen["claims_before"] == [_CONTRACT_CLAIM]
+    assert seen["claims_after"] is None
+    assert data["claim_contract"] == "not_performed"
+
+    assert main(argv) == 0
+    assert "claim_contract: not_performed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "with_claims,with_after,status",
+    [(False, False, "no_claims"), (True, False, "not_performed"), (True, True, "checked")],
+)
+def test_validate_edit_reports_whether_the_claim_contract_was_checked(
+    capsys, tmp_path, with_claims, with_after, status
+):
+    before, after, claims = _contract_files(tmp_path)
+    argv = ["validate-edit", str(before), str(after), "--format", "json"]
+    if with_claims:
+        argv += ["--claims-before", str(claims)]
+    if with_after:
+        meaning = {k: v for k, v in _CONTRACT_CLAIM["meaning"].items() if k != "condition"}
+        dropped = {**_CONTRACT_CLAIM, "meaning": meaning}
+        after_claims = tmp_path / "after-claims.json"
+        after_claims.write_text(json.dumps([dropped], ensure_ascii=False), encoding="utf-8")
+        argv += ["--claims-after", str(after_claims)]
+    _, data = run_json(capsys, *argv)
+    assert data["claim_contract"] == status
+    # снимок кандидата, выбросивший условие, по-прежнему ловится контрактом
+    dropped_condition = any(v.get("field") == "condition" for v in data["violations"])
+    assert dropped_condition is with_after
+
+
 def test_claims_and_outline_commands(capsys, tmp_path):
     source = tmp_path / "source.md"
     source.write_text(

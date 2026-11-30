@@ -101,6 +101,9 @@ type Result struct {
 	// правки. Шлюз не извлекает утверждения из кандидата, поэтому при
 	// переданных claims здесь честное not_performed, а не «пройдено».
 	ClaimContract string `json:"claim_contract,omitempty"`
+	// Автозамена английских названий затвором: text — уже заменённый
+	// проверенный текст, здесь лог замен или причина пропуска.
+	TextAutofix *analyzer.AutofixReport `json:"text_autofix,omitempty"`
 	// Безопасная корректура из последней отклонённой попытки; Text остаётся исходником.
 	ProofreadSalvage *pipeline.ProofreadSalvage `json:"proofread_salvage,omitempty"`
 
@@ -243,7 +246,7 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 		})
 
 		if verdict.Accepted {
-			res.Text, res.Accepted, res.Verdict = candidate, true, verdict
+			res.Text, res.Accepted, res.Verdict = publishChecked(res, candidate, verdict), true, verdict
 			for _, warning := range verdict.Warnings {
 				res.Caveats = append(res.Caveats, "нужна редакторская проверка: "+warning.Message)
 			}
@@ -289,6 +292,20 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 		res.SaveStatus = "правка не сохранена: проверка не пройдена, возвращён исходный текст"
 	}
 	return res, nil
+}
+
+// publishChecked возвращает текст для публикации: кандидат с автозаменой
+// затвора, если затвор проверял именно его (analyzer.ApplyAutofix). Лог замен
+// уходит в res.TextAutofix, пропуск — ещё и в caveats; из verdict автозамена
+// убирается, чтобы текст не дублировался в ответе.
+func publishChecked(res *Result, candidate string, verdict *analyzer.Verdict) string {
+	text, report := analyzer.ApplyAutofix(candidate, verdict.TextAutofix)
+	verdict.TextAutofix = nil
+	res.TextAutofix = report
+	if report != nil && !report.Applied {
+		res.Caveats = append(res.Caveats, report.Skipped)
+	}
+	return text
 }
 
 // reviewFacts запускает независимую проверку фактов для принятого затвором

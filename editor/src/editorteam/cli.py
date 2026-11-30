@@ -649,9 +649,9 @@ def validate_edit(args) -> int:
     before = _read(Path(args.before))
     after = _read(Path(args.after))
     claims_before = json.loads(_read(Path(args.claims_before))) if args.claims_before else None
-    claims_after = (
-        json.loads(_read(Path(args.claims_after))) if args.claims_after else claims_before
-    )
+    # Без --claims-after снимка утверждений правки нет: claims_before не
+    # подставляется вместо него, иначе контракт сравнивался бы сам с собой.
+    claims_after = json.loads(_read(Path(args.claims_after))) if args.claims_after else None
     declared = [x.strip() for x in (args.declared_missing or "").split(",") if x.strip()]
     selected = None
     if getattr(args, "task_context", None):
@@ -696,6 +696,8 @@ def validate_edit(args) -> int:
     )
     if selected:
         result["task_context"] = selected["task_context"]
+    semantic_diff = _scripts().sibling("semantic_diff")
+    result["claim_contract"] = semantic_diff.claim_contract_status(claims_before, claims_after)
     if args.format == "json":
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
@@ -705,6 +707,7 @@ def validate_edit(args) -> int:
             else "DIAGNOSTICS PASS; independent editorial review required"
         )
         print(verdict if result["accepted"] else "REJECTED")
+        print(f"  claim_contract: {result['claim_contract']}")
         for error in result.get("editorial_review_errors", []):
             print(f"  [editorial-review] {error}")
         for item in result["violations"]:

@@ -84,7 +84,7 @@ func main() {
 		pipelineLLM = nil
 	}
 	pipe := pipeline.New(pipelineLLM, an, cfg.Provider, checks...)
-	pipe.Reviewer = reviewer
+	pipe.Rewriter, pipe.Reviewer = rewriter, reviewer
 	if cfg.ReviewModel != "" && cfg.Provider != "none" {
 		if cfg.Provider == "agui" {
 			pipe.Reviewer = llm.NewAGUI(cfg.AGUIURL, cfg.AGUIToken, cfg.ReviewModel, cfg.ReasoningEffort, cfg.RequestTimeout)
