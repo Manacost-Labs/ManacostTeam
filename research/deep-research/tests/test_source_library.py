@@ -130,9 +130,13 @@ class SourceLibraryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown topic tag"):
             library.checklist(depth="quick", tags=["french"])
 
-    def test_deep_exhaustive_and_legacy_checklists_require_all_39(self):
-        for depth in ("deep", "exhaustive"):
-            self.assertTrue(all(item["required"] for item in library.checklist(depth=depth)["sources"]))
+    def test_deep_requires_core_and_exhaustive_and_legacy_checklists_require_all_39(self):
+        deep = library.checklist(depth="deep")
+        self.assertEqual({item["id"] for item in deep["sources"] if item["required"]}, self.CORE)
+        self.assertEqual(len(deep["sources"]), 39)
+        deep_podcast = library.checklist(depth="deep", tags=["podcast"])
+        self.assertTrue(self.CORE < {item["id"] for item in deep_podcast["sources"] if item["required"]})
+        self.assertTrue(all(item["required"] for item in library.checklist(depth="exhaustive")["sources"]))
         legacy = library.checklist(depth="quick")
         legacy.pop("depth")
         for item in legacy["sources"]:
@@ -150,9 +154,10 @@ class SourceLibraryTests(unittest.TestCase):
         self.assertEqual(sum(item["required"] for item in plan["sources"]), 6)
 
     def test_planned_or_missing_attempts_never_count_as_completed(self):
-        plan = library.checklist()
+        plan = library.checklist(depth="exhaustive")
         report = library.coverage(plan)
         self.assertEqual(len(report["pending"]), 39)
+        self.assertEqual(len(library.coverage(library.checklist())["pending"]), 6)
         self.assertFalse(report["checklist_complete"])
         plan["sources"][0]["status"] = "inspected"
         report = library.coverage(plan)

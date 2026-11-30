@@ -62,9 +62,10 @@ def required_sources() -> list[dict[str, Any]]:
 
 
 DEPTHS = ("quick", "deep", "exhaustive")
-# Owner decision 2026-11-30: core sources in every run, extended ones at these
-# depths or when the topic touches them (``extended_when`` tags in the registry).
-EXTENDED_DEPTHS = frozenset({"deep", "exhaustive"})
+# Owner decision 2026-11-30: core sources in every run (quick, deep is the
+# default with its 30-query budget), extended ones only at exhaustive depth or
+# when the topic touches them (``extended_when`` tags in the registry).
+EXTENDED_DEPTHS = frozenset({"exhaustive"})
 
 
 def topic_tags() -> set[str]:

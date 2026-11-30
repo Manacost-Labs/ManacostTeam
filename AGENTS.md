@@ -45,9 +45,10 @@
 споры на Reddit, патчноуты и причины («почему карта — ловушка»). Цифры контрастов не
 объясняют причину сами.
 
-Во всех исследованиях Hearthstone обязателен обход всех 39 источников владельца:
-`research/deep-research/references/hearthstone-source-library.md` и записи
-`owner_required` в `references/domains/hearthstone-sources.json` этого модуля.
+Во всех исследованиях Hearthstone обязателен обход источников владельца по уровням:
+`core` в каждом прогоне, `extended` — на `exhaustive` или по теме. Уровни описаны в
+`research/deep-research/references/hearthstone-source-library.md`, записи
+`owner_required` и их `tier` — в `references/domains/hearthstone-sources.json` этого модуля.
 Веди `owner-source-coverage.json`: реальные попытки, прочитанные материалы и
 явные пробелы. Подкасты/видео сначала ищи в постоянном локальном архиве
 `research/library/transcripts/`; используй TranscriptAPI для YouTube и

@@ -68,13 +68,14 @@ class OwnerAuditTests(unittest.TestCase):
             all("captions not inspected" in r["limitation"] for r in channels)
         )
         self.assertTrue(all(not r["evidence_validated"] for r in result["results"]))
-        self.assertTrue(
-            json.loads(
-                (self.root / "owner-source-coverage-validation.json").read_text(
-                    encoding="utf8"
-                )
-            )["checklist_complete"]
+        validation = json.loads(
+            (self.root / "owner-source-coverage-validation.json").read_text(
+                encoding="utf8"
+            )
         )
+        self.assertTrue(validation["checklist_complete"])
+        # The access audit probes every owner source, so its checklist is exhaustive.
+        self.assertEqual((validation["depth"], validation["required"]), ("exhaustive", 39))
 
     def test_adapter_error_is_accounted_without_disclosing_exception_text(self):
         sources = [
