@@ -350,3 +350,29 @@ func TestRewriteWithGoogleDocumentSource(t *testing.T) {
 		t.Fatalf("id документа должен сохраниться для подтверждения: %q", res.GoogleDocumentID)
 	}
 }
+
+func TestRewriteProseUsesRewriteModelWhilePlanStaysOnEditModel(t *testing.T) {
+	an := &capturedAnalyzer{outlineOK: true, verdicts: []analyzer.Verdict{{Accepted: true}}}
+	anSrv := an.server(t)
+	defer anSrv.Close()
+	edit, editCalls := countingLLM(t, outlineJSON)
+	defer edit.Close()
+	prose, proseCalls := countingLLM(t, "## Сборки\nВы берёте две сборки.")
+	defer prose.Close()
+
+	service := newService(t, anSrv.URL, edit.URL, 3)
+	rewriter := llm.New("openrouter", "test-model", "k", "", "", 5*time.Second)
+	rewriter.SetEndpointForTest(prose.URL)
+	service.Rewriter = rewriter
+	res, err := service.Edit(context.Background(), Request{Text: "Сборок две.", Game: "hearthstone",
+		Profile: "constructed-guide", Mode: DepthRewrite})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *editCalls != 1 || *proseCalls != 1 {
+		t.Fatalf("план — моделью правки, проза — моделью переплавки: edit=%d prose=%d", *editCalls, *proseCalls)
+	}
+	if !res.Accepted || res.Text != "## Сборки\nВы берёте две сборки." {
+		t.Fatalf("проза переплавки должна пройти затвор: %+v", res)
+	}
+}

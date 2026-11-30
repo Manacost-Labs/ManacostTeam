@@ -122,6 +122,12 @@ DRY_RUN=1 bash deploy/151/deploy.sh <sha>
    research лежит в tmpfs `/tmp` контейнера и при перезапуске сбрасывается.
    Translator хранит данные в томе `editorteam_translator-data`; необязательные
    `TRANSLATOR_ALLOWED_DOMAINS`/`TRANSLATOR_MAX_SOURCE_CHARS` — в `server.env`.
+   `EDITOR_MODEL` обязателен именно в `server.env`: `editor/docker-compose.yml`
+   подставляет его при разборе и без него останавливается с ошибкой
+   (значение в `compose.server.yml` эту подстановку не заменяет). Деплой без
+   него проваливается на выборе состава и откатывается до перезапуска сервисов.
+   Температуры `EDITOR_TEMPERATURE_EDIT`/`EDITOR_TEMPERATURE_REWRITE`
+   необязательны (0.2/0.7).
 8. **Юнит.** Когда п. 5–7 готовы, замените юнит шаблоном (сохранив свой
    `ExecStartPre` подготовки секретов):
    ```bash

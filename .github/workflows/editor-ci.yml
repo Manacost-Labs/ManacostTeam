@@ -116,6 +116,10 @@ jobs:
   docker-toolchain:
     name: Docker toolchain and E2E
     runs-on: ubuntu-latest
+    # editor/docker-compose.yml требует явный EDITOR_MODEL. Health path идёт
+    # с EDITOR_PROVIDER=none, E2E — с fake-openai: настоящая модель не вызывается.
+    env:
+      EDITOR_MODEL: fake-editor
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130

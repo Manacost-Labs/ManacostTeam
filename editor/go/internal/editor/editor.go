@@ -117,6 +117,9 @@ type Service struct {
 	an          *analyzer.Client
 	maxAttempts int
 	Reviewer    llm.Completer // Optional separate model; defaults to llm in a fresh context.
+	// Rewriter пишет прозу переплавки (своя температура генерации); план и
+	// чтение исходника остаются на llm. Не задан — переплавку пишет llm.
+	Rewriter llm.Completer
 }
 
 func New(l llm.Completer, a *analyzer.Client, maxAttempts int) *Service {
@@ -314,11 +317,15 @@ type completionResult struct {
 }
 
 func (s *Service) complete(ctx context.Context, messages []llm.Message, request llm.RequestContext) (completionResult, error) {
-	if contextual, ok := s.llm.(llm.ContextCompleter); ok {
+	return completeWith(ctx, s.llm, messages, request)
+}
+
+func completeWith(ctx context.Context, model llm.Completer, messages []llm.Message, request llm.RequestContext) (completionResult, error) {
+	if contextual, ok := model.(llm.ContextCompleter); ok {
 		result, err := contextual.CompleteWithContext(ctx, messages, 0, request)
 		return completionResult{Text: result.Text, SourceText: result.SourceText}, err
 	}
-	text, err := s.llm.Complete(ctx, messages, 0)
+	text, err := model.Complete(ctx, messages, 0)
 	return completionResult{Text: text}, err
 }
 

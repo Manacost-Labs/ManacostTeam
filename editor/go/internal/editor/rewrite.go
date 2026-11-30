@@ -60,8 +60,12 @@ func (s *Service) rewrite(ctx context.Context, req Request, rules *analyzer.Rule
 		{Role: "user", Content: pipeline.EditSourcePayload(user, req.SourceSnapshots)},
 	}
 
+	writer := s.Rewriter
+	if writer == nil {
+		writer = s.llm
+	}
 	for attempt := 1; attempt <= s.maxAttempts; attempt++ {
-		out, err := s.complete(ctx, messages, req.LLMContext)
+		out, err := completeWith(ctx, writer, messages, req.LLMContext)
 		if err != nil {
 			return nil, fmt.Errorf("переплавка, попытка %d: %w", attempt, err)
 		}

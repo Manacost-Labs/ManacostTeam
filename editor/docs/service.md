@@ -81,7 +81,9 @@ go run ./go/cmd/editor-gateway
 | `EDITOR_ADDR` | `:8080` | адрес сервиса |
 | `EDITOR_ANALYZER_URL` | `http://127.0.0.1:8731` | сайдкар |
 | `EDITOR_PROVIDER` | `openrouter` | `agui`, `openai`, `openrouter`, `cloudflare`, `ollama` или `none` |
-| `EDITOR_MODEL` | по провайдеру | модель |
+| `EDITOR_MODEL` | по провайдеру; в `docker-compose.yml` обязательна | модель; без неё Compose не стартует (для `none` подойдёт `disabled`) |
+| `EDITOR_TEMPERATURE_EDIT` | `0.2` | температура правки (лёгкая, обычная, глубокая) и `/v2/edit`; число 0–2 |
+| `EDITOR_TEMPERATURE_REWRITE` | `0.7` | температура прозы переплавки; план и чтение исходника идут с температурой правки |
 | `EDITOR_API_KEY` | — | обязательно для внешних провайдеров |
 | `EDITOR_AGUI_URL` | — | внутренний AG-UI endpoint при `agui` |
 | `EDITOR_AGUI_TOKEN` | — | токен для исходящего `X-OpenBot-Agent-Token` к `agent-codex` |
@@ -100,6 +102,10 @@ go run ./go/cmd/editor-gateway
 | `LANGUAGETOOL_URL` | — | URL LanguageTool Server |
 | `VALE_BIN` | `vale` | исполняемый файл Vale |
 | `EDITOR_ALLOW_UNAVAILABLE` | `false` | разрешить принять текст при пропущенной проверке |
+
+Ревью, критик и факт-чек всегда идут с температурой 0.2 (`llm.ReviewTemperature`)
+и от `EDITOR_TEMPERATURE_*` не зависят: без `EDITOR_REVIEW_MODEL` проверку делает
+та же модель, но отдельным клиентом. Для `agui` температура не передаётся.
 
 Ключ читается только из окружения и **не попадает ни в логи, ни в ответы**:
 сервис принимает чужие тексты и не должен становиться местом утечки.
