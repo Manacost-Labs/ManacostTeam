@@ -208,7 +208,7 @@ func TestRewriteRetriesWithCoverageHints(t *testing.T) {
 
 func TestRewriteReturnsSourceWhenAllAttemptsFail(t *testing.T) {
 	an := &capturedAnalyzer{outlineOK: true, verdicts: []analyzer.Verdict{
-		{Accepted: false, Violations: []analyzer.Violation{{Kind: "voice_below_norm", Message: "голос ниже нормы"}}},
+		{Accepted: false, Violations: []analyzer.Violation{{Kind: "protected_lost", Message: "пропало защищённое (числа с контекстом): 5"}}},
 	}}
 	anSrv := an.server(t)
 	defer anSrv.Close()
@@ -239,12 +239,20 @@ func TestRewritePromptCarriesSkeletonExamplesAndMarkers(t *testing.T) {
 		"Источник — не шаблон структуры", "Каждая цифра звучит один раз",
 		"ПРАВКИ АВТОРА", "яичная сборка → сборка на яйцах (карта — Яйцо)",
 		"ОБРАЗЦЫ ГОЛОСА (СТИЛЬ, НЕ ФАКТ)", "[муллиган] Играйте очень агрессивно",
-		"КОНТЕКСТНАЯ ПРОВЕРКА УСТОЙЧИВЫХ ОБОРОТОВ", "ВОЗМОЖНЫЕ МЕСТА ДЛЯ ЛОКАЛЬНОЙ ПРОВЕРКИ", "стоит отметить", "ПРОВЕРЬ ПЛОТНОСТЬ И ФУНКЦИЮ В КОНТЕКСТЕ АБЗАЦА",
+		"ВОЗМОЖНЫЕ МЕСТА ДЛЯ ЛОКАЛЬНОЙ ПРОВЕРКИ", "стоит отметить", "ОФОРМЛЕНИЕ", "архетипы и билды без дефиса",
 		"ОТК", "дека → колода", "винрейт", "Исходник — источник фактов, а не формы",
 		"Плана нет",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("в промпте переплавки нет %q", want)
+		}
+	}
+	// Фразы на удаление и плотность оборотов затвор переплавки ловит сам
+	// (rewrite_gate: markers_remove_present, markers_above_norm).
+	for _, absent := range []string{"КОНТЕКСТНАЯ ПРОВЕРКА УСТОЙЧИВЫХ ОБОРОТОВ", "надеюсь, это поможет",
+		"ПРОВЕРЬ ПЛОТНОСТЬ И ФУНКЦИЮ В КОНТЕКСТЕ АБЗАЦА", "впечатляющий"} {
+		if strings.Contains(p, absent) {
+			t.Errorf("список маркеров, который ловит затвор, попал в промпт переплавки: %q", absent)
 		}
 	}
 	for _, absent := range []string{"Правка — не улучшение по умолчанию", "оставить → починить локально → пересобрать", "Сокращение больше 5%"} {

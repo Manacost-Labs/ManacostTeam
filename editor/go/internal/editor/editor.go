@@ -110,6 +110,15 @@ type Result struct {
 	Outline         *analyzer.Outline `json:"outline,omitempty"`
 	MissingSections []string          `json:"missing_sections,omitempty"`
 	MissingTitles   []string          `json:"missing_titles,omitempty"`
+	// Переплавка не прошла затвор, но лучший вариант не нарушил ни одной
+	// фактической проверки: он возвращён вместо исходника с перечнем
+	// нерешённых замечаний. Accepted при этом остаётся false.
+	BestEffort *BestEffort `json:"best_effort,omitempty"`
+}
+
+type BestEffort struct {
+	Attempt    int                  `json:"attempt"`
+	Unresolved []analyzer.Violation `json:"unresolved"`
 }
 
 type Service struct {
@@ -282,10 +291,17 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 	return res, nil
 }
 
-func (s *Service) reviewFacts(ctx context.Context, source, candidate string, claims []map[string]any, req Request, verdict *analyzer.Verdict, res *Result) {
+// reviewFacts запускает независимую проверку фактов для принятого затвором
+// кандидата или при переданных источниках. Возвращает, была ли проверка.
+func (s *Service) reviewFacts(ctx context.Context, source, candidate string, claims []map[string]any, req Request, verdict *analyzer.Verdict, res *Result) bool {
 	if !verdict.Accepted && len(req.SourceSnapshots) == 0 {
-		return
+		return false
 	}
+	s.runFactReview(ctx, source, candidate, claims, req, verdict, res)
+	return true
+}
+
+func (s *Service) runFactReview(ctx context.Context, source, candidate string, claims []map[string]any, req Request, verdict *analyzer.Verdict, res *Result) {
 	model := s.Reviewer
 	if model == nil {
 		model = s.llm
