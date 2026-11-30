@@ -362,6 +362,19 @@ class FetchSourceTest(unittest.TestCase):
         fetch_source.check_url("http://10.0.0.1/x", allow_private=True)
         fetch_source.check_url("https://hearthstone.blizzard.com/news", allow_private=False)
 
+    def test_fetch_reads_telegram_through_public_preview(self) -> None:
+        seen: list[str] = []
+
+        def transport(request: Request, timeout: float):
+            seen.append(request.full_url)
+            return 200, request.full_url, {"Content-Type": "text/html; charset=utf-8"}, HTML_FIXTURE.encode("utf-8")
+
+        result = fetch_source.fetch("https://t.me/manacost_ru/7944", transport=transport)
+        self.assertEqual(seen, ["https://t.me/s/manacost_ru/7944"])
+        self.assertEqual(result["final_url"], "https://t.me/s/manacost_ru/7944")
+        fetch_source.fetch("https://example.com/x", transport=transport)
+        self.assertEqual(seen[-1], "https://example.com/x")
+
     def test_fetch_rejects_non_200_and_binary(self) -> None:
         with self.assertRaises(fetch_source.FetchError):
             fetch_source.fetch("https://example.com/x", transport=fake_transport(status=404))

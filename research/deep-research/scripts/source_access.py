@@ -17,6 +17,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+from search_support import in_site_scope, site_scope
+
 KEY_NAMES = ("SCRAPE_DO_API_TOKEN", "TRANSCRIPTAPI_TOKEN", "REDDITAPIS_KEY")
 MAX_BYTES = 8_000_000
 
@@ -158,9 +160,14 @@ def search(
 ) -> dict[str, Any]:
     if not query.strip() or not 0 <= start <= 100:
         raise AccessError("INVALID_QUERY_OR_OFFSET")
-    if site and not re.fullmatch(r"[A-Za-z0-9.-]+", site):
-        raise AccessError("INVALID_SITE_FILTER")
-    effective = f"site:{site} {query}" if site else query
+    scope = None
+    if site:
+        # A scope with a path searches its host and keeps only results under the path.
+        try:
+            scope = site_scope(site)
+        except ValueError:
+            raise AccessError("INVALID_SITE_FILTER") from None
+    effective = f"site:{scope[0]} {query}" if scope else query
     data, meta = request(
         "/plugin/google/search",
         {
@@ -193,20 +200,7 @@ def search(
     ]
     outside = []
     if site:
-        scope = site.lower().removeprefix("www.")
-        outside = [
-            row
-            for row in results
-            if not (
-                (urlsplit(row.get("url") or "").hostname or "")
-                .lower()
-                .removeprefix("www.")
-                == scope
-                or (urlsplit(row.get("url") or "").hostname or "")
-                .lower()
-                .endswith("." + scope)
-            )
-        ]
+        outside = [row for row in results if not in_site_scope(str(row.get("url") or ""), site)]
         results = [row for row in results if row not in outside]
     return scrub(
         {

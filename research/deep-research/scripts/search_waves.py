@@ -8,6 +8,8 @@ combines three more:
 
 * read results earlier waves surfaced but nobody opened, best first and up to
   ``max_reads`` pages per lane, before any new query of the wave;
+  a host that refused ``REFUSED_HOST_OPENS`` opens and served none is not read
+  again (neither its unread results nor links to it);
 * follow links from sources inspected in earlier waves (``outbound_links`` from
   ``fetch_source.py``, or URLs printed in the snapshot);
 * a refutation pass for critical/material claims that have neither challenging
@@ -34,6 +36,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from platform_coverage import INSPECTED, inspection_identity, platform_for_url
 from plan_queries import (
@@ -81,7 +84,8 @@ EXECUTOR_DOMAINS: dict[str, tuple[str, ...]] = {
         "vicioussyndicate.com", "coinconcede.com", "hearthstonecommute.libsyn.com",
         "borntobewildhs.com", "podcasts.apple.com", "open.spotify.com",
     ),
-    "ru_community": ("t.me", "eu.forums.blizzard.com", "cybersport.ru", "cyber.sports.ru", "vgtimes.ru"),
+    # The Russian Blizzard forum is one part of its host: a path scope keeps the other forums out.
+    "ru_community": ("t.me", "eu.forums.blizzard.com/ru/hearthstone", "cybersport.ru", "cyber.sports.ru", "vgtimes.ru"),
     "web": (),
 }
 PODCAST_TEMPLATES = {
@@ -112,6 +116,9 @@ LANE_PRIORITY = ("official", "statistics", "chinese", "podcast", "reddit", "yout
 # Lanes whose surfaced pages open without a login wall; X and the open web stay search-only.
 READ_LANES = ("official", "statistics", "chinese", "podcast", "reddit", "youtube", "ru_community")
 PAGE_KINDS = ("follow_link", "read_candidate")
+# A host that refused this many opens and served none is not read again in the run.
+REFUSED_HOST_OPENS = 2
+REFUSED_HOST_REASON = f"host refused {REFUSED_HOST_OPENS} earlier opens in this run"
 
 
 def utc_now() -> str:
@@ -349,9 +356,44 @@ def outbound_links(root: Path | None, source: dict[str, Any]) -> list[str]:
     return links
 
 
+def page_host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def note_open(opens: dict[str, list[int]], url: str, served: bool) -> None:
+    """Count one page open of ``url``'s host as served or refused."""
+    counts = opens.setdefault(page_host(url), [0, 0])
+    counts[0 if served else 1] += 1
+
+
+def recorded_host_opens(queries: list[dict[str, Any]], sources: list[dict[str, Any]]) -> dict[str, list[int]]:
+    """``host -> [served, refused]`` page opens recorded in a bundle.
+
+    Every inspected source counts as a page its host served; an executed page read
+    (``follow_url``) that failed counts as a refusal.
+    """
+    opens: dict[str, list[int]] = {}
+    for source in sources:
+        if source_url(source):
+            note_open(opens, source_url(source), True)
+    for record in queries:
+        if record.get("follow_url") and record.get("executed_at") and record.get("status") in FAILED:
+            note_open(opens, str(record["follow_url"]), False)
+    return opens
+
+
+def host_refused(opens: dict[str, list[int]], url: str) -> bool:
+    """The page's host refused ``REFUSED_HOST_OPENS`` opens in the run and served none."""
+    served, refused = opens.get(page_host(url), (0, 0))
+    return not served and refused >= REFUSED_HOST_OPENS
+
+
 def follow_wave(root: Path | None, wave: int, queries: list[dict[str, Any]], sources: list[dict[str, Any]],
                 planned: list[dict[str, Any]], candidates: list[dict[str, Any]], ids: set[str],
-                *, max_links: int, coverage: bool) -> list[dict[str, Any]]:
+                *, max_links: int, coverage: bool, opens: dict[str, list[int]] | None = None) -> list[dict[str, Any]]:
     first = source_waves(queries, sources)
     known = {canonical_url(source_url(source)) for source in sources if source_url(source)}
     known |= {canonical_url(str(record.get("url"))) for record in candidates if record.get("url")}
@@ -366,6 +408,8 @@ def follow_wave(root: Path | None, wave: int, queries: list[dict[str, Any]], sou
         for link in outbound_links(root, source):
             canonical = canonical_url(link)
             if canonical in known or canonical in picks or SKIPPED_LINK_RE.search(link):
+                continue
+            if opens and host_refused(opens, link):
                 continue
             lane = source_class(link)
             host = canonical.split("/")[2] if canonical.count("/") >= 2 else ""
@@ -413,8 +457,13 @@ def reading_order(candidates: list[dict[str, Any]]) -> list[list[dict[str, Any]]
 
 
 def read_wave(wave: int, queries: list[dict[str, Any]], sources: list[dict[str, Any]], planned: list[dict[str, Any]],
-              candidates: list[dict[str, Any]], ids: set[str], *, max_reads: int, coverage: bool) -> list[dict[str, Any]]:
-    """Open what earlier waves surfaced and left unread before searching again."""
+              candidates: list[dict[str, Any]], ids: set[str], *, max_reads: int, coverage: bool,
+              opens: dict[str, list[int]] | None = None) -> list[dict[str, Any]]:
+    """Open what earlier waves surfaced and left unread before searching again.
+
+    Pages on a refused host (``host_refused``) are skipped and the lane reads its
+    next unread page instead.
+    """
     if max_reads < 1:
         return []
     origin = {
@@ -432,7 +481,7 @@ def read_wave(wave: int, queries: list[dict[str, Any]], sources: list[dict[str, 
             if picked >= max_reads:
                 break
             url = str(group[0]["url"])
-            if page_identity(url) in known:
+            if page_identity(url) in known or (opens and host_refused(opens, url)):
                 continue
             known.add(page_identity(url))
             picked += 1
@@ -562,14 +611,18 @@ def gap_wave(ctx: WaveContext, wave: int, queries: list[dict[str, Any]], sources
 def plan_wave(ctx: WaveContext, wave: int, *, root: Path | None, queries: list[dict[str, Any]],
               sources: list[dict[str, Any]], claims: list[dict[str, Any]], planned: list[dict[str, Any]],
               candidates: list[dict[str, Any]], max_links: int = DEFAULT_MAX_LINKS,
-              max_reads: int = DEFAULT_MAX_READS) -> list[dict[str, Any]]:
+              max_reads: int = DEFAULT_MAX_READS, host_opens: dict[str, list[int]] | None = None) -> list[dict[str, Any]]:
+    """Plan one wave. ``host_opens`` defaults to the opens recorded in the ledgers
+    (``recorded_host_opens``); a caller that counts opens live passes its own counts."""
     prior = planned + queries
     if wave == 1:
         return seed_wave(ctx, prior)
+    opens = recorded_host_opens(queries, sources) if host_opens is None else host_opens
     ids = {str(record.get("query_id")) for record in prior}
-    records = read_wave(wave, queries, sources, planned, candidates, ids, max_reads=max_reads, coverage=ctx.coverage_enabled)
+    records = read_wave(wave, queries, sources, planned, candidates, ids, max_reads=max_reads,
+                        coverage=ctx.coverage_enabled, opens=opens)
     records += follow_wave(root, wave, queries, sources, planned + records, candidates, ids,
-                           max_links=max_links, coverage=ctx.coverage_enabled)
+                           max_links=max_links, coverage=ctx.coverage_enabled, opens=opens)
     records += refutation_wave(ctx, wave, claims, prior + records, ids)
     records += gap_wave(ctx, wave, queries, sources, prior + records, ids)
     return interleave(records)

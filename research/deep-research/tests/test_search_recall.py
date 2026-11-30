@@ -160,6 +160,41 @@ class SearchWavesTest(unittest.TestCase):
         self.assertEqual(search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=sources, claims=[], planned=seed,
                                                 candidates=candidates, max_reads=0)[0].get("query_kind"), None)
 
+    def test_the_planner_skips_a_host_that_refused_two_opens(self) -> None:
+        ctx = context(["en"])
+        seed = search_waves.plan_wave(ctx, 1, root=None, queries=[], sources=[], claims=[], planned=[], candidates=[])
+        reddit = next(record for record in seed if record["executor"] == "reddit")
+        official = next(record for record in seed if record["executor"] == "official")
+        thread = "https://www.reddit.com/r/hearthstone/comments/{}/t/"
+        refused = [
+            executed({"query_id": f"QRY-09{n}", "query": thread.format(n), "follow_url": thread.format(n), "family": "reddit",
+                      "query_kind": "read_candidate", "wave": 1, "executor": "reddit"}, [], status="failed")
+            for n in ("x", "y")
+        ]
+        queries = [executed(reddit, []), executed(official, ["SRC-0001"]), *refused]
+        sources = [inspected("SRC-0001", "https://hearthstone.blizzard.com/en-us/news/24302091", outbound_links=[
+            "https://www.reddit.com/r/hearthstone/comments/linked/t/", "https://hearthstone.blizzard.com/en-us/news/24303864"])]
+        candidates = [
+            {"candidate_id": "CAN-1", "query_id": reddit["query_id"], "url": thread.format("a"), "rank": 1, "decision": "deferred"},
+            {"candidate_id": "CAN-2", "query_id": official["query_id"], "url": "https://hearthstone.blizzard.com/en-us/news/24300001",
+             "rank": 2, "decision": "deferred"},
+        ]
+        opens = search_waves.recorded_host_opens(queries, sources)
+        self.assertEqual(opens["www.reddit.com"], [0, 2])
+        self.assertTrue(search_waves.host_refused(opens, thread.format("a")))
+        records = search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=sources, claims=[], planned=seed,
+                                         candidates=candidates)
+        pages = [str(record.get("follow_url")) for record in records if record.get("follow_url")]
+        self.assertIn("https://hearthstone.blizzard.com/en-us/news/24300001", pages)
+        self.assertIn("https://hearthstone.blizzard.com/en-us/news/24303864", pages)
+        self.assertFalse([page for page in pages if "reddit.com" in page], "reads and links on a refused host are planned")
+        # One page the host served lifts the skip; a caller tracking opens live passes its own counts.
+        served = search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=sources, claims=[], planned=seed,
+                                        candidates=candidates, host_opens={"www.reddit.com": [1, 2]})
+        self.assertIn(thread.format("a"), [record.get("follow_url") for record in served])
+        # The benchmark uses this heuristic, not a copy of its own.
+        self.assertIs(run_recall.host_refused, search_waves.host_refused)
+
     def test_saturation_needs_consecutive_dry_waves_at_the_configured_threshold(self) -> None:
         state = search_waves.new_state(2, 1, 6, ["en"])
         sources = [inspected("SRC-0001", "https://hearthstone.blizzard.com/en-us/news/1")]
@@ -329,8 +364,67 @@ class RussianCommunityTest(unittest.TestCase):
         self.assertTrue(lane)
         self.assertEqual({record["language"] for record in lane}, {"ru"})
         domains = {domain for record in lane for domain in record["include_domains"]}
-        self.assertTrue({"t.me", "eu.forums.blizzard.com"} <= domains)
+        self.assertTrue({"t.me", "eu.forums.blizzard.com/ru/hearthstone"} <= domains)
         self.assertIn("ru_community", search_waves.READ_LANES)
+        # The lane's first query goes to the Russian Hearthstone forum: a Telegram site search
+        # spans every channel and in the r3 run surfaced mostly Manacost's own channel.
+        self.assertEqual(lane[0]["include_domains"], ["eu.forums.blizzard.com/ru/hearthstone"])
+
+    def test_a_site_scope_with_a_path_keeps_only_pages_under_it(self) -> None:
+        from search_support import in_site_scope, site_scope
+
+        scope = "eu.forums.blizzard.com/ru/hearthstone"
+        self.assertEqual(site_scope(scope), ("eu.forums.blizzard.com", "/ru/hearthstone"))
+        self.assertEqual(site_scope("www.Reddit.com"), ("reddit.com", ""))
+        self.assertTrue(in_site_scope("https://eu.forums.blizzard.com/ru/hearthstone/t/slug/41460", scope))
+        self.assertTrue(in_site_scope("https://eu.forums.blizzard.com/ru/hearthstone", scope))
+        for outside in ("https://eu.forums.blizzard.com/en/hearthstone/t/slug/1", "https://eu.forums.blizzard.com/ru/wow/t/1",
+                        "https://eu.forums.blizzard.com/ru/hearthstonex/t/1",
+                        "https://eu.forums.blizzard.com.attacker.example/ru/hearthstone/t/1"):
+            self.assertFalse(in_site_scope(outside, scope), outside)
+        self.assertTrue(in_site_scope("https://old.reddit.com/r/hearthstone", "reddit.com"))
+        for bad in ("example.com -site:x", "", "exa mple.com", "https://example.com/x"):
+            with self.assertRaises(ValueError, msg=bad):
+                site_scope(bad)
+
+    def test_registry_forum_route_passes_the_reader_router(self) -> None:
+        import re
+
+        import reader_research
+
+        registry = json.loads((ROOT / "references/domains/hearthstone-sources.json").read_text(encoding="utf-8"))
+        forum = next(entry for entry in registry["hosts"] if entry["id"] == "ru-blizzard-forum")
+        scope = re.search(r"site:(\S+?)\.?(?:\s|$)", forum["access"]).group(1)
+        routed = reader_research.route({"query": f"site:{scope} мета Стандарта", "target_platform": "web"})
+        self.assertEqual((routed["platform"], routed["site"]), ("web", "eu.forums.blizzard.com/ru/hearthstone"))
+
+    def test_telegram_links_open_through_the_public_preview(self) -> None:
+        from unittest.mock import patch
+
+        from search_support import telegram_preview_url
+
+        self.assertEqual(telegram_preview_url("https://t.me/manacost_ru/7944"), "https://t.me/s/manacost_ru/7944")
+        self.assertEqual(telegram_preview_url("https://telegram.me/hs_top_meta"), "https://t.me/s/hs_top_meta")
+        for unchanged in ("https://t.me/s/manacost_ru?before=7934", "https://t.me/joinchat/abc", "https://t.me/+abcdef",
+                          "https://t.me/share/url?url=x", "https://example.org/manacost_ru/1"):
+            self.assertEqual(telegram_preview_url(unchanged), unchanged)
+        page = {"source_url": "https://t.me/s/manacost_ru/7944", "content": "post " * 80}
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(run_recall, "direct_page", return_value=page) as direct:
+            opened = run_recall.Searcher(Path(temp), backend="brave").fetch("https://t.me/manacost_ru/7944")
+        direct.assert_called_once_with("https://t.me/s/manacost_ru/7944")
+        self.assertEqual(opened["route"], "telegram-preview")
+
+    def test_a_telegram_preview_page_belongs_to_its_channel(self) -> None:
+        from search_support import page_identity
+
+        gold = {"match": "host_prefix", "host": "t.me", "path_prefix": "/manacost_ru", "source_class": "ru_community"}
+        self.assertTrue(validate_recall.gold_matches(gold, "https://t.me/s/manacost_ru?before=7934"))
+        self.assertTrue(validate_recall.gold_matches(gold, "https://t.me/s/manacost_ru/7944"))
+        self.assertTrue(validate_recall.gold_matches(gold, "https://t.me/manacost_ru/7944"))
+        self.assertFalse(validate_recall.gold_matches(gold, "https://t.me/s/noobclubru?before=1"))
+        self.assertEqual(page_identity("https://t.me/s/manacost_ru/7944"), page_identity("https://t.me/manacost_ru/7944"))
+        self.assertNotEqual(page_identity("https://t.me/s/manacost_ru?before=1"), page_identity("https://t.me/s/manacost_ru?before=2"))
 
     def test_russian_case_opens_a_russian_community_page(self) -> None:
         class RussianIndex(DeepIndexSearcher):
@@ -423,6 +517,29 @@ class RecallScoringTest(unittest.TestCase):
         self.assertEqual(report["by_class"]["official"]["recall"], 1.0)
         self.assertEqual(report["by_class"]["reddit"], {"gold": 1, "found": 0, "discovered": 1, "recall": 0.0, "discovery_recall": 1.0})
         self.assertEqual(report["by_class"]["chinese"]["discovery_recall"], 0.0)
+
+    def test_every_opened_source_is_counted_per_lane_not_only_gold(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            bundle = Path(temp)
+            write_jsonl(bundle / "sources.jsonl", [
+                inspected("SRC-0001", "https://playhearthstone.com/en-us/blog/24301454/"),
+                inspected("SRC-0002", "https://t.me/s/noobclubru?before=40466"),
+                inspected("SRC-0003", "https://eu.forums.blizzard.com/ru/hearthstone/t/slug/41392"),
+                inspected("SRC-0004", "https://api.kolodahearthstone.com/v1/constructed/decks", source_type="dataset"),
+            ])
+            write_jsonl(bundle / "queries.jsonl", [])
+            write_jsonl(bundle / "candidates.jsonl", [])
+            report = validate_recall.score_bundle(self.CASE, bundle)
+            other = validate_recall.score_bundle(dict(self.CASE, case_id="RECALL-901"), bundle)
+        self.assertEqual(report["opened_by_class"], {"official": 1, "ru_community": 2, "statistics": 1})
+        report["opened_by_class"]["ru_community"] = 0
+        summary = run_recall.summarize({"RECALL-900": report, "RECALL-901": other}, 2)
+        self.assertEqual(summary["opened_by_class"], {"official": 2, "ru_community": 2, "statistics": 2})
+        self.assertEqual(summary["cases_with_opened_by_class"], {"official": 2, "ru_community": 1, "statistics": 2})
+        entry = run_recall.history_entry(label="x", mode="live-search", summary=summary)
+        self.assertEqual(entry["opened_by_class"]["ru_community"], 2)
+        self.assertEqual(entry["cases_with_opened_by_class"]["ru_community"], 1)
+        self.assertEqual(entry["cases"]["RECALL-901"]["opened_by_class"]["ru_community"], 2)
 
 
 class FakeSearcher:
@@ -517,8 +634,10 @@ class DeepIndexSearcher:
             self.log.append(("search", query))
         if not include_domains:
             return [{"source_url": f"https://web.example/{abs(hash(query)) % 1000}"}]
-        return [{"source_url": pattern.format(rank)} for domain, pattern in self.INDEX.items()
-                if domain in include_domains for rank in range(1, 6)]
+        from search_support import in_site_scope
+
+        return [{"source_url": pattern.format(rank)} for pattern in self.INDEX.values()
+                if any(in_site_scope(pattern.format(1), scope) for scope in include_domains) for rank in range(1, 6)]
 
     def fetch(self, url: str) -> dict[str, Any] | None:
         with self.lock:
@@ -569,11 +688,17 @@ class ReadingPriorityTest(unittest.TestCase):
             self.assertIn("history not recorded", errors.getvalue())
 
     def test_first_party_statistics_are_opened_before_the_first_wave(self) -> None:
-        self.assertEqual({entry["id"] for entry in run_recall.stats_datasets("wild")},
+        self.assertEqual({dataset for dataset, _ in run_recall.stats_routes("constructed")},
                          {"koloda-constructed-archetypes", "koloda-constructed-decks", "koloda-hsguru-meta"})
-        self.assertEqual({entry["id"] for entry in run_recall.stats_datasets("battlegrounds")},
+        self.assertEqual({dataset for dataset, _ in run_recall.stats_routes("battlegrounds")},
                          {"koloda-battlegrounds-heroes", "koloda-battlegrounds-minions"})
-        self.assertEqual(run_recall.stats_datasets("unknown"), [])
+        self.assertEqual(run_recall.stats_routes("unknown"), [])
+        # Wild reads what step 0 reads for Wild (stats-bundle --mode wild), not the Standard routes.
+        wild = dict(run_recall.stats_routes("wild"))
+        self.assertEqual(set(wild), {f"hsguru_meta_wild_{rank}" for rank in ("diamond_4to1", "legend", "top_5k", "top_legend")})
+        self.assertEqual(sorted(wild.values()), sorted(community_sources.stats_bundle_url(operation, source_id)
+                                                       for operation, source_id in community_sources.STATS_BUNDLE_SETS["wild"]))
+        self.assertFalse([url for url in wild.values() if "standard" in url or "/constructed/" in url])
 
         class StatsSearcher(DeepIndexSearcher):
             def stats(self, url: str) -> dict[str, Any] | None:

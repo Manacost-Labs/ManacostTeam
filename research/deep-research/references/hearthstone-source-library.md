@@ -1,8 +1,10 @@
 # Постоянные источники Hearthstone и архив расшифровок
 
 39 источников владельца (`owner_required` в
-[реестре](domains/hearthstone-sources.json), указание от 21.10.2026) по решению
-владельца от 30.11.2026 делятся на два уровня (`tier`):
+[реестре](domains/hearthstone-sources.json), указание от 21.10.2026) делятся на
+два уровня (`tier`). Это решение оркестратора по поручению владельца
+(30.11.2026): extended обязателен на `exhaustive` или по теме; `deep` — только
+core, потому что бюджет `deep` — 30 запросов.
 
 - `core` — в каждом исследовании Hearthstone любой глубины, включая `/funmeta`,
   `/meta-report`, гайды по героям и исследовательскую часть публикации:
@@ -206,7 +208,7 @@ HIT не переписывает уже существующий читаемы
 | Площадка | Маршрут и что брать |
 |---|---|
 | Русский форум Blizzard `eu.forums.blizzard.com/ru/hearthstone` | Без входа читается Discourse JSON: `latest.json`, раздел «Колоды и стратегии» `c/kolody-i-strategii/8.json`, тема `t/<id>.json`. Анонимный `search.json` пуст, поэтому темы ищи запросом `site:eu.forums.blizzard.com/ru/hearthstone <тема>`. Тема с жалобой показывает настроение, а не винрейт. |
-| Telegram: `t.me/massamunGroup`, `t.me/Hearthstone_Akula_HS`, `t.me/shKOTnik` (Поля сражений), `t.me/manacost_ru` | Публичный предпросмотр без входа: `https://t.me/s/<канал>`, поиск `?q=<слово>`, листание `?before=<id>`; пост открывается по `https://t.me/<канал>/<id>`. Сохраняй id поста, дату, автора и код колоды. `manacost_ru` — собственный канал Manacost: прошлые выпуски и реакция читателей, но не независимое подтверждение. |
+| Telegram: `t.me/massamunGroup`, `t.me/Hearthstone_Akula_HS`, `t.me/shKOTnik` (Поля сражений), `t.me/manacost_ru` | Публичный предпросмотр без входа: `https://t.me/s/<канал>`, поиск `?q=<слово>`, листание `?before=<id>`; пост без входа читается по `https://t.me/s/<канал>/<id>` (адрес `https://t.me/<канал>/<id>` без `/s/` — почти пустая страница «открыть в Telegram», её текст не читается). Сохраняй id поста, дату, автора и код колоды. `manacost_ru` — собственный канал Manacost: прошлые выпуски и реакция читателей, но не независимое подтверждение. |
 | YouTube: `@Plag1atiwe`, `@Massamun`, `@RedRabbitHearthstone`, `@GhostBios`, `@akula_hs`, `@shkotnik` (Поля сражений), `@SilverName` | Поиск по каналу, затем описание, код колоды и расшифровка через TranscriptAPI и архив `research/library/transcripts/`, как у остальных каналов. У SilverName последние ролики также про другие игры: проверяй тему и дату. Список колоды автора — не винрейт. |
 | `cybersport.ru/hearthstone`, `cyber.sports.ru/games/hearthstone`, `vgtimes.ru/games/hearthstone` | Новости, интервью и пересказы заявлений стримеров. Каждый факт доводи до первоисточника, на который ссылается заметка; блог читателя — мнение одного игрока. |
 

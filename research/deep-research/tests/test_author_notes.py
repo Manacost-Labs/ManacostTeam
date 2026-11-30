@@ -17,7 +17,7 @@ handoff = importlib.import_module("editorial_handoff")
 
 HEADER = ["Автор: Тестовый автор", "Дата: 2026-11-30", "# Заметки к гайду", ""]
 TEN_LINES = [
-    "- Против агро держу дешёвых существ с провокацией, потому что они переживают ранние размены.",
+    "- Против агро не меняю дешёвых существ с провокацией, потому что они переживают ранние размены.",
     "- Если на руке нет частей комбо, меняю всю руку кроме дешёвого добора.",
     "- На 5 ходу разыгрываю двигатель колоды, если стол соперника пуст.",
     "- Против контроля сначала выкладываю двигатель, затем добор, потом комбо.",
@@ -74,7 +74,8 @@ class AuthorNotesTests(unittest.TestCase):
         by_line = {card["notes_line"]: card for card in cards}
         first = by_line[5]
         self.assertEqual(first["condition"], "против агро")
-        self.assertEqual(first["fields"]["action"]["text"], "Держу дешёвых существ с провокацией")
+        self.assertEqual(first["fields"]["action"]["text"], "Не меняю дешёвых существ с провокацией")
+        self.assertEqual(first["advice_form"], "prohibition")
         self.assertEqual(first["reason"].lower(), "они переживают ранние размены")
         self.assertEqual(by_line[6]["reason"], sem.NO_ADVICE_REASON)
         self.assertNotIn("reason", claims[by_line[6]["fields"]["action"]["claim_ids"][0]])
@@ -110,6 +111,25 @@ class AuthorNotesTests(unittest.TestCase):
             notes_tool.build_package("\n".join(TEN_LINES).encode("utf-8"))
         self.assertIn("не указан автор", str(caught.exception))
         self.assertIn("ГГГГ-ММ-ДД", str(caught.exception))
+
+    def test_connectives_negated_conditions_and_keeping_are_not_misread(self):
+        # «При этом» — связка, а не условие: строка без условия отклоняется с номером строки.
+        with self.assertRaises(notes_tool.AuthorNotesError) as caught:
+            notes_tool.parse_notes("# Заметки\n- При этом всегда держу дешёвый добор в руке.")
+        self.assertIn("строка 2: нет условия", str(caught.exception))
+        _, theses = notes_tool.parse_notes("- При этом раскладе не размениваюсь и иду в лицо.")
+        self.assertEqual(theses[0]["condition"], "при этом раскладе")
+        # Отрицание в самом действии — запрет, даже если в условии стоит «нет».
+        _, theses = notes_tool.parse_notes("- Не играю Х против агро, если у них нет зачистки.")
+        self.assertEqual((theses[0]["advice_form"], theses[0]["action"]), ("prohibition", "Не играю Х"))
+        self.assertEqual(theses[0]["condition"], "против агро, если у них нет зачистки")
+        _, theses = notes_tool.parse_notes("- Если комбо сорвалось, добиваю соперника заклинаниями урона с руки.")
+        self.assertEqual(theses[0]["advice_form"], "fallback")
+        # «Держу» — что оставить, а не запрет: без другой формы строку просят пометить.
+        with self.assertRaises(notes_tool.AuthorNotesError) as caught:
+            notes_tool.parse_notes("- Против агро держу дешёвых существ с провокацией.")
+        self.assertIn("строка 1: не удалось определить форму совета", str(caught.exception))
+        self.assertIn("[запрет]", str(caught.exception))
 
     def test_cli_appends_ledgers_once_and_reports_errors(self):
         notes = self.write_notes(HEADER + TEN_LINES, newline="\n")

@@ -732,7 +732,7 @@
       ],
       "language": "ru",
       "source_kind": "telegram",
-      "access": "Public web preview without login: https://t.me/s/massamunGroup (paged with ?before=<id>, searchable with ?q=<term>); a post opens at https://t.me/massamunGroup/<id>.",
+      "access": "Public web preview without login: https://t.me/s/massamunGroup (paged with ?before=<id>, searchable with ?q=<term>); a post reads at https://t.me/s/massamunGroup/<id> (https://t.me/massamunGroup/<id> without /s/ is an almost empty open-in-Telegram page).",
       "verified_at": "2026-11-30",
       "activity": "daily deck write-ups (posts 1396-1403, 2026-11-24..30)",
       "extraction_notes": "Deck summary, code and plan by Massamun; mirrors his YouTube videos. A creator's list is not a win rate."
@@ -756,7 +756,7 @@
       ],
       "language": "ru",
       "source_kind": "telegram",
-      "access": "Public web preview https://t.me/s/Hearthstone_Akula_HS (?q=<term>); post at https://t.me/Hearthstone_Akula_HS/<id>.",
+      "access": "Public web preview https://t.me/s/Hearthstone_Akula_HS (?q=<term>); post at https://t.me/s/Hearthstone_Akula_HS/<id>.",
       "verified_at": "2026-11-30",
       "activity": "posts through 2026-11-30: deck codes, meta polls, news",
       "extraction_notes": "Polls show subscribers' mood, not the ladder; deck codes link to the creator's videos."
@@ -779,7 +779,7 @@
       ],
       "language": "ru",
       "source_kind": "telegram",
-      "access": "Public web preview https://t.me/s/shKOTnik (?q=<term>); post at https://t.me/shKOTnik/<id>.",
+      "access": "Public web preview https://t.me/s/shKOTnik (?q=<term>); post at https://t.me/s/shKOTnik/<id>.",
       "verified_at": "2026-11-30",
       "activity": "Battlegrounds stream notes and build comments through 2026-11-30",
       "extraction_notes": "Battlegrounds-only streamer; most posts announce streams, build comments (for example post 1323) are the useful part."
@@ -802,7 +802,7 @@
       "language": "ru",
       "source_kind": "telegram",
       "self_published": true,
-      "access": "Public web preview https://t.me/s/manacost_ru (?q=<term>); post at https://t.me/manacost_ru/<id>.",
+      "access": "Public web preview https://t.me/s/manacost_ru (?q=<term>); post at https://t.me/s/manacost_ru/<id>.",
       "verified_at": "2026-11-30",
       "activity": "several posts a day through 2026-11-30",
       "extraction_notes": "Manacost's own channel: earlier issues, translations and reader reactions. Never counts as independent corroboration of a Manacost claim."

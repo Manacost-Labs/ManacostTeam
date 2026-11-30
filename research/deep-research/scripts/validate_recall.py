@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from search_support import canonical_url, page_identity, url_host
+from search_support import TELEGRAM_HOSTS, canonical_url, page_identity, telegram_channel_path, url_host
 from source_classes import SOURCE_CLASSES, source_class
 
 ORACLE_VERSION = "1.1"
@@ -179,6 +179,9 @@ def gold_matches(item: dict[str, Any], url: str) -> bool:
     host = url_host(url)
     wanted = url_host(f"https://{item['host']}")
     path = urlsplit(canonical_url(url)).path
+    if host in TELEGRAM_HOSTS:
+        # The public preview t.me/s/<channel> is the channel's own venue.
+        path = telegram_channel_path(path)
     return host == wanted and path.lower().startswith(item["path_prefix"].lower())
 
 
@@ -261,7 +264,19 @@ def score_bundle(case: dict[str, Any], bundle: Path) -> dict[str, Any]:
         "snippet_only": snippet_only,
         "queries_total": len(queries),
         "queries_to_first_authoritative": first_authoritative,
+        "opened_by_class": opened_by_class(sources),
     }
+
+
+def opened_by_class(sources: list[dict[str, Any]]) -> dict[str, int]:
+    """Every opened source per lane, gold or not: whether a lane read anything at all."""
+    counts: dict[str, int] = {}
+    for record in sources:
+        url = record_url(record)
+        if url:
+            lane = source_class(url, record.get("source_type"))
+            counts[lane] = counts.get(lane, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def aggregate_by_class(reports: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

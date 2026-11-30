@@ -36,7 +36,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from candidates import record_candidate
-from search_support import canonical_url, lineage_hint, next_id
+from search_support import canonical_url, lineage_hint, next_id, telegram_preview_url
 
 MAX_RESPONSE_BYTES = 5_000_000
 MIN_READABLE_CHARS = 300
@@ -228,10 +228,15 @@ def fetch(
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     transport: Transport | None = None,
 ) -> dict[str, Any]:
-    """Fetch ``url`` and return status, final URL, content type, and decoded body."""
+    """Fetch ``url`` and return status, final URL, content type, and decoded body.
+
+    A Telegram channel or post is read through its public ``t.me/s/`` preview:
+    the plain ``t.me`` page is an app landing page without the post text. The
+    preview address is the returned ``final_url``, so the snapshot shows it.
+    """
 
     request = Request(
-        url,
+        telegram_preview_url(url),
         headers={
             "User-Agent": USER_AGENT,
             "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,application/json;q=0.8",

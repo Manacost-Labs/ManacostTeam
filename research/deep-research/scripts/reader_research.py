@@ -22,6 +22,7 @@ from plan_queries import (
     utc_now,
 )
 from search_coverage import reader_questions, source_followups
+from search_support import site_scope
 
 PLATFORMS = {"web", "reddit", "x", "youtube"}
 
@@ -30,10 +31,14 @@ def route(record: dict) -> dict:
     sites = re.findall(r"(?:^|\s)site:([^\s]+)", record["query"], re.IGNORECASE)
     if len(set(sites)) > 1:
         raise ValueError("use one explicit site per targeted search")
-    site = sites[0].lower().removeprefix("www.") if sites else None
-    if site and not re.fullmatch(r"[a-z0-9.-]+", site):
-        raise ValueError("site scope must be a hostname without a path")
+    site = None
+    if sites:
+        # A path scope (site:eu.forums.blizzard.com/ru/hearthstone) searches the host and keeps the path.
+        host, path = site_scope(sites[0])
+        site = host + path
     platform = request_key(record)[0]
+    if site and "/" in site and platform != "web":
+        raise ValueError("a site scope with a path is supported only for web search")
     if (
         site
         and platform != "web"
