@@ -322,3 +322,48 @@ def test_repository_corpus_health_has_no_warnings():
     assert health["warnings"] == []
     assert health["corpus"]["approved"] >= 1
     assert health["corpus-bg"]["approved"] >= 7
+
+
+PLATFORM_PARAGRAPHS = (
+    CALM.replace("Поэтому", "По данным HSReplay и Firestone поэтому", 1),
+    CALM + " Подробнее: https://example.com/bg-guide",
+    CALM + " Сборку предлагает Vicious Syndicate.",
+)
+
+
+def test_examples_skip_paragraphs_with_platform_names_or_urls(monkeypatch):
+    # образец голоса не должен учить модель называть площадки в теле статьи
+    class Archive:
+        idf = {}
+        docs = []
+
+        def search(self, query, top):
+            meta = {"game": "hearthstone", "genre": "constructed-guide", "author": "ivan"}
+            return [(9.0, f"p{i}", para, meta) for i, para in enumerate(PLATFORM_PARAGRAPHS)] + [
+                (1.0, "clean", CALM, meta)
+            ]
+
+    monkeypatch.setattr(server, "_archive", lambda version: Archive())
+    monkeypatch.setattr(server, "_document_hashes", lambda version: {})
+    for para in PLATFORM_PARAGRAPHS:
+        assert not server._good_example(para), para[-40:]
+    result = server.corpus_examples(QUERY, "hearthstone", "constructed-guide", author="ivan")
+    assert [item["excerpt"] for item in result["examples"]] == [CALM]
+
+
+def test_fallback_exemplars_skip_platform_names(monkeypatch):
+    monkeypatch.setattr(server, "_archive", lambda version: None)
+    pool = [{"name": f"p{i}", "text": para} for i, para in enumerate(PLATFORM_PARAGRAPHS)]
+    monkeypatch.setattr(
+        server,
+        "_exemplars",
+        lambda: {"profiles": {"constructed-guide": [*pool, {"name": "clean", "text": CALM}]}},
+    )
+    examples, _ = server.style_examples("исходник", "constructed-guide")
+    assert [item["name"] for item in examples] == ["clean"]
+
+
+def test_approved_bg_examples_never_name_platforms(has_bg_corpus):
+    result = server.corpus_examples(BG_QUERY, "hearthstone", "battlegrounds-guide", limit=3)
+    for item in result["examples"]:
+        assert not server._platform_or_url(item["excerpt"]), item["id"]

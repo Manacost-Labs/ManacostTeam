@@ -151,7 +151,11 @@ curl -X POST localhost:8080/edit -H 'Content-Type: application/json' -d '{
 берут образцы (и в `/rules`, и в `/corpus/examples`) только из одобренных
 документов `corpus-bg`; автор `manacost` там — авторы Manacost из манифеста
 `corpus-bg` (сейчас Alexey и Zulutan), а гайды по колодам из `гайды/`, общего
-`corpus` и запасного пула образцов не подставляются. Затем два прохода модели:
+`corpus` и запасного пула образцов не подставляются. Абзац с названием
+площадки статистики (`latin.platforms` в `config/terminology.yaml`: HSReplay,
+Firestone, Vicious Syndicate…) или с URL в образцы не попадает ни из архива,
+ни из запасного пула: образец не должен учить называть площадки в теле статьи.
+Затем два прохода модели:
 
 1. **План.** Модель возвращает JSON `{"sections": [{"id", "title", "claims"}],
    "missing_sections": [...]}`; сайдкар проверяет его на `POST /outline/validate`.

@@ -260,7 +260,7 @@ def _lexicon(names: dict | None) -> dict[str, Entry]:
             lex[name_key(en)] = Entry(en, ru, kind)
     for en in lat.get("no_equivalent") or []:
         lex[name_key(str(en))] = Entry(str(en), None, "hold")
-    for en in lat.get("whitelist") or []:
+    for en in [*(lat.get("platforms") or []), *(lat.get("whitelist") or [])]:
         lex[name_key(str(en))] = Entry(str(en), None, "whitelist")
     return lex
 

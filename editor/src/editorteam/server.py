@@ -912,10 +912,33 @@ def _bg_document_hashes(version: str) -> dict[str, str]:
     }
 
 
+_URL_OR_DOMAIN = re.compile(
+    r"(?:https?://|www\.)\S+|\b[\w-]+\.(?:com|net|org|ru|gg|io|tv|me|info|app|dev)\b", re.I
+)
+
+
+@lru_cache(maxsize=1)
+def _platform_pattern() -> re.Pattern | None:
+    names = [str(n) for n in text_gates.TM.latin_config().get("platforms") or []]
+    if not names:
+        return None
+    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)", re.I)
+
+
+def _platform_or_url(text: str) -> bool:
+    """Абзац называет площадку статистики (latin.platforms) или содержит URL."""
+    pattern = _platform_pattern()
+    return bool(_URL_OR_DOMAIN.search(text) or (pattern and pattern.search(text)))
+
+
 def _good_example(text: str) -> bool:
     C = _scripts()
     words = len(text.split())
     if not EXAMPLE_MIN_WORDS <= words <= EXAMPLE_MAX_WORDS:
+        return False
+    if _platform_or_url(text):
+        # образец голоса не должен учить называть площадки в теле статьи
         return False
     if text.rstrip().endswith(":") or re.search(r"наверх|нажмите на изображение", text, re.I):
         return False
@@ -1163,6 +1186,8 @@ def style_examples(
                 # гайд по колоде не образец для Полей сражений
                 continue
             if reader_level and item.get("reader_level") and item["reader_level"] != reader_level:
+                continue
+            if _platform_or_url(item["text"]):
                 continue
             if text and _document_hashes(_corpus_version()).get(
                 item.get("guide_id")
