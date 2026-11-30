@@ -82,8 +82,8 @@ go run ./go/cmd/editor-gateway
 | `EDITOR_ANALYZER_URL` | `http://127.0.0.1:8731` | сайдкар |
 | `EDITOR_PROVIDER` | `openrouter` | `agui`, `openai`, `openrouter`, `cloudflare`, `ollama` или `none` |
 | `EDITOR_MODEL` | по провайдеру; в `docker-compose.yml` обязательна | модель; без неё Compose не стартует (для `none` подойдёт `disabled`) |
-| `EDITOR_TEMPERATURE_EDIT` | `0.2` | температура правки (лёгкая, обычная, глубокая) и `/v2/edit`; число 0–2 |
-| `EDITOR_TEMPERATURE_REWRITE` | `0.7` | температура прозы переплавки; план и чтение исходника идут с температурой правки |
+| `EDITOR_TEMPERATURE_EDIT` | `0.2` | температура правки (лёгкая, обычная, глубокая) и `/v2/edit`, кроме черновика `rewrite`; число 0–2 |
+| `EDITOR_TEMPERATURE_REWRITE` | `0.7` | температура прозы переплавки и черновика `/v2/edit` в режиме `rewrite`; план, чтение исходника, анализ и ремонт идут с температурой правки |
 | `EDITOR_API_KEY` | — | обязательно для внешних провайдеров |
 | `EDITOR_AGUI_URL` | — | внутренний AG-UI endpoint при `agui` |
 | `EDITOR_AGUI_TOKEN` | — | токен для исходящего `X-OpenBot-Agent-Token` к `agent-codex` |

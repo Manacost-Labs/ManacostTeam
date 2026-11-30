@@ -247,6 +247,7 @@ type Change struct {
 type Service struct {
 	LLM              llm.Completer
 	Reviewer         llm.Completer // optional separate model for blind evidence and literary review
+	Rewriter         llm.Completer // черновик режима rewrite со своей температурой; nil — LLM
 	RulesClient      *analyzer.Client
 	Analyzers        []analyzers.Analyzer
 	Provider         string
@@ -1287,7 +1288,7 @@ func (s *Service) rewrite(ctx context.Context, req Request, bundle rules.RuleBun
 		input = string(data)
 		system += candidateRevisionInstruction(true)
 	}
-	return s.complete(ctx, []llm.Message{{Role: "system", Content: system + precisionInstruction + craftInstruction + SourceEditingInstruction + proseInstruction(req.Mode) + formEditingInstruction(req.Mode) + "\ntool_observations и parse_warnings в анализе — диагностика, а не требования переписать текст. Опечатку проверь в контексте; частоту слов не исправляй автоматически.\nФИНАЛЬНЫЙ ФОРМАТ: верни только готовый текст правки без JSON, отчёта, пояснений или служебных меток."}, {Role: "user", Content: withSourceSnapshots(input, req.SourceSnapshots)}})
+	return s.writer(req.Mode).Complete(ctx, []llm.Message{{Role: "system", Content: system + precisionInstruction + craftInstruction + SourceEditingInstruction + proseInstruction(req.Mode) + formEditingInstruction(req.Mode) + "\ntool_observations и parse_warnings в анализе — диагностика, а не требования переписать текст. Опечатку проверь в контексте; частоту слов не исправляй автоматически.\nФИНАЛЬНЫЙ ФОРМАТ: верни только готовый текст правки без JSON, отчёта, пояснений или служебных меток."}, {Role: "user", Content: withSourceSnapshots(input, req.SourceSnapshots)}}, 0)
 }
 
 // critic вызывает модель с JSON-данными в user message. Невалидный ответ
@@ -1502,6 +1503,16 @@ func (s *Service) systemPrompt(prompt string) string {
 
 func (s *Service) complete(ctx context.Context, messages []llm.Message) (string, error) {
 	return s.LLM.Complete(ctx, messages, 0)
+}
+
+// writer — модель черновика: в режиме rewrite (переплавка) — Rewriter со
+// своей температурой генерации (EDITOR_TEMPERATURE_REWRITE), иначе модель
+// правки. Ремонт, анализ и проверка его не используют.
+func (s *Service) writer(mode string) llm.Completer {
+	if mode == "rewrite" && s.Rewriter != nil {
+		return s.Rewriter
+	}
+	return s.LLM
 }
 
 // normalizeRetrievalMode принимает auto, on, off (регистр и пробелы не важны);
