@@ -144,6 +144,44 @@ DRY_RUN=1 bash deploy/151/deploy.sh <sha>
    Продление: `certbot renew` уже идёт по webroot; добавьте
    `--deploy-hook "systemctl reload nginx"`, если его нет.
 
+## Безопасность self-hosted раннера
+
+Репозиторий публичный, а раннер `manacost-151` состоит в группе `docker`
+(равносильно root на сервере). PR из форка может изменить workflow в своей
+ветке и попросить `runs-on: [self-hosted, manacost-151]`, поэтому чужой код
+не должен запускаться без ручного одобрения.
+
+Состояние на 2026-11-30:
+
+- [x] Settings → Actions → General → «Approval for running fork pull request
+  workflows from contributors» = **Require approval for all external
+  contributors** (`approval_policy: all_external_contributors`; было
+  `first_time_contributors`). Проверка:
+  `gh api repos/Manacost-Labs/ManacostTeam/actions/permissions/fork-pr-contributor-approval`.
+- [x] `GITHUB_TOKEN` по умолчанию только на чтение
+  (`default_workflow_permissions: read`), Actions не одобряют PR.
+- [ ] Ограничить раннер одним workflow. У раннера уровня репозитория нет
+  списка разрешённых workflow; это умеет только группа раннеров организации
+  (нужен org admin):
+  1. Organization → Settings → Actions → Runner groups → New group
+     `deploy-151`: Repository access — только `ManacostTeam`; «Allow public
+     repositories» включить; Workflow access — «Selected workflows»:
+     `Manacost-Labs/ManacostTeam/.github/workflows/deploy-151.yml@refs/heads/main`.
+  2. На сервере удалить регистрацию в репозитории и зарегистрировать раннер в
+     организации с группой:
+     ```bash
+     sudo ./svc.sh stop && ./config.sh remove --token <REMOVE_TOKEN>
+     ./config.sh --url https://github.com/Manacost-Labs --token <ORG_TOKEN> \
+       --runnergroup deploy-151 --name manacost-151 --labels manacost-151 --unattended
+     sudo ./svc.sh start
+     ```
+  3. Проверка: `gh api orgs/Manacost-Labs/actions/runner-groups` (нужен scope
+     `admin:org`) показывает `restricted_to_workflows: true` и один workflow;
+     ручной запуск Deploy 151 проходит, а тестовый workflow другой ветки с
+     `runs-on: [self-hosted, manacost-151]` остаётся в очереди.
+- [ ] Не включать для раннера другие workflow и не добавлять метку
+  `manacost-151` в другие репозитории.
+
 ## Откат вручную
 
 ```bash
