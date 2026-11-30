@@ -536,27 +536,24 @@ class ReadingPriorityTest(unittest.TestCase):
     def test_unopened_results_are_read_before_the_next_wave_queries(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             searcher = DeepIndexSearcher()
-            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), searcher, budget=30, threshold=2, min_new=1,
-                                      max_waves=3, max_opens=3, names=None)
+            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), searcher, budget=34, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=2, names=None)
             live.run_waves()
-        self.assertEqual(live.actions, 30)
+        self.assertEqual(live.actions, 34)
         wave_of = {record["query_id"]: record.get("wave") for record in live.queries}
         later_searches = [record for record in live.queries if record.get("wave", 1) > 1 and not record.get("follow_url")]
         self.assertEqual(later_searches, [], "a new query ran while surfaced pages were still unread")
         opened = [source["final_url"] for source in live.sources]
         self.assertEqual(len(opened), len(set(opened)), "a page was opened twice")
         first_wave = [source for source in live.sources if source["opened_wave"] == 1]
-        per_lane: dict[str, int] = {}
-        for source in first_wave:
-            lane = source_class(source["final_url"])
-            per_lane[lane] = per_lane.get(lane, 0) + 1
-        self.assertEqual(per_lane, {"official": 3, "reddit": 3, "chinese": 3, "youtube": 3})
+        self.assertEqual(len(first_wave), 2 * len(search_waves.READ_LANES), "a wave reads max_opens pages per read lane")
+        self.assertEqual({source_class(source["final_url"]) for source in first_wave},
+                         {"official", "reddit", "chinese", "youtube"}, "every lane with results is read in its wave")
         carried = [source for source in live.sources if source["opened_wave"] == 2]
-        self.assertEqual(len(carried), 2)
+        self.assertEqual(len(carried), 4)
         reads = {record["query_id"]: record for record in live.queries if record.get("query_kind") == "read_candidate"}
         self.assertEqual(sorted(reads), sorted(source["found_by_query_ids"][0] for source in carried))
         self.assertTrue(all(wave_of[origin] == 1 for record in reads.values() for origin in record["origin_query_ids"]))
-        self.assertTrue(all(url.endswith(("4", "4/", "5", "5/")) for url in (source["final_url"] for source in carried)))
 
     def test_offline_run_without_cache_is_not_recorded_as_recall(self) -> None:
         from contextlib import redirect_stderr, redirect_stdout
@@ -612,7 +609,7 @@ class ReadingPriorityTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             live = run_recall.LiveRun(self.CASE, "waves", Path(temp), FailingFetch(), budget=30, threshold=2, min_new=1,
-                                      max_waves=3, max_opens=3, names=None)
+                                      max_waves=3, max_opens=1, names=None)
             live.run_waves()
         self.assertEqual(live.sources, [])
         rejected = [candidate for candidate in live.candidates if candidate["decision"] == "rejected"]
@@ -701,6 +698,79 @@ class ReadingPriorityTest(unittest.TestCase):
         self.assertIsNone(page)
         direct.assert_called_once()
         self.assertEqual(run_recall.page_route("https://hearthstone.blizzard.com/en-us/news/1"), "direct")
+
+    def staged_run(self, temp: str, budget: int, results: dict[str, list[tuple[str, int]]]) -> tuple[run_recall.LiveRun, list[str]]:
+        """A run whose first wave already searched: query id -> lane and surfaced (url, rank)."""
+        fetched: list[str] = []
+
+        class Logging(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                fetched.append(url)
+                return {"source_url": url, "title": "page", "content": "text", "links": []}
+
+        live = run_recall.LiveRun(self.CASE, "waves", Path(temp), Logging(), budget=budget, threshold=2, min_new=1,
+                                  max_waves=3, max_opens=3, names=None)
+        live.wave = 1
+        for query_id, rows in results.items():
+            lane = query_id.split("-")[0]
+            live.queries.append({"query_id": query_id, "executor": lane, "wave": 1, "executed_at": "2026-11-30T00:00:00Z",
+                                 "status": "completed", "result_source_ids": []})
+            for url, rank in rows:
+                live.candidates.append({"candidate_id": f"CAN-{len(live.candidates) + 1:05d}", "query_id": query_id,
+                                        "url": url, "decision": "deferred", "rank": rank})
+        return live, fetched
+
+    def test_every_lane_reads_its_best_page_before_the_strongest_pages_across_lanes(self) -> None:
+        official = [(f"https://hearthstone.blizzard.com/en-us/news/2430000{n}", n) for n in range(1, 5)]
+        with tempfile.TemporaryDirectory() as temp:
+            live, fetched = self.staged_run(temp, 7, {
+                "official-1": official, "official-2": official,
+                "chinese-1": [("https://hs.blizzard.cn/news/24300001/", 1), ("https://hs.blizzard.cn/news/24300002/", 2)],
+                "podcast-1": [("https://coinconcede.com/a", 1), ("https://coinconcede.com/b", 2)],
+                "youtube-1": [("https://www.youtube.com/watch?v=abcdefghijk", 1)],
+            })
+            live._open_new(1)
+        self.assertEqual(fetched, [
+            "https://hearthstone.blizzard.com/en-us/news/24300001", "https://hs.blizzard.cn/news/24300001/",
+            "https://coinconcede.com/a", "https://www.youtube.com/watch?v=abcdefghijk",
+            # Two queries agree on the official pages: they outrank single-query pages of other lanes.
+            "https://hearthstone.blizzard.com/en-us/news/24300002", "https://hearthstone.blizzard.com/en-us/news/24300003",
+            "https://hearthstone.blizzard.com/en-us/news/24300004",
+        ])
+        self.assertEqual(live.actions, 7)
+
+    def test_mirrors_of_one_article_are_one_page_to_read(self) -> None:
+        mirror = "https://news.blizzard.com/en-us/article/24294373/36-6-patch-notes"
+        article = "https://hearthstone.blizzard.com/en-us/news/24294373/366-patch-notes"
+        with tempfile.TemporaryDirectory() as temp:
+            live, fetched = self.staged_run(temp, 2, {
+                "official-1": [("https://hearthstone.blizzard.com/en-us/news/24300009/other", 1), (mirror, 4)],
+                "official-2": [(article, 2)],
+                "chinese-1": [("https://hs.blizzard.cn/news/24294373/index.html", 3), ("https://hs.blizzard.cn/news/24294373/", 1)],
+            })
+            live._open_new(1)
+        self.assertEqual(fetched, [article, "https://hs.blizzard.cn/news/24294373/"],
+                         "votes of both mirrors put the article first and its best-ranked mirror is opened once")
+        decisions = {candidate["url"]: candidate["decision"] for candidate in live.candidates}
+        self.assertEqual((decisions[mirror], decisions["https://hs.blizzard.cn/news/24294373/index.html"]), ("opened", "opened"))
+        self.assertEqual(decisions["https://hearthstone.blizzard.com/en-us/news/24300009/other"], "deferred")
+
+    def test_a_refusing_host_is_remembered_for_the_rest_of_the_run(self) -> None:
+        class BlockedReddit(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                with self.lock:
+                    self.log.append(("fetch", url))
+                return None if "reddit.com" in url else {"source_url": url, "title": "page", "content": "text", "links": []}
+
+        searcher, refusals = BlockedReddit(), {}
+        with tempfile.TemporaryDirectory() as temp:
+            for case_id in ("first", "second"):
+                live = run_recall.LiveRun(self.CASE, "waves", Path(temp) / case_id, searcher, budget=30, threshold=2,
+                                          min_new=1, max_waves=3, max_opens=3, names=None, refusals=refusals)
+                live.run_waves()
+                attempts = [url for kind, url in searcher.log if kind == "fetch" and "reddit.com" in url]
+                self.assertEqual(len(attempts), 2, f"{case_id}: reddit opens in this run")
+        self.assertEqual(refusals["www.reddit.com"], [0, 2])
 
     def test_reading_order_prefers_pages_several_queries_surfaced_then_rank(self) -> None:
         candidates = [

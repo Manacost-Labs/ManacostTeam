@@ -23,14 +23,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from search_support import canonical_url, url_host
+from search_support import canonical_url, page_identity, url_host
 from source_classes import SOURCE_CLASSES, source_class
 
 ORACLE_VERSION = "1.1"
@@ -43,12 +42,6 @@ SNIPPET_INTEGRITY_VALUES = frozenset({"snippet", "search_snippet", "snippet_only
 AUTHORITATIVE_TYPES = frozenset(
     {"official", "official_law", "official_social", "statistics", "dataset", "structured_data"}
 )
-# Blizzard serves one article under several hosts and slugs; the numeric
-# article id is the identity (registry note: news.blizzard.com mirrors it).
-BLIZZARD_ARTICLE_HOSTS = frozenset(
-    {"hearthstone.blizzard.com", "playhearthstone.com", "news.blizzard.com", "hs.blizzard.cn"}
-)
-BLIZZARD_ARTICLE_RE = re.compile(r"/(?:[a-z]{2}-[a-z]{2}/)?(?:news|blog|article)/(?:[a-z]+/)?(\d{7,9})(?:/|$)")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -175,17 +168,6 @@ def gold_class(item: dict[str, Any]) -> str:
     """Oracle 1.0 used community/expert; infer the lane from the target."""
     value = item.get("source_class")
     return value if value in SOURCE_CLASSES else source_class(gold_target(item))
-
-
-def page_identity(url: str) -> str:
-    canonical = canonical_url(url)
-    host = url_host(url)
-    if host in BLIZZARD_ARTICLE_HOSTS:
-        match = BLIZZARD_ARTICLE_RE.search(urlsplit(canonical).path)
-        if match:
-            region = "cn" if host == "hs.blizzard.cn" else "global"
-            return f"blizzard-article:{region}:{match.group(1)}"
-    return canonical
 
 
 def gold_matches(item: dict[str, Any], url: str) -> bool:

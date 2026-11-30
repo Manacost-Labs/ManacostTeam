@@ -51,7 +51,7 @@ from plan_queries import (
     site_operators,
     version_markers,
 )
-from search_support import canonical_url, next_id, normalize_query
+from search_support import canonical_url, next_id, normalize_query, page_identity
 from source_classes import SOURCE_CLASSES, query_lane, source_class
 
 WAVES_FILE = "search-waves.json"
@@ -393,13 +393,14 @@ def follow_wave(root: Path | None, wave: int, queries: list[dict[str, Any]], sou
 def reading_order(candidates: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """Unread results grouped by page, best first.
 
-    A page several queries surfaced comes first, then the best rank, then the
+    Mirrors of one page (a Blizzard article on several hosts) are one group. A
+    page several queries surfaced comes first, then the best rank, then the
     order of discovery. Nothing here looks at a gold set.
     """
     groups: dict[str, list[dict[str, Any]]] = {}
     for candidate in candidates:
         if candidate.get("decision") == "deferred" and candidate.get("url"):
-            groups.setdefault(canonical_url(str(candidate["url"])), []).append(candidate)
+            groups.setdefault(page_identity(str(candidate["url"])), []).append(candidate)
     order = list(groups.values())
     first = {id(group): position for position, group in enumerate(order)}
 
@@ -421,8 +422,8 @@ def read_wave(wave: int, queries: list[dict[str, Any]], sources: list[dict[str, 
         if isinstance(record.get("wave"), int) and record["wave"] < wave and record.get("executed_at")
         and record.get("status") not in FAILED
     }
-    known = {canonical_url(source_url(source)) for source in sources if source_url(source)}
-    known |= {canonical_url(str(record.get("follow_url"))) for record in planned + queries if record.get("follow_url")}
+    known = {page_identity(source_url(source)) for source in sources if source_url(source)}
+    known |= {page_identity(str(record.get("follow_url"))) for record in planned + queries if record.get("follow_url")}
     records = []
     for lane in READ_LANES:
         pool = [candidate for candidate in candidates if origin.get(str(candidate.get("query_id")), {}).get("executor") == lane]
@@ -431,9 +432,9 @@ def read_wave(wave: int, queries: list[dict[str, Any]], sources: list[dict[str, 
             if picked >= max_reads:
                 break
             url = str(group[0]["url"])
-            if canonical_url(url) in known:
+            if page_identity(url) in known:
                 continue
-            known.add(canonical_url(url))
+            known.add(page_identity(url))
             picked += 1
             source_query = origin[str(group[0]["query_id"])]
             query_id = next_id("QRY", ids)
