@@ -130,15 +130,50 @@ def test_meta_report_autofix_cuts_latin_and_keeps_nicks_urls() -> None:
     )
 
 
+CORPUS_FOLDERS = (ROOT / "гайды", ROOT / "corpus" / "guides", ROOT / "corpus-bg" / "guides")
+# латинская «c» вместо кириллического предлога и опечатка «Exoida» (Exodia)
+REAL_TYPOS = {"c", "Exoida"}
+
+
+def _approved_corpus() -> list[tuple[Path, str]]:
+    """Одобренные тексты корпусов: (путь, профиль) из манифестов."""
+    import json
+
+    out = []
+    for corpus in ("corpus", "corpus-bg"):
+        manifest = json.loads((ROOT / corpus / "manifest.json").read_text(encoding="utf-8"))
+        for item in manifest["guides"]:
+            if item["status"] == "approved":
+                out.append((ROOT / item["path"], item["genre"]))
+    return out
+
+
 def test_corpus_guides_get_latin_findings_only_for_real_typos() -> None:
     words: set[str] = set()
-    for folder in (ROOT / "гайды", ROOT / "corpus-bg" / "guides"):
-        for path in sorted(folder.rglob("*.md")):
+    for folder in CORPUS_FOLDERS:
+        paths = sorted(folder.rglob("*.md"))
+        assert paths, folder
+        for path in paths:
             result = G.latin_gate(path.read_text(encoding="utf-8"))
             assert not result.replacements, path.name
             words |= _latin_words(result)
-    # латинская «c» вместо кириллического предлога и опечатка «Exoida» (Exodia)
-    assert words <= {"c", "Exoida"}
+    assert words <= REAL_TYPOS
+
+
+def test_validate_passes_approved_corpus_latin_except_real_typos() -> None:
+    approved = _approved_corpus()
+    assert {genre for _, genre in approved} >= {"constructed-guide", "battlegrounds-guide"}
+    for path, genre in approved:
+        text = path.read_text(encoding="utf-8")
+        result = validate(text, text, "hearthstone", genre)
+        latin = {
+            w["word"]
+            for v in result["violations"]
+            if v["kind"] == "latin_in_body"
+            for w in v["words"]
+        }
+        assert latin <= REAL_TYPOS, (path.name, latin)
+        assert "text_autofix" not in result, path.name
 
 
 # ── регистрация в server.validate ─────────────────────────────────────────
