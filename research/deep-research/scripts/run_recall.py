@@ -40,6 +40,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 import validate_recall
@@ -66,6 +67,9 @@ BUILD_DIR = RESEARCH.parent / "build/recall"
 HISTORY_FILE = "history.jsonl"
 RESULTS_PER_QUERY = 10
 MIN_WAVE_ACTIONS = 16
+# A host that refused this many opens and served none is not read again in the case.
+REFUSED_HOST_OPENS = 2
+REFUSED_HOST_REASON = f"host refused {REFUSED_HOST_OPENS} earlier opens in this run"
 # Same budget as the recorded baselines; reading gets more of it, not more budget.
 DEFAULT_BUDGET = 36
 DEFAULT_MAX_OPENS = DEFAULT_MAX_READS
@@ -313,6 +317,7 @@ class LiveRun:
         self.actions = 0
         self.wave = 0
         self.opened_in_wave: dict[tuple[int, str], int] = {}
+        self.host_opens: dict[str, list[int]] = {}
         self.queries: list[dict[str, Any]] = []
         self.candidates: list[dict[str, Any]] = []
         self.sources: list[dict[str, Any]] = []
@@ -366,6 +371,8 @@ class LiveRun:
         except Exception as exc:  # noqa: BLE001 -- provider failures are recorded per open, not hidden
             record["failure_reason"] = f"{type(exc).__name__}: {exc}"
             return False
+        # A page without content is the host's refusal; a provider error above is not.
+        self._note_open(url, source_type, bool(page))
         if not page:
             return False
         source_id = next_id("SRC", {source["source_id"] for source in self.sources})
@@ -382,6 +389,28 @@ class LiveRun:
         })
         record.setdefault("result_source_ids", []).append(source_id)
         return True
+
+    def _note_open(self, url: str, source_type: str, success: bool) -> None:
+        if source_type != "dataset":
+            counts = self.host_opens.setdefault((urlsplit(url).hostname or "").lower(), [0, 0])
+            counts[0 if success else 1] += 1
+
+    def _refused(self, url: str) -> bool:
+        """The page's host refused ``REFUSED_HOST_OPENS`` opens in this case and served none."""
+        served, refused = self.host_opens.get((urlsplit(url).hostname or "").lower(), (0, 0))
+        return not served and refused >= REFUSED_HOST_OPENS
+
+    def _without_refused(self, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Drop planned page reads on refused hosts so their actions go to other unread results."""
+        kept = []
+        for record in records:
+            url = record.get("follow_url")
+            if url and self._refused(str(url)):
+                if record.get("query_kind") == "read_candidate":
+                    self._decide(str(url), False, reason=REFUSED_HOST_REASON)
+                continue
+            kept.append(record)
+        return kept
 
     def run_baseline(self) -> None:
         families = list(DEFAULT_FAMILIES_BY_DEPTH[self.depth]) + ["localized"]
@@ -428,6 +457,7 @@ class LiveRun:
             fresh = plan_wave(self.ctx, wave, root=self.root, queries=self.queries, sources=self.sources, claims=[],
                               planned=self.planned + backlog, candidates=self.candidates, max_links=DEFAULT_MAX_LINKS,
                               max_reads=self.max_opens)
+            fresh, backlog = self._without_refused(fresh), self._without_refused(backlog)
             # Spread the budget over the remaining waves so later waves can follow links;
             # queries that do not fit stay in the backlog for the next wave.
             remaining = self.budget - self.actions
@@ -465,14 +495,14 @@ class LiveRun:
             close_wave(self.state, wave, queries=self.queries, sources=self.sources + self._pseudo_sources(),
                        claims=[], evidence=[], novelty=lambda source: True)
 
-    def _decide(self, url: str, opened: bool) -> None:
-        """Mark every unread result of one page as opened, or rejected when the open failed."""
+    def _decide(self, url: str, opened: bool, *, reason: str = "open returned no page content") -> None:
+        """Mark every unread result of one page as opened, or rejected when the open failed or was skipped."""
         page = canonical_url(url)
         for candidate in self.candidates:
             if candidate["decision"] == "deferred" and canonical_url(str(candidate["url"])) == page:
                 candidate["decision"] = "opened" if opened else "rejected"
                 if not opened:
-                    candidate["decision_reason"] = "open returned no page content"
+                    candidate["decision_reason"] = reason
 
     def _open_new(self, wave: int) -> None:
         """Open this wave's best results, up to ``max_opens`` pages per lane including the wave's reads.
@@ -495,6 +525,9 @@ class LiveRun:
                 url = str(group[0]["url"])
                 if canonical_url(url) in opened:
                     self._decide(url, True)
+                    continue
+                if self._refused(url):
+                    self._decide(url, False, reason=REFUSED_HOST_REASON)
                     continue
                 self.actions += 1
                 self.opened_in_wave[(wave, lane)] = self.opened_in_wave.get((wave, lane), 0) + 1
