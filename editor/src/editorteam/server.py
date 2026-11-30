@@ -110,7 +110,9 @@ def analyze(
 
     if prof.enabled("markers"):
         markers = C.sibling("markers")
-        for hit in rules.filter_marker_hits(markers.scan(text, markers.load_patterns()), text, prof):
+        for hit in rules.filter_marker_hits(
+            markers.scan(text, markers.load_patterns()), text, prof
+        ):
             sev = "review"
             report.add(
                 Finding(
@@ -252,7 +254,9 @@ def analyze(
 
         # Go uses /analyze through PythonAnalyzerAdapter; reuse the same NLP
         # diagnostics rather than reimplementing their morphology in Go.
-        report.findings.extend(Finding(**row) for row in owner_findings(text, prof.id, author_context))
+        report.findings.extend(
+            Finding(**row) for row in owner_findings(text, prof.id, author_context)
+        )
     report.metrics.update(measure(text, g, prof))
     d = report.to_dict()
     d["game"] = g.id
@@ -343,8 +347,14 @@ def validate(
         from .cli import owner_findings
 
         for hit in owner_findings(after, prof.id, author_context):
-            item = {"kind": hit["id"], "severity": hit["severity"], "message": hit["message"],
-                    "context": hit["evidence"], "suggestion": hit["suggestion"], "line": hit["line"]}
+            item = {
+                "kind": hit["id"],
+                "severity": hit["severity"],
+                "message": hit["message"],
+                "context": hit["evidence"],
+                "suggestion": hit["suggestion"],
+                "line": hit["line"],
+            }
             (violations if hit["severity"] == "error" else warnings).append(item)
     voice_before = round(sum(v["per1k"] for v in sa.values()), 1) if sa else None
     voice_after = round(sum(v["per1k"] for v in sb.values()), 1) if sb else None

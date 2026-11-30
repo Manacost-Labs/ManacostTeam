@@ -98,9 +98,17 @@ TYPE_WORDS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^аберрац", re.I), "ABERRATION"),
 )
 TYPE_RU = {
-    "QUILBOAR": "Свинобразы", "DRAGON": "Драконы", "PIRATE": "Пираты", "MURLOC": "Мурлоки",
-    "BEAST": "Звери", "ELEMENTAL": "Элементали", "UNDEAD": "Нежить", "MECHANICAL": "Механизмы",
-    "DEMON": "Демоны", "NAGA": "Наги", "ABERRATION": "Аберрации",
+    "QUILBOAR": "Свинобразы",
+    "DRAGON": "Драконы",
+    "PIRATE": "Пираты",
+    "MURLOC": "Мурлоки",
+    "BEAST": "Звери",
+    "ELEMENTAL": "Элементали",
+    "UNDEAD": "Нежить",
+    "MECHANICAL": "Механизмы",
+    "DEMON": "Демоны",
+    "NAGA": "Наги",
+    "ABERRATION": "Аберрации",
 }
 
 POOL_SPELLS = {
@@ -113,12 +121,8 @@ POOL_SPELLS = {
     "BG28_504": ("Вербовка новобранца", r"[Вв]ербовк\w*\s+новобранц\w*"),
 }
 
-TRIBE_WORD = re.compile(
-    rf"(?<!{_W})плем(?:енами|енах|енам|енем|ени|ена|ён|ен|я)(?!{_W})", re.I
-)
-LOBBY = re.compile(
-    rf"лобби\s+(?:со?|без)\s+({_W}+(?:(?:\s*,\s*|\s+и\s+|\s+или\s+){_W}+)*)", re.I
-)
+TRIBE_WORD = re.compile(rf"(?<!{_W})плем(?:енами|енах|енам|енем|ени|ена|ён|ен|я)(?!{_W})", re.I)
+LOBBY = re.compile(rf"лобби\s+(?:со?|без)\s+({_W}+(?:(?:\s*,\s*|\s+и\s+|\s+или\s+){_W}+)*)", re.I)
 TURN2 = re.compile(r"(?:на|к|со?)\s+(?:2(?:\s*[-–—]\s*м|-?ом)?|втором|второго)\s+ход\w*", re.I)
 TURN2_GOLD = re.compile(
     r"лишн\w*\s+(?:\w+\s+){0,2}?золот\w*\s+(?:\w+\s+){0,1}?на\s+2(?:\s*[-–—]\s*\d)?(?:\s*[-–—]\s*м)?\s+ход",
@@ -137,7 +141,9 @@ LUCKY = re.compile(
     r"с\s+(?:нужн|хорош|удачн|правильн)\w*\s+свойств\w*",
     re.I,
 )
-HOLD = re.compile(r"(?<!\w)(?:собира|соб[ие]р|копи|накап|накоп|держ|отбира|отбер|придерж|храни|остав)\w*", re.I)
+HOLD = re.compile(
+    r"(?<!\w)(?:собира|соб[ие]р|копи|накап|накоп|держ|отбира|отбер|придерж|храни|остав)\w*", re.I
+)
 TENTACLE = re.compile(r"щупальц\w*", re.I)
 ON_BOARD = re.compile(
     r"(?:оста\w*|призыва\w*|призов\w*|появ\w*|встан\w*|выход\w*|выйд\w*)\s+(?:\w+\s+){0,2}?на\s+стол\w*"
@@ -267,8 +273,16 @@ def _line(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
 
 
-def _finding(text: str, code: str, severity: str, message: str, start: int, end: int,
-             suggestion: str = "", **meta) -> dict:
+def _finding(
+    text: str,
+    code: str,
+    severity: str,
+    message: str,
+    start: int,
+    end: int,
+    suggestion: str = "",
+    **meta,
+) -> dict:
     result = {
         "id": code,
         "analyzer": ANALYZER,
@@ -312,11 +326,16 @@ def check_bg_mechanics(
     # 1. «племя» вне прямых цитат.
     unquoted = _blank(plain, QUOTED)
     for match in TRIBE_WORD.finditer(unquoted):
-        findings.append(_finding(
-            text, "bg.forbidden_tribe_word", "error",
-            "В текстах о Полях сражений не пишем «племя»: используйте «тип существ».",
-            *match.span(), suggestion="тип существ",
-        ))
+        findings.append(
+            _finding(
+                text,
+                "bg.forbidden_tribe_word",
+                "error",
+                "В текстах о Полях сражений не пишем «племя»: используйте «тип существ».",
+                *match.span(),
+                suggestion="тип существ",
+            )
+        )
 
     # 1б. «Элементали через Живого азерита», «игра пойдёт через Свинобразов».
     cards = [m.span() for m in SHORTCODE_FULL.finditer(text)]
@@ -325,21 +344,30 @@ def check_bg_mechanics(
         for match in pattern.finditer(unquoted):
             start, end = match.span()
             head = match.start(1) if pattern is CHEREZ_TYPE else start
-            if any(a <= head < b for a, b in cards) or any(start < b and end > a for a, b in cherez):
+            if any(a <= head < b for a, b in cards) or any(
+                start < b and end > a for a, b in cherez
+            ):
                 continue
-            if pattern is CHEREZ_TYPE and match.group(1)[:1].islower() and _CARD_ADJ.search(
-                unquoted[max(0, head - 40):head]
+            if (
+                pattern is CHEREZ_TYPE
+                and match.group(1)[:1].islower()
+                and _CARD_ADJ.search(unquoted[max(0, head - 40) : head])
             ):
                 continue
             cherez.append((start, end))
-            findings.append(_finding(
-                text, "bg.archetype_cherez", "error",
-                "«… через …» о типе существ — калька: у Манакоста сборку называют "
-                "с предлогом «с» или «на».",
-                start, end,
-                suggestion="«Элементали с Живым азеритом», «Свинобразы на самоцветах», "
-                "«если лобби поведёт в Свинобразов»",
-            ))
+            findings.append(
+                _finding(
+                    text,
+                    "bg.archetype_cherez",
+                    "error",
+                    "«… через …» о типе существ — калька: у Манакоста сборку называют "
+                    "с предлогом «с» или «на».",
+                    start,
+                    end,
+                    suggestion="«Элементали с Живым азеритом», «Свинобразы на самоцветах», "
+                    "«если лобби поведёт в Свинобразов»",
+                )
+            )
 
     for p_index, (p_start, p_end) in enumerate(paragraphs):
         paragraph = plain[p_start:p_end]
@@ -367,36 +395,47 @@ def check_bg_mechanics(
                     context = para_mentions
                     if not context:
                         for prev in range(p_index - 1, -1, -1):
-                            prev_text = plain[paragraphs[prev][0]:paragraphs[prev][1]]
+                            prev_text = plain[paragraphs[prev][0] : paragraphs[prev][1]]
                             if prev_text.lstrip().startswith("#"):
                                 context = lexicon.mentions(prev_text)
                                 break
                     known = [n for _, _, n in context if lexicon.races(n)]
                     if known and all(
-                        len(lexicon.races(n)) == 1 and lexicon.races(n)[0] in lobby_types for n in known
+                        len(lexicon.races(n)) == 1 and lexicon.races(n)[0] in lobby_types
+                        for n in known
                     ):
                         culprit = known[0]
                 if culprit:
                     race = lexicon.races(culprit)[0]
-                    findings.append(_finding(
-                        text, "bg.lobby_tautology", "error",
-                        f"«{culprit}» — существо одного типа ({TYPE_RU.get(race, race)}): "
-                        "без этого типа в лобби оно вообще не появляется в таверне, "
-                        "условие «в лобби с …» ничего не сообщает.",
-                        s_start + match.start(), s_start + match.end(),
-                        suggestion="убрать условие лобби или назвать реальное ограничение",
-                        card=culprit,
-                    ))
+                    findings.append(
+                        _finding(
+                            text,
+                            "bg.lobby_tautology",
+                            "error",
+                            f"«{culprit}» — существо одного типа ({TYPE_RU.get(race, race)}): "
+                            "без этого типа в лобби оно вообще не появляется в таверне, "
+                            "условие «в лобби с …» ничего не сообщает.",
+                            s_start + match.start(),
+                            s_start + match.end(),
+                            suggestion="убрать условие лобби или назвать реальное ограничение",
+                            card=culprit,
+                        )
+                    )
 
             # 3. Боевой клич «копится» в руке.
             if HAND.search(sentence) and LUCKY.search(sentence) and HOLD.search(sentence):
-                findings.append(_finding(
-                    text, "bg.battlecry_in_hand", "error",
-                    "Боевой клич срабатывает при розыгрыше: в руке существо ещё не получило "
-                    "свойство, отбирать «удачных» до розыгрыша нельзя.",
-                    s_start, s_end,
-                    suggestion="описать решение после розыгрыша (оставить/продать)",
-                ))
+                findings.append(
+                    _finding(
+                        text,
+                        "bg.battlecry_in_hand",
+                        "error",
+                        "Боевой клич срабатывает при розыгрыше: в руке существо ещё не получило "
+                        "свойство, отбирать «удачных» до розыгрыша нельзя.",
+                        s_start,
+                        s_end,
+                        suggestion="описать решение после розыгрыша (оставить/продать)",
+                    )
+                )
 
             # 4. Кривая 2-го хода.
             turn2 = TURN2.search(sentence)
@@ -407,49 +446,77 @@ def check_bg_mechanics(
                     reason = f"«{tier2[0]}» — существо {lexicon.tier(tier2[0])}-го уровня таверны"
                 elif TIER2_WORDS.search(sentence):
                     reason = "существо 2-го уровня таверны"
-                elif SPELL_WORD.search(sentence) or any(
-                    n == "Зловещая пророчица" for _, _, n in mentions
-                ) or any(re.search(p, sentence) for _, p in POOL_SPELLS.values()):
+                elif (
+                    SPELL_WORD.search(sentence)
+                    or any(n == "Зловещая пророчица" for _, _, n in mentions)
+                    or any(re.search(p, sentence) for _, p in POOL_SPELLS.values())
+                ):
                     reason = "покупка заклинания таверны"
                 if reason:
-                    findings.append(_finding(
-                        text, "bg.turn2_curve", "error",
-                        f"{reason} на 2-м ходу без источника золота на 1-м ходу: "
-                        "на 2-м ходу 3 золотых и таверна 1-го уровня.",
-                        s_start, s_end,
-                        suggestion="назвать источник экономики на 1-м ходу или сдвинуть ход",
-                    ))
+                    findings.append(
+                        _finding(
+                            text,
+                            "bg.turn2_curve",
+                            "error",
+                            f"{reason} на 2-м ходу без источника золота на 1-м ходу: "
+                            "на 2-м ходу 3 золотых и таверна 1-го уровня.",
+                            s_start,
+                            s_end,
+                            suggestion="назвать источник экономики на 1-м ходу или сдвинуть ход",
+                        )
+                    )
             gold = TURN2_GOLD.search(sentence)
             if gold and not has_economy:
-                findings.append(_finding(
-                    text, "bg.turn2_curve", "error",
-                    "«Лишнее золото на 2-м ходу» без источника на 1-м ходу "
-                    "(Музыкант, Монетка, Зоатроид, сила героя, аномалия).",
-                    s_start + gold.start(), s_start + gold.end(),
-                    suggestion="назвать источник золота",
-                ))
+                findings.append(
+                    _finding(
+                        text,
+                        "bg.turn2_curve",
+                        "error",
+                        "«Лишнее золото на 2-м ходу» без источника на 1-м ходу "
+                        "(Музыкант, Монетка, Зоатроид, сила героя, аномалия).",
+                        s_start + gold.start(),
+                        s_start + gold.end(),
+                        suggestion="назвать источник золота",
+                    )
+                )
 
             # 5. Щупальце Зоатроида на столе.
-            if TENTACLE.search(sentence) and ON_BOARD.search(sentence) and (
-                re.search(r"Зоатроид|Zoatroid", paragraph, re.I) or re.search(r"продаж|прода", sentence, re.I)
+            if (
+                TENTACLE.search(sentence)
+                and ON_BOARD.search(sentence)
+                and (
+                    re.search(r"Зоатроид|Zoatroid", paragraph, re.I)
+                    or re.search(r"продаж|прода", sentence, re.I)
+                )
             ):
-                findings.append(_finding(
-                    text, "bg.token_zone_mismatch", "error",
-                    "При продаже Зоатроида щупальце 0/2 с Провокацией кладётся в руку, "
-                    "а не остаётся и не призывается на стол.",
-                    s_start, s_end, suggestion="«получаете в руку щупальце 0/2 с Провокацией»",
-                ))
+                findings.append(
+                    _finding(
+                        text,
+                        "bg.token_zone_mismatch",
+                        "error",
+                        "При продаже Зоатроида щупальце 0/2 с Провокацией кладётся в руку, "
+                        "а не остаётся и не призывается на стол.",
+                        s_start,
+                        s_end,
+                        suggestion="«получаете в руку щупальце 0/2 с Провокацией»",
+                    )
+                )
 
             # 6. «Бесплатное золото» от лев-рыбы и нетопыря.
             free = FREE_GOLD.search(sentence)
             if free and LIONFISH_CONTEXT.search(paragraph) and not REAL_COST.search(paragraph):
-                findings.append(_finding(
-                    text, "bg.false_free_gold", "error",
-                    "Связка не даёт бесплатного золота: Активация лев-рыбы стоит 2 золотых, "
-                    "нетопырь-добытчик продаётся за 1; выгода — +5/+5 от Наживки.",
-                    s_start + free.start(), s_start + free.end(),
-                    suggestion="написать про +5/+5 от Наживки и цену 2 золотых",
-                ))
+                findings.append(
+                    _finding(
+                        text,
+                        "bg.false_free_gold",
+                        "error",
+                        "Связка не даёт бесплатного золота: Активация лев-рыбы стоит 2 золотых, "
+                        "нетопырь-добытчик продаётся за 1; выгода — +5/+5 от Наживки.",
+                        s_start + free.start(),
+                        s_start + free.end(),
+                        suggestion="написать про +5/+5 от Наживки и цену 2 золотых",
+                    )
+                )
 
     # 7. Заклинания таверны без шорткода.
     if expect_shortcodes is None:
@@ -458,12 +525,17 @@ def check_bg_mechanics(
         bare = _blank(text, SHORTCODE_FULL)
         for card_id, (name, pattern) in POOL_SPELLS.items():
             for match in re.finditer(rf"(?<!{_W}){pattern}(?!{_W})", bare):
-                findings.append(_finding(
-                    text, "bg.unlinked_pool_spell", "warning",
-                    f"Заклинание таверны «{name}» без подсветки.",
-                    *match.span(), suggestion=f'[hs_bg id="{card_id}"]{match.group(0)}[/hs_bg]',
-                    card_id=card_id,
-                ))
+                findings.append(
+                    _finding(
+                        text,
+                        "bg.unlinked_pool_spell",
+                        "warning",
+                        f"Заклинание таверны «{name}» без подсветки.",
+                        *match.span(),
+                        suggestion=f'[hs_bg id="{card_id}"]{match.group(0)}[/hs_bg]',
+                        card_id=card_id,
+                    )
+                )
 
     findings.sort(key=lambda f: (f["start"], f["id"]))
     return findings
@@ -476,8 +548,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("file", help="файл статьи (Markdown/TXT)")
     parser.add_argument("--dossier", help="JSON досье из editorteam.bg_dossier")
-    parser.add_argument("--expect-shortcodes", action="store_true",
-                        help="требовать шорткоды [hs_bg] у заклинаний таверны")
+    parser.add_argument(
+        "--expect-shortcodes",
+        action="store_true",
+        help="требовать шорткоды [hs_bg] у заклинаний таверны",
+    )
     args = parser.parse_args(argv)
     text = Path(args.file).read_text(encoding="utf-8")
     dossier = json.loads(Path(args.dossier).read_text(encoding="utf-8")) if args.dossier else None

@@ -521,7 +521,9 @@ def evaluate_pairwise(
 
     cache_dir = (cache / "pairwise") if cache else None
 
-    def run_one(item: tuple[tuple[str, str, str], tuple[str, str, str | None]]) -> tuple[tuple[str, str, str], dict]:
+    def run_one(
+        item: tuple[tuple[str, str, str], tuple[str, str, str | None]],
+    ) -> tuple[tuple[str, str, str], dict]:
         sig, (text_a, text_b, ref_text) = item
         raw_key = f"{PAIRWISE_PROMPT_VERSION}|{model}|{'|'.join(sig)}"
         key = hashlib.sha256(raw_key.encode()).hexdigest()[:24]
@@ -573,7 +575,9 @@ def evaluate_pairwise(
         both_valid = p_fwd is not None and p_rev is not None
         consistent = both_valid and (out_fwd == out_rev)
         correct = consistent and (out_fwd == "accepted")
-        pos_bias = both_valid and (p_fwd["winner"] == p_rev["winner"]) and (p_fwd["winner"] in {"A", "B"})
+        pos_bias = (
+            both_valid and (p_fwd["winner"] == p_rev["winner"]) and (p_fwd["winner"] in {"A", "B"})
+        )
         pair_rows.append(
             {
                 "id": p["id"],
@@ -582,14 +586,24 @@ def evaluate_pairwise(
                 "rejected_name": p["rejected_name"],
                 "accepted_name": p["accepted_name"],
                 "reference_name": p["reference_name"],
-                "forward": {"winner": p_fwd["winner"] if p_fwd else "missing", "outcome": out_fwd, "reason": (p_fwd or {}).get("reason", "")},
-                "reverse": {"winner": p_rev["winner"] if p_rev else "missing", "outcome": out_rev, "reason": (p_rev or {}).get("reason", "")},
+                "forward": {
+                    "winner": p_fwd["winner"] if p_fwd else "missing",
+                    "outcome": out_fwd,
+                    "reason": (p_fwd or {}).get("reason", ""),
+                },
+                "reverse": {
+                    "winner": p_rev["winner"] if p_rev else "missing",
+                    "outcome": out_rev,
+                    "reason": (p_rev or {}).get("reason", ""),
+                },
                 "consistent": consistent,
                 "correct": correct,
                 "positional_bias": pos_bias,
             }
         )
-        cat = by_cat.setdefault(p["owner_category"], {"pairs": 0, "correct_wins": 0, "consistent": 0})
+        cat = by_cat.setdefault(
+            p["owner_category"], {"pairs": 0, "correct_wins": 0, "consistent": 0}
+        )
         cat["pairs"] += 1
         if correct:
             cat["correct_wins"] += 1
@@ -597,7 +611,9 @@ def evaluate_pairwise(
             cat["consistent"] += 1
 
     for cat in by_cat.values():
-        cat["discrimination_accuracy"] = round(cat["correct_wins"] / cat["pairs"], 3) if cat["pairs"] else 0.0
+        cat["discrimination_accuracy"] = (
+            round(cat["correct_wins"] / cat["pairs"], 3) if cat["pairs"] else 0.0
+        )
 
     n = len(pair_rows)
     valid_calls = sum(1 for rec in results_by_sig.values() if rec.get("parsed") is not None)
@@ -634,7 +650,14 @@ def evaluate_pairwise(
 
 
 def compare_pairwise(result: dict, baseline: dict) -> dict:
-    keys = ("correct_wins", "discrimination_accuracy", "swap_consistent", "swap_consistency", "positional_bias_cases", "ties")
+    keys = (
+        "correct_wins",
+        "discrimination_accuracy",
+        "swap_consistent",
+        "swap_consistency",
+        "positional_bias_cases",
+        "ties",
+    )
     now, then = result.get("totals", {}), baseline.get("totals", {})
     return {k: round(now.get(k, 0) - then.get(k, 0), 3) for k in keys if k in then}
 

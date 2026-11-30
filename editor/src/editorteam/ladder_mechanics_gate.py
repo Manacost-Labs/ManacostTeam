@@ -28,9 +28,8 @@ import json
 import re
 import sys
 from dataclasses import dataclass, field
-from pathlib import Path
-
 from functools import lru_cache
+from pathlib import Path
 
 from editorteam.bg_mechanics_gate import SHORTCODE_TAG, _blank, _line
 
@@ -152,8 +151,16 @@ def decode_deckstring(code: str) -> dict:
 # ---------------------------------------------------------------- helpers
 
 
-def _finding(text: str, code: str, severity: str, message: str, start: int, end: int,
-             suggestion: str = "", **meta) -> dict:
+def _finding(
+    text: str,
+    code: str,
+    severity: str,
+    message: str,
+    start: int,
+    end: int,
+    suggestion: str = "",
+    **meta,
+) -> dict:
     result = {
         "id": code,
         "analyzer": ANALYZER,
@@ -209,7 +216,7 @@ def _name_pattern(name: str) -> re.Pattern[str]:
 def _sentence(text: str, start: int, end: int) -> str:
     left = max((m.end() for m in _SENTENCE_END.finditer(text, 0, start)), default=0)
     right = _SENTENCE_END.search(text, end)
-    return text[left: right.start() if right else len(text)]
+    return text[left : right.start() if right else len(text)]
 
 
 def _mentions(text: str, index: CardIndex) -> list[tuple[int, int, str]]:
@@ -249,7 +256,7 @@ def _sections(text: str, heading: re.Pattern[str]) -> list[tuple[int, int]]:
 
 def _check_mention(text: str, start: int, end: int, name: str, cards: list[dict]) -> list[dict]:
     findings: list[dict] = []
-    after, before = text[end:end + 40], text[max(0, start - 40):start]
+    after, before = text[end : end + 40], text[max(0, start - 40) : start]
     sentence = _sentence(text, start, end)
     costs = {c.get("cost") for c in cards if isinstance(c.get("cost"), int)}
     ids = sorted({str(c.get("id")) for c in cards})
@@ -264,17 +271,23 @@ def _check_mention(text: str, start: int, end: int, name: str, cards: list[dict]
         }
         if real and claimed not in real and not BUFF.search(sentence):
             shown = ", ".join(f"{a}/{h}" for a, h in sorted(real, key=str))
-            findings.append(_finding(
-                text, "ladder.stats_mismatch", "error",
-                f"У «{name}» по данным карты {shown}, а в тексте {claimed[0]}/{claimed[1]}.",
-                start, end + stats.end(), f"Исправьте на {shown} или поясните усиление.",
-                card_ids=ids,
-            ))
+            findings.append(
+                _finding(
+                    text,
+                    "ladder.stats_mismatch",
+                    "error",
+                    f"У «{name}» по данным карты {shown}, а в тексте {claimed[0]}/{claimed[1]}.",
+                    start,
+                    end + stats.end(),
+                    f"Исправьте на {shown} или поясните усиление.",
+                    card_ids=ids,
+                )
+            )
         return findings
 
     line_start = text.rfind("\n", 0, start) + 1
     line_end = text.find("\n", end)
-    line = text[line_start: line_end if line_end >= 0 else len(text)]
+    line = text[line_start : line_end if line_end >= 0 else len(text)]
     # В списке колоды «Карта (2)» может значить число копий, а не ману.
     paren_severity = "warning" if LIST_LINE.match(line) or "|" in line else "error"
     for pattern, severity in ((COST_PAREN, paren_severity), (COST_STATED, "warning")):
@@ -283,25 +296,36 @@ def _check_mention(text: str, start: int, end: int, name: str, cards: list[dict]
             claimed = int(match.group(1))
             if costs and claimed not in costs and not DISCOUNT.search(sentence):
                 shown = ", ".join(str(c) for c in sorted(costs))
-                findings.append(_finding(
-                    text, "ladder.cost_mismatch", severity,
-                    f"«{name}» стоит {shown} маны, а в тексте {claimed}.",
-                    start, end + match.end(),
-                    "Исправьте стоимость или назовите скидку, из-за которой карта дешевле.",
-                    card_ids=ids,
-                ))
+                findings.append(
+                    _finding(
+                        text,
+                        "ladder.cost_mismatch",
+                        severity,
+                        f"«{name}» стоит {shown} маны, а в тексте {claimed}.",
+                        start,
+                        end + match.end(),
+                        "Исправьте стоимость или назовите скидку, из-за которой карта дешевле.",
+                        card_ids=ids,
+                    )
+                )
             break
     before_cost = COST_BEFORE.search(before)
     if before_cost:
         claimed = int(before_cost.group(1))
         if costs and claimed not in costs and not DISCOUNT.search(sentence):
             shown = ", ".join(str(c) for c in sorted(costs))
-            findings.append(_finding(
-                text, "ladder.cost_mismatch", "error",
-                f"«{name}» стоит {shown} маны, а в тексте {claimed}-мановая карта.",
-                start - (len(before) - before_cost.start()), end,
-                "Исправьте стоимость или назовите скидку.", card_ids=ids,
-            ))
+            findings.append(
+                _finding(
+                    text,
+                    "ladder.cost_mismatch",
+                    "error",
+                    f"«{name}» стоит {shown} маны, а в тексте {claimed}-мановая карта.",
+                    start - (len(before) - before_cost.start()),
+                    end,
+                    "Исправьте стоимость или назовите скидку.",
+                    card_ids=ids,
+                )
+            )
 
     # «Боевой клич Неофитки культа» — свойство карты; «активирует боевой клич
     # Древнее знание» — название в начальной форме стоит как дополнение.
@@ -316,12 +340,19 @@ def _check_mention(text: str, start: int, end: int, name: str, cards: list[dict]
             for c in cards
         )
         if not has:
-            findings.append(_finding(
-                text, "ladder.keyword_mismatch", "error",
-                f"У «{name}» нет свойства «{match.group(0).strip()}» в тексте карты.",
-                start - (len(before) - match.start()), end,
-                "Сверьте свойство с текстом карты.", card_ids=ids, mechanic=mechanic,
-            ))
+            findings.append(
+                _finding(
+                    text,
+                    "ladder.keyword_mismatch",
+                    "error",
+                    f"У «{name}» нет свойства «{match.group(0).strip()}» в тексте карты.",
+                    start - (len(before) - match.start()),
+                    end,
+                    "Сверьте свойство с текстом карты.",
+                    card_ids=ids,
+                    mechanic=mechanic,
+                )
+            )
 
     copies = TWO_COPIES_BEFORE.search(before)
     copies_after = TWO_COPIES_AFTER.match(after)
@@ -329,15 +360,24 @@ def _check_mention(text: str, start: int, end: int, name: str, cards: list[dict]
         span_start = start - (len(before) - copies.start()) if copies else start
         span_end = end + copies_after.end() if copies_after else end
         # «x2» — запись списка колоды; «две копии» бывают созданными в игре.
-        findings.append(_finding(
-            text, "ladder.legendary_copies", "error" if copies_after else "warning",
-            f"«{name}» — легендарная карта, в колоде может быть только одна копия.",
-            span_start, span_end, "Уберите вторую копию из текста.", card_ids=ids,
-        ))
+        findings.append(
+            _finding(
+                text,
+                "ladder.legendary_copies",
+                "error" if copies_after else "warning",
+                f"«{name}» — легендарная карта, в колоде может быть только одна копия.",
+                span_start,
+                span_end,
+                "Уберите вторую копию из текста.",
+                card_ids=ids,
+            )
+        )
     return findings
 
 
-def _check_decks(text: str, codes: list[tuple[int, int, str]], index: CardIndex) -> tuple[list[dict], set[int], set[str]]:
+def _check_decks(
+    text: str, codes: list[tuple[int, int, str]], index: CardIndex
+) -> tuple[list[dict], set[int], set[str]]:
     findings: list[dict] = []
     deck_dbfs: set[int] = set()
     deck_classes: set[str] = set()
@@ -346,11 +386,17 @@ def _check_decks(text: str, codes: list[tuple[int, int, str]], index: CardIndex)
         try:
             deck = decode_deckstring(code)
         except ValueError as exc:
-            findings.append(_finding(
-                text, "ladder.deckcode_invalid", "error",
-                f"Дек-код не читается: {exc}.", start, end,
-                "Скопируйте код колоды из клиента заново.",
-            ))
+            findings.append(
+                _finding(
+                    text,
+                    "ladder.deckcode_invalid",
+                    "error",
+                    f"Дек-код не читается: {exc}.",
+                    start,
+                    end,
+                    "Скопируйте код колоды из клиента заново.",
+                )
+            )
             continue
         cards = deck["cards"]
         deck_dbfs.update(cards)
@@ -360,39 +406,67 @@ def _check_decks(text: str, codes: list[tuple[int, int, str]], index: CardIndex)
                 deck_classes.add(hero_class)
         total = sum(cards.values())
         if total not in (30, 40):
-            findings.append(_finding(
-                text, "ladder.deck_size", "warning",
-                f"В дек-коде {total} карт вместо 30.", start, end,
-                "Проверьте, что код скопирован целиком.", total=total,
-            ))
+            findings.append(
+                _finding(
+                    text,
+                    "ladder.deck_size",
+                    "warning",
+                    f"В дек-коде {total} карт вместо 30.",
+                    start,
+                    end,
+                    "Проверьте, что код скопирован целиком.",
+                    total=total,
+                )
+            )
         unknown = sorted(dbf for dbf in cards if dbf not in index.by_dbf)
         if unknown:
-            findings.append(_finding(
-                text, "ladder.deck_unknown_cards", "warning",
-                f"В дек-коде {len(unknown)} карт, которых нет в данных HearthstoneJSON: "
-                "обновите cards.json.", start, end, dbf_ids=unknown,
-            ))
+            findings.append(
+                _finding(
+                    text,
+                    "ladder.deck_unknown_cards",
+                    "warning",
+                    f"В дек-коде {len(unknown)} карт, которых нет в данных HearthstoneJSON: "
+                    "обновите cards.json.",
+                    start,
+                    end,
+                    dbf_ids=unknown,
+                )
+            )
         for dbf, count in cards.items():
             card = index.by_dbf.get(dbf)
             if card and card.get("rarity") == "LEGENDARY" and count > 1:
-                findings.append(_finding(
-                    text, "ladder.legendary_copies", "error",
-                    f"В дек-коде {count} копии легендарной «{_ru(card.get('name'))}».",
-                    start, end, card_ids=[str(card.get("id"))],
-                ))
+                findings.append(
+                    _finding(
+                        text,
+                        "ladder.legendary_copies",
+                        "error",
+                        f"В дек-коде {count} копии легендарной «{_ru(card.get('name'))}».",
+                        start,
+                        end,
+                        card_ids=[str(card.get("id"))],
+                    )
+                )
         fmt = deck["format"]
         other = "wild" if fmt == "standard" else "standard" if fmt == "wild" else None
         if other and mentions.get(other, 0) and not mentions.get(fmt, 0):
             word = {"standard": "Стандарт", "wild": "Вольный"}
-            findings.append(_finding(
-                text, "ladder.deck_format_mismatch", "warning",
-                f"Дек-код собран для формата «{word[fmt]}», а текст говорит только о формате «{word[other]}».",
-                start, end, deck_format=fmt,
-            ))
+            findings.append(
+                _finding(
+                    text,
+                    "ladder.deck_format_mismatch",
+                    "warning",
+                    f"Дек-код собран для формата «{word[fmt]}», а текст говорит только о формате «{word[other]}».",
+                    start,
+                    end,
+                    deck_format=fmt,
+                )
+            )
     return findings, deck_dbfs, deck_classes
 
 
-def check_ladder_mechanics(text: str, cards: list[dict], deck_codes: list[str] | None = None) -> list[dict]:
+def check_ladder_mechanics(
+    text: str, cards: list[dict], deck_codes: list[str] | None = None
+) -> list[dict]:
     """Найти механические ошибки ладдерного гайда; карты — список HearthstoneJSON."""
     index = build_index(cards)
     plain = _blank(text, SHORTCODE_TAG)
@@ -404,8 +478,7 @@ def check_ladder_mechanics(text: str, cards: list[dict], deck_codes: list[str] |
 
     code_spans = [(start, end) for start, end, _ in codes]
     mentions = [
-        item for item in _mentions(plain, index)
-        if not any(s <= item[0] < e for s, e in code_spans)
+        item for item in _mentions(plain, index) if not any(s <= item[0] < e for s, e in code_spans)
     ]
     for start, end, name in mentions:
         findings.extend(_check_mention(plain, start, end, name, index.by_name[name]))
@@ -417,15 +490,23 @@ def check_ladder_mechanics(text: str, cards: list[dict], deck_codes: list[str] |
                 if not section_start <= start < section_end:
                     continue
                 variants = index.by_name[name]
-                if deck_classes and not any(c.get("cardClass") in allowed_classes for c in variants):
+                if deck_classes and not any(
+                    c.get("cardClass") in allowed_classes for c in variants
+                ):
                     continue  # карта соперника
                 if not any(c.get("dbfId") in deck_dbfs for c in variants):
-                    findings.append(_finding(
-                        plain, "ladder.mulligan_not_in_deck", "warning",
-                        f"«{name}» упомянута в мулигане, но её нет в дек-коде статьи.",
-                        start, end, "Проверьте список колоды или уберите карту из мулигана.",
-                        card_ids=sorted({str(c.get("id")) for c in variants}),
-                    ))
+                    findings.append(
+                        _finding(
+                            plain,
+                            "ladder.mulligan_not_in_deck",
+                            "warning",
+                            f"«{name}» упомянута в мулигане, но её нет в дек-коде статьи.",
+                            start,
+                            end,
+                            "Проверьте список колоды или уберите карту из мулигана.",
+                            card_ids=sorted({str(c.get("id")) for c in variants}),
+                        )
+                    )
     findings.sort(key=lambda item: (item["start"], item["id"]))
     return findings
 
@@ -436,10 +517,17 @@ def main(argv: list[str] | None = None) -> int:
         description="Проверка игровой физики гайдов Стандарта и Вольного (без LLM).",
     )
     parser.add_argument("file", help="файл статьи (Markdown/TXT)")
-    parser.add_argument("--cards", required=True,
-                        help="cards.json или cards.collectible.json HearthstoneJSON (ruRU или all)")
-    parser.add_argument("--deckcode", action="append", default=[],
-                        help="дек-код, если его нет в тексте (можно несколько)")
+    parser.add_argument(
+        "--cards",
+        required=True,
+        help="cards.json или cards.collectible.json HearthstoneJSON (ruRU или all)",
+    )
+    parser.add_argument(
+        "--deckcode",
+        action="append",
+        default=[],
+        help="дек-код, если его нет в тексте (можно несколько)",
+    )
     args = parser.parse_args(argv)
     text = Path(args.file).read_text(encoding="utf-8")
     findings = check_ladder_mechanics(text, load_cards(args.cards), args.deckcode)

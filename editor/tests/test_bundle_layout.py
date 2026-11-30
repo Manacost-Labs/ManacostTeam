@@ -31,7 +31,9 @@ BODY = (
 )
 
 
-def article(*, intro=INTRO, panel=PANEL, links=LINKS, body=BODY, title="# Первый ход на Полях сражений\n\n"):
+def article(
+    *, intro=INTRO, panel=PANEL, links=LINKS, body=BODY, title="# Первый ход на Полях сражений\n\n"
+):
     return title + intro + panel + "\n" + links + "\n" + body
 
 
@@ -78,7 +80,9 @@ def test_links_before_update_panel_are_an_error():
 
 
 def test_links_panel_before_update_panel_is_an_error():
-    links_panel = "[su_panel]\n[Больше гайдов по Полям сражений](https://hs-manacost.ru/bg/)\n[/su_panel]\n\n"
+    links_panel = (
+        "[su_panel]\n[Больше гайдов по Полям сражений](https://hs-manacost.ru/bg/)\n[/su_panel]\n\n"
+    )
     codes, _ = check(article(intro=INTRO + links_panel))
     assert codes == {"bundle.panel_order"}
 
@@ -103,18 +107,32 @@ def test_links_without_update_panel_are_not_checked_for_order():
 
 @pytest.mark.parametrize(
     "gallery",
-    ['[gallery columns="4" ids="1,2,3,4"]', "[gallery ids='1,2,3,4,5' columns='5']",
-     "[gallery columns=6 ids=1,2,3,4,5,6]", "[gallery columns=»4″ ids=»1,2,3,4″]"],
+    [
+        '[gallery columns="4" ids="1,2,3,4"]',
+        "[gallery ids='1,2,3,4,5' columns='5']",
+        "[gallery columns=6 ids=1,2,3,4,5,6]",
+        "[gallery columns=»4″ ids=»1,2,3,4″]",
+    ],
 )
 def test_more_than_three_cards_in_a_row_is_an_error(gallery):
-    codes, _ = check(article(body=BODY.replace('[gallery columns="3" size="medium" ids="101,102,103"]', gallery)))
+    codes, _ = check(
+        article(body=BODY.replace('[gallery columns="3" size="medium" ids="101,102,103"]', gallery))
+    )
     assert codes == {"bundle.gallery_columns"}
 
 
-@pytest.mark.parametrize("gallery", ['[gallery columns="1" ids="1"]', '[gallery columns="2" ids="1,2"]',
-                                     '[gallery ids="1,2,3,4,5,6"]'])
+@pytest.mark.parametrize(
+    "gallery",
+    [
+        '[gallery columns="1" ids="1"]',
+        '[gallery columns="2" ids="1,2"]',
+        '[gallery ids="1,2,3,4,5,6"]',
+    ],
+)
 def test_three_or_fewer_columns_pass(gallery):
-    codes, _ = check(article(body=BODY.replace('[gallery columns="3" size="medium" ids="101,102,103"]', gallery)))
+    codes, _ = check(
+        article(body=BODY.replace('[gallery columns="3" size="medium" ids="101,102,103"]', gallery))
+    )
     assert "bundle.gallery_columns" not in codes
 
 
@@ -155,9 +173,7 @@ OLD_TIERLIST_TOP = (
     "Почти у каждого есть любимые 1-е дропы, которые вы берете на автомате. Но куда полезнее знать, "
     "кого брать на первый ход, если в таверну зашли непривычные или слабые варианты.\n\n"
     "Конечно, выбор зависит от силы героя, доступных типов существ, заклинания в таверне и первого "
-    "соперника.\n\n"
-    + PANEL
-    + "\n## Изменения в 14-м сезоне\n\n"
+    "соперника.\n\n" + PANEL + "\n## Изменения в 14-м сезоне\n\n"
     "**Обратите внимание**\n"
     "[su_panel]\nНаги временно покинули игру.\n[/su_panel]\n\n"
     '[gallery columns="4" ids="1,2,3,4"]\n'

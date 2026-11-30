@@ -54,7 +54,11 @@ def test_opt_in_language_examples_reach_only_author_task(tmp_path):
     state["stage"] = "draft"
     state["artifacts"].pop("draft")
     state["artifacts"].pop("deletion_pass", None)
-    state["history"] = [receipt for receipt in state["history"] if receipt["stage"] not in {"draft", "deletion_pass"}]
+    state["history"] = [
+        receipt
+        for receipt in state["history"]
+        if receipt["stage"] not in {"draft", "deletion_pass"}
+    ]
     state_path.write_text(json.dumps(state))
     old_state = state_path.read_bytes()
     baseline = next_task(run)
@@ -202,21 +206,41 @@ def handoff():
 def complete_deletion(run):
     task = next_task(run)
     if task["stage"] == "deletion_pass":
-        submit(run, stage="deletion_pass", artifact=write(run.parent, "cut.json", {
-            "article_sha256": task["article_sha256"], "deletions": [],
-            "unchanged_reason": "Синтетический условный совет нужен читателю.",
-        }))
+        submit(
+            run,
+            stage="deletion_pass",
+            artifact=write(
+                run.parent,
+                "cut.json",
+                {
+                    "article_sha256": task["article_sha256"],
+                    "deletions": [],
+                    "unchanged_reason": "Синтетический условный совет нужен читателю.",
+                },
+            ),
+        )
 
 
 def prepared(tmp_path):
     run = tmp_path / "run"
     init_run(run, brief="Гайд", patch="test", profile="guide", shortcodes="off")
-    configure_context(run, artifact=write(tmp_path, "task-context.json", {
-        "schema_version": 1, "profile": "guide",
-        "article_plan": article_plan(),
-        "requirements": [{"id": "conditions", "instruction": "Сохрани условие и исключение."}],
-        "style_examples": [], "style_note": "Одно предложение в тесте, сравнение стиля не требуется.",
-    }))
+    configure_context(
+        run,
+        artifact=write(
+            tmp_path,
+            "task-context.json",
+            {
+                "schema_version": 1,
+                "profile": "guide",
+                "article_plan": article_plan(),
+                "requirements": [
+                    {"id": "conditions", "instruction": "Сохрани условие и исключение."}
+                ],
+                "style_examples": [],
+                "style_note": "Одно предложение в тесте, сравнение стиля не требуется.",
+            },
+        ),
+    )
     rows = [
         {
             "id": "one",
@@ -268,7 +292,10 @@ def reviews(run):
     literary = {
         **hashes,
         "owner_checks": rubric(candidate),
-        "genre_review": {**genre_assignment(candidate, context), "reason": "Синтетический пример; образцы проверены."},
+        "genre_review": {
+            **genre_assignment(candidate, context),
+            "reason": "Синтетический пример; образцы проверены.",
+        },
         "status": "pass",
         "dimensions": dict.fromkeys(
             ("usefulness", "coherence", "natural_russian", "author_voice"), "pass"
@@ -285,15 +312,27 @@ def reviews(run):
         "whole_article_checked": True,
     }
     if "author_context_sha256" in task:
-        literary["structure_review"] = structure_assessment(Path(task["inputs"]["draft"]).read_text(encoding="utf-8"))
+        literary["structure_review"] = structure_assessment(
+            Path(task["inputs"]["draft"]).read_text(encoding="utf-8")
+        )
         literary["plan_checks"] = [
-            {"id": row["id"], "block_ids": ["b001"], "status": "clear", "reason": "Synthetic answer covers the planned question."}
+            {
+                "id": row["id"],
+                "block_ids": ["b001"],
+                "status": "clear",
+                "reason": "Synthetic answer covers the planned question.",
+            }
             for row in task["author_context"].get("article_plan", {}).get("sections", [])
         ]
         for report in (factual, literary):
             report["author_context_sha256"] = task["author_context_sha256"]
         literary["requirement_checks"] = [
-            {"id": row["id"], "status": "met", "quote": TEXT, "reason": "Тестовый совет сохраняет условие и исключение."}
+            {
+                "id": row["id"],
+                "status": "met",
+                "quote": TEXT,
+                "reason": "Тестовый совет сохраняет условие и исключение.",
+            }
             for row in task["author_context"]["requirements"]
         ]
         literary["style_checks"] = []
@@ -398,7 +437,11 @@ def test_historical_receipts_remain_readable_but_cannot_authorize_new_export(tmp
     state_path.write_text(json.dumps(state), encoding="utf-8")
     fact, literary = reviews(run)
     for report in (fact, literary):
-        for field in (() if version == 3 else ("practice_checks", "logic_checks", "preservation_checks", "source_checks")):
+        for field in (
+            ()
+            if version == 3
+            else ("practice_checks", "logic_checks", "preservation_checks", "source_checks")
+        ):
             report.pop(field, None)
     assert not submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))[
         "blocked"
@@ -469,8 +512,13 @@ def test_craft_guidance_reaches_applicable_stages_without_changing_evidence(tmp_
     assert repair["craft_guidance"]["role"] == "write"
     assert repair["chapter_brief"] == packet
     expected = {
-        "substance", "advice_basis", "genre", "plain_language",
-        "boards", "owner_corrections", "delivery",
+        "substance",
+        "advice_basis",
+        "genre",
+        "plain_language",
+        "boards",
+        "owner_corrections",
+        "delivery",
     }
     for current in (task, repair):
         checks = current["craft_guidance"]["reader_quality_checks"]
@@ -579,15 +627,31 @@ def test_shared_handoff_metadata_survives_saved_receipts_and_next_task(tmp_path)
     h = fixture["handoff"]
     run = tmp_path / "run"
     init_run(run, brief=h["brief"], patch=h["patch"], profile=h["style_profile"], shortcodes="off")
-    configure_context(run, artifact=write(tmp_path, "context.json", {
-        "schema_version": 1, "profile": h["style_profile"],
-        "article_plan": {**article_plan(), "sections": [{
-            **article_plan()["sections"][0],
-            "claim_ids": list({key for row in h["chapters"] for key in row["required_claim_ids"]}),
-        }]},
-        "requirements": [{"id": "scope", "instruction": "Preserve source scope."}],
-        "style_examples": [], "style_note": "Metadata transport fixture only.",
-    }))
+    configure_context(
+        run,
+        artifact=write(
+            tmp_path,
+            "context.json",
+            {
+                "schema_version": 1,
+                "profile": h["style_profile"],
+                "article_plan": {
+                    **article_plan(),
+                    "sections": [
+                        {
+                            **article_plan()["sections"][0],
+                            "claim_ids": list(
+                                {key for row in h["chapters"] for key in row["required_claim_ids"]}
+                            ),
+                        }
+                    ],
+                },
+                "requirements": [{"id": "scope", "instruction": "Preserve source scope."}],
+                "style_examples": [],
+                "style_note": "Metadata transport fixture only.",
+            },
+        ),
+    )
     text = fixture["source_text"]
     rows = [
         {
@@ -1029,18 +1093,40 @@ def test_draft_stage_exposes_plan_density_and_blocks_bloated_water_and_hollow_se
     init_run(run, brief="Гайд", patch="test", profile="guide", shortcodes="off")
     hollow_plan = article_plan()
     hollow_plan["sections"].append(
-        {"id": "water", "question": "Вода?", "contribution": "Пересказ.", "depends_on": ["decision"], "claim_ids": []}
+        {
+            "id": "water",
+            "question": "Вода?",
+            "contribution": "Пересказ.",
+            "depends_on": ["decision"],
+            "claim_ids": [],
+        }
     )
-    configure_context(run, artifact=write(tmp_path, "ctx.json", {
-        "schema_version": 1, "profile": "guide",
-        "article_plan": hollow_plan,
-        "requirements": [{"id": "conditions", "instruction": "Сохрани условие."}],
-        "style_examples": [], "style_note": "Тест плотности.",
-    }))
-    rows = [{
-        "id": "one", "source": "mcp", "url": "https://example.org/guide", "text": TEXT,
-        "access": "full", "sha256": hashlib.sha256(TEXT.encode()).hexdigest(), "retrieved_at": "2026-10-10T12:00:00Z",
-    }]
+    configure_context(
+        run,
+        artifact=write(
+            tmp_path,
+            "ctx.json",
+            {
+                "schema_version": 1,
+                "profile": "guide",
+                "article_plan": hollow_plan,
+                "requirements": [{"id": "conditions", "instruction": "Сохрани условие."}],
+                "style_examples": [],
+                "style_note": "Тест плотности.",
+            },
+        ),
+    )
+    rows = [
+        {
+            "id": "one",
+            "source": "mcp",
+            "url": "https://example.org/guide",
+            "text": TEXT,
+            "access": "full",
+            "sha256": hashlib.sha256(TEXT.encode()).hexdigest(),
+            "retrieved_at": "2026-10-10T12:00:00Z",
+        }
+    ]
     submit(run, stage="sources", artifact=write(tmp_path, "sources.json", rows))
     submit(run, stage="research", artifact=write(tmp_path, "handoff.json", handoff()))
     task = next_task(run)
@@ -1050,12 +1136,21 @@ def test_draft_stage_exposes_plan_density_and_blocks_bloated_water_and_hollow_se
     with pytest.raises(ValueError, match="density blocker"):
         submit(run, stage="draft", artifact=write(tmp_path, "draft.md", TEXT))
 
-    configure_context(run, artifact=write(tmp_path, "ctx-ok.json", {
-        "schema_version": 1, "profile": "guide",
-        "article_plan": article_plan(),
-        "requirements": [{"id": "conditions", "instruction": "Сохрани условие."}],
-        "style_examples": [], "style_note": "Тест плотности.",
-    }))
+    configure_context(
+        run,
+        artifact=write(
+            tmp_path,
+            "ctx-ok.json",
+            {
+                "schema_version": 1,
+                "profile": "guide",
+                "article_plan": article_plan(),
+                "requirements": [{"id": "conditions", "instruction": "Сохрани условие."}],
+                "style_examples": [],
+                "style_note": "Тест плотности.",
+            },
+        ),
+    )
     ok_task = next_task(run)
     assert ok_task["plan_density"]["status"] == "ok"
     assert "Бюджет объёма" in ok_task["instructions"]

@@ -7,7 +7,8 @@ import json
 import markers
 import pytest
 
-from editorteam import profiles, publication_bundle as pb, rules
+from editorteam import profiles, rules
+from editorteam import publication_bundle as pb
 from editorteam.cli import main as cli_main
 
 TIERLIST = """# Лучшие и худшие тир-1 существа на Полях сражений
@@ -188,7 +189,12 @@ SHORTCODES = (
 )
 CATALOG = {
     "cards": [
-        {"name": "Подозрительный надзиратель", "id": "BG_001", "formats": ["battlegrounds"], "types": ["Pirate"]},
+        {
+            "name": "Подозрительный надзиратель",
+            "id": "BG_001",
+            "formats": ["battlegrounds"],
+            "types": ["Pirate"],
+        },
         {"name": "Дикий клыкарь", "id": "BG_002", "formats": ["battlegrounds"], "types": ["Beast"]},
         {"name": "Огненный шар", "id": "CS2_029", "formats": ["standard", "wild"]},
     ]
@@ -202,8 +208,10 @@ def _seo(**overrides):
         "focus_keyword": "1-е дропы",
         "answer": '[hs_bg id="BG_001"]Подозрительный надзиратель[/hs_bg] держит стол на первом ходу.',
         "faq": [
-            {"question": "Кого брать первым?",
-             "answer": '[hs_bg id="BG_002"]Дикий клыкарь[/hs_bg] растёт от каждого Зверя.'},
+            {
+                "question": "Кого брать первым?",
+                "answer": '[hs_bg id="BG_002"]Дикий клыкарь[/hs_bg] растёт от каждого Зверя.',
+            },
         ],
         "schema_type": "article",
         "article_sha256": pb.article_digest(ARTICLE),
@@ -228,7 +236,9 @@ def bundle(tmp_path):
         paths["catalog"].write_text(json.dumps(CATALOG, ensure_ascii=False), encoding="utf-8")
         if context is not None:
             paths["author_context"] = tmp_path / "author-context.json"
-            paths["author_context"].write_text(json.dumps(context, ensure_ascii=False), encoding="utf-8")
+            paths["author_context"].write_text(
+                json.dumps(context, ensure_ascii=False), encoding="utf-8"
+            )
         return paths
 
     return write
@@ -236,8 +246,13 @@ def bundle(tmp_path):
 
 def _verify(paths, **extra):
     return pb.verify(
-        paths["article"], shortcodes=paths["shortcodes"], seo=paths["seo"], catalog=paths["catalog"],
-        author_context=paths.get("author_context"), game_format="battlegrounds", **extra,
+        paths["article"],
+        shortcodes=paths["shortcodes"],
+        seo=paths["seo"],
+        catalog=paths["catalog"],
+        author_context=paths.get("author_context"),
+        game_format="battlegrounds",
+        **extra,
     )
 
 
@@ -285,15 +300,22 @@ def test_missing_indexpilot_fields(bundle):
 
 
 def test_hs_card_instead_of_hs_bg_in_battlegrounds(bundle):
-    wrong = SHORTCODES.replace('[hs_bg id="BG_002"]Дикий клыкарь[/hs_bg]',
-                               '[hs_card id="BG_002"]Дикий клыкарь[/hs_card]')
+    wrong = SHORTCODES.replace(
+        '[hs_bg id="BG_002"]Дикий клыкарь[/hs_bg]', '[hs_card id="BG_002"]Дикий клыкарь[/hs_card]'
+    )
     report = _verify(bundle(shortcodes=wrong))
     assert report.codes() == {"shortcode_wrong_tag"}
 
 
 def test_hs_card_inside_seo_faq_in_battlegrounds(bundle):
-    seo = _seo(faq=[{"question": "Кого брать?",
-                     "answer": '[hs_card id="BG_002"]Дикий клыкарь[/hs_card] растёт от Зверей.'}])
+    seo = _seo(
+        faq=[
+            {
+                "question": "Кого брать?",
+                "answer": '[hs_card id="BG_002"]Дикий клыкарь[/hs_card] растёт от Зверей.',
+            }
+        ]
+    )
     report = _verify(bundle(seo=seo))
     assert report.codes() == {"shortcode_wrong_tag"}
     assert report.errors[0].field == "faq[1].answer"
@@ -302,41 +324,78 @@ def test_hs_card_inside_seo_faq_in_battlegrounds(bundle):
 @pytest.mark.parametrize(
     ("broken", "code"),
     [
-        ('[hs_bg id="BG_001"]Подозрительный надзиратель держит стол на первом ходу.\n', "shortcode_unbalanced"),
-        ('[hs_bg id="BG_001"][hs_bg id="BG_002"]Подозрительный надзиратель[/hs_bg][/hs_bg] держит стол'
-         ' на первом ходу.\n', "shortcode_nested"),
-        ('Подозрительный надзиратель[hs_bg id="BG_001"] [/hs_bg] держит стол на первом ходу.\n', "shortcode_empty"),
-        ('[hs_bg id="BG_404"]Подозрительный надзиратель[/hs_bg] держит стол на первом ходу.\n',
-         "shortcode_unknown_id"),
-        ('[hs_bg id="CS2_029"]Подозрительный надзиратель[/hs_bg] держит стол на первом ходу.\n',
-         "shortcode_wrong_format"),
+        (
+            '[hs_bg id="BG_001"]Подозрительный надзиратель держит стол на первом ходу.\n',
+            "shortcode_unbalanced",
+        ),
+        (
+            '[hs_bg id="BG_001"][hs_bg id="BG_002"]Подозрительный надзиратель[/hs_bg][/hs_bg] держит стол'
+            " на первом ходу.\n",
+            "shortcode_nested",
+        ),
+        (
+            'Подозрительный надзиратель[hs_bg id="BG_001"] [/hs_bg] держит стол на первом ходу.\n',
+            "shortcode_empty",
+        ),
+        (
+            '[hs_bg id="BG_404"]Подозрительный надзиратель[/hs_bg] держит стол на первом ходу.\n',
+            "shortcode_unknown_id",
+        ),
+        (
+            '[hs_bg id="CS2_029"]Подозрительный надзиратель[/hs_bg] держит стол на первом ходу.\n',
+            "shortcode_wrong_format",
+        ),
     ],
 )
 def test_shortcode_integrity(bundle, broken, code):
     lines = SHORTCODES.splitlines(keepends=True)
     lines[2] = broken
     if code == "shortcode_empty":
-        article = ARTICLE.replace("Подозрительный надзиратель держит", "Подозрительный надзиратель  держит")
-        paths = bundle(article=article, shortcodes="".join(lines),
-                       seo=_seo(article_sha256=pb.article_digest(article)))
+        article = ARTICLE.replace(
+            "Подозрительный надзиратель держит", "Подозрительный надзиратель  держит"
+        )
+        paths = bundle(
+            article=article,
+            shortcodes="".join(lines),
+            seo=_seo(article_sha256=pb.article_digest(article)),
+        )
     else:
         paths = bundle(shortcodes="".join(lines))
     assert code in _verify(paths).codes()
 
 
 def test_forbidden_literal_in_seo_faq(bundle):
-    context = {"requirements": [{"id": "types", "instruction": "Только «типы существ».",
-                                 "forbidden_literals": ["племя"]}]}
-    seo = _seo(faq=[{"question": "Какое племя сильнее?",
-                     "answer": "Пиратское племя сильнее остальных на первом ходу."}])
+    context = {
+        "requirements": [
+            {
+                "id": "types",
+                "instruction": "Только «типы существ».",
+                "forbidden_literals": ["племя"],
+            }
+        ]
+    }
+    seo = _seo(
+        faq=[
+            {
+                "question": "Какое племя сильнее?",
+                "answer": "Пиратское племя сильнее остальных на первом ходу.",
+            }
+        ]
+    )
     report = _verify(bundle(seo=seo, context=context))
     assert report.codes() == {"forbidden_literal"}
     assert {i.field for i in report.errors} == {"faq[1].question", "faq[1].answer"}
 
 
 def test_lobby_tautology_in_seo_faq(bundle):
-    seo = _seo(faq=[{"question": "Когда брать Дикого клыкаря?",
-                     "answer": 'Этот Зверь хорош в лобби со Зверями.'}])
+    seo = _seo(
+        faq=[
+            {
+                "question": "Когда брать Дикого клыкаря?",
+                "answer": "Этот Зверь хорош в лобби со Зверями.",
+            }
+        ]
+    )
     report = _verify(bundle(seo=seo))
     assert report.codes() == {"lobby_tautology"}
 
@@ -360,8 +419,14 @@ def test_stamp_seo_then_pack(bundle, tmp_path):
     paths["shortcodes"].write_text(SHORTCODES + "Ещё строка.\n", encoding="utf-8")
 
     out = tmp_path / "bundle"
-    report, manifest = pb.pack(paths["article"], out, shortcodes=paths["shortcodes"], seo=paths["seo"],
-                               catalog=paths["catalog"], game_format="battlegrounds")
+    report, manifest = pb.pack(
+        paths["article"],
+        out,
+        shortcodes=paths["shortcodes"],
+        seo=paths["seo"],
+        catalog=paths["catalog"],
+        game_format="battlegrounds",
+    )
     assert manifest is None and report.codes() == {"seo_hash_missing"}
     assert not out.exists()
 
@@ -369,8 +434,15 @@ def test_stamp_seo_then_pack(bundle, tmp_path):
     stamped = json.loads(paths["seo"].read_text(encoding="utf-8"))
     assert stamped["article_sha256"] == pb.article_digest(edited)
 
-    report, manifest = pb.pack(paths["article"], out, shortcodes=paths["shortcodes"], seo=paths["seo"],
-                               catalog=paths["catalog"], game_format="battlegrounds", slug="pervye-dropy")
+    report, manifest = pb.pack(
+        paths["article"],
+        out,
+        shortcodes=paths["shortcodes"],
+        seo=paths["seo"],
+        catalog=paths["catalog"],
+        game_format="battlegrounds",
+        slug="pervye-dropy",
+    )
     assert report.ok, report.to_dict()
     assert sorted(p.name for p in out.iterdir()) == sorted(pb.BUNDLE_NAMES)
     on_disk = json.loads((out / pb.MANIFEST_NAME).read_text(encoding="utf-8"))
@@ -378,15 +450,31 @@ def test_stamp_seo_then_pack(bundle, tmp_path):
     assert on_disk["files"]["article.md"]["sha256"] == pb.article_digest(edited)
     assert set(on_disk["files"]) == {"article.md", "article-shortcodes.md", "seo.json"}
     # повторная сборка в существующий каталог тоже проходит
-    report, manifest = pb.pack(paths["article"], out, shortcodes=paths["shortcodes"], seo=paths["seo"],
-                               game_format="battlegrounds")
+    report, manifest = pb.pack(
+        paths["article"],
+        out,
+        shortcodes=paths["shortcodes"],
+        seo=paths["seo"],
+        game_format="battlegrounds",
+    )
     assert report.ok and manifest is not None
 
 
 def test_cli_verify_exit_codes(bundle, capsys):
     paths = bundle()
-    argv = ["verify", "--article", str(paths["article"]), "--shortcodes", str(paths["shortcodes"]),
-            "--seo", str(paths["seo"]), "--catalog", str(paths["catalog"]), "--format", "battlegrounds"]
+    argv = [
+        "verify",
+        "--article",
+        str(paths["article"]),
+        "--shortcodes",
+        str(paths["shortcodes"]),
+        "--seo",
+        str(paths["seo"]),
+        "--catalog",
+        str(paths["catalog"]),
+        "--format",
+        "battlegrounds",
+    ]
     assert pb.main(argv) == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
     paths["article"].write_text(ARTICLE + "Правка.\n", encoding="utf-8")

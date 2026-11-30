@@ -116,9 +116,7 @@ SURVIVORSHIP_NOTE = (
     "отражать выживание стола, а не силу самой карты. Проверяйте вывод ходом покупки "
     "и разборами сильных игроков."
 )
-LABEL_CROWD_TRAP = (
-    "популярность не ниже p75 тира, но среднее место с существом хуже, чем без него"
-)
+LABEL_CROWD_TRAP = "популярность не ниже p75 тира, но среднее место с существом хуже, чем без него"
 LABEL_EARLY_TEMPO = (
     f"выигрывает бои (combat winrate ≥ {EARLY_TEMPO_MIN_COMBAT_WINRATE:g}%), "
     f"но impact ≤ {EARLY_TEMPO_MAX_IMPACT:g}"
@@ -222,7 +220,11 @@ def _manifest_urls(directory: Path) -> dict[str, str]:
         return {}
     urls = {}
     for row in manifest.get("files", []) if isinstance(manifest, dict) else []:
-        if isinstance(row, dict) and isinstance(row.get("name"), str) and isinstance(row.get("url"), str):
+        if (
+            isinstance(row, dict)
+            and isinstance(row.get("name"), str)
+            and isinstance(row.get("url"), str)
+        ):
             urls[row["name"]] = row["url"]
     return urls
 
@@ -429,7 +431,9 @@ def _has_stats(row: dict) -> bool:
     )
 
 
-def battlegrounds_insights(rows: list[dict], tavern_tier: int | None) -> tuple[dict, dict, list[str]]:
+def battlegrounds_insights(
+    rows: list[dict], tavern_tier: int | None
+) -> tuple[dict, dict, list[str]]:
     insights = {key: [] for key in INSIGHT_KEYS}
     warnings: list[str] = []
     tiers = sorted({row["tavern_tier"] for row in rows if isinstance(row["tavern_tier"], int)})
@@ -471,7 +475,11 @@ def battlegrounds_insights(rows: list[dict], tavern_tier: int | None) -> tuple[d
         )
         for row in ranked:
             rank = rank_of[row["card_id"]]
-            if p75 is not None and row["popularity"] >= p75 and row["impact"] <= CROWD_TRAP_MAX_IMPACT:
+            if (
+                p75 is not None
+                and row["popularity"] >= p75
+                and row["impact"] <= CROWD_TRAP_MAX_IMPACT
+            ):
                 insights["crowd_traps"].append(_minion_record(row, LABEL_CROWD_TRAP, rank))
             if (
                 row["combat_winrate"] >= EARLY_TEMPO_MIN_COMBAT_WINRATE
@@ -791,7 +799,9 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--mode", choices=MODES, required=True)
-    parser.add_argument("--tavern-tier", type=int, help="только существа этого уровня таверны (1–7)")
+    parser.add_argument(
+        "--tavern-tier", type=int, help="только существа этого уровня таверны (1–7)"
+    )
     parser.add_argument(
         "--from", dest="source_dir", help="каталог stats-bundle с сохранёнными JSON (без сети)"
     )

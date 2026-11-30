@@ -820,7 +820,8 @@ def _distinct_cards(unit: list[Sentence]) -> list[str]:
     cards = list(dict.fromkeys(m.card for s in unit for m in s.mentions))
     words = {card: set(_WORD.findall(card.lower())) for card in cards}
     return [
-        card for card in cards
+        card
+        for card in cards
         if not any(other != card and words[card] < words[other] for other in cards)
     ]
 

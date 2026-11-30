@@ -72,7 +72,8 @@ def audit(args) -> int:
             args.mode,
             args.evidence_requested,
             author_context=_author_context(Path(args.author_context), selected["profile"])
-            if getattr(args, "author_context", None) else None,
+            if getattr(args, "author_context", None)
+            else None,
         )
         report = Report(document=str(args.file), profile=result["profile"])
         result["document"] = str(args.file)
@@ -142,7 +143,9 @@ def _audit_report(text: str, document: str, args, author_context: dict | None = 
     # маркеры шаблона
     if profile.enabled("markers"):
         markers = C.sibling("markers")
-        for hit in rules.filter_marker_hits(markers.scan(text, markers.load_patterns()), text, profile):
+        for hit in rules.filter_marker_hits(
+            markers.scan(text, markers.load_patterns()), text, profile
+        ):
             sev = "review"
             report.add(
                 Finding(
@@ -452,7 +455,11 @@ def _owner_checks(text: str, profile, report: Report, author_context: dict | Non
                     "когда действуют; пустую оценку («ключевая», «незаменимая») убери, остальное начни по-разному",
                     line=hit["line"],
                     profile=profile.id,
-                    meta={"count": hit["count"], "scheme": hit["scheme"], "last_line": hit["last_line"]},
+                    meta={
+                        "count": hit["count"],
+                        "scheme": hit["scheme"],
+                        "last_line": hit["last_line"],
+                    },
                 )
             )
     if profile.enabled("owner_checks"):
@@ -501,7 +508,15 @@ def _owner_checks(text: str, profile, report: Report, author_context: dict | Non
                             profile=profile.id,
                             meta={
                                 k: hit[k]
-                                for k in ("kind", "term", "count", "per_1k", "ai_per_1k", "human_per_1k", "ratio")
+                                for k in (
+                                    "kind",
+                                    "term",
+                                    "count",
+                                    "per_1k",
+                                    "ai_per_1k",
+                                    "human_per_1k",
+                                    "ratio",
+                                )
                             },
                         )
                     )
@@ -585,9 +600,11 @@ def _owner_checks(text: str, profile, report: Report, author_context: dict | Non
                 suggestion="убрать пересказ; оставить, что из эффекта следует для решения",
                 line=hit["line"],
                 profile=profile.id,
-                meta={"card_text": hit["card_text"], "cover": hit["cover"], **(
-                    {"cards": hit["cards"]} if "cards" in hit else {}
-                )},
+                meta={
+                    "card_text": hit["card_text"],
+                    "cover": hit["cover"],
+                    **({"cards": hit["cards"]} if "cards" in hit else {}),
+                },
             )
         )
 
@@ -1280,9 +1297,7 @@ def _bg_card_lexicon():
         texts = {**CardParaphrase.load_texts(), **CardParaphrase.bg_texts_by_name(bg)}
         idx = cards.Index(list(texts), C.morph())
         skip = cards.NOT_CARDS | AMBIGUOUS_NAMES
-        _BG_LEXICON.extend(
-            [CardParaphrase.Lexicon(idx, texts, cards.corpus_common(idx), skip), bg]
-        )
+        _BG_LEXICON.extend([CardParaphrase.Lexicon(idx, texts, cards.corpus_common(idx), skip), bg])
     return _BG_LEXICON[0], _BG_LEXICON[1]
 
 
@@ -1378,9 +1393,7 @@ def owner_eval_cmd(args) -> int:
             game += [row["n"], *row["t"]]
         topic_ids = {doc_id for doc_id, _ in human_docs if doc_id.startswith("bg-")}
         slop = SlopCal.calibrate_slop(human_docs, ai_docs, game, C.morph(), topic_ids=topic_ids)
-        Owner.SLOP_FREQ.write_text(
-            json.dumps(slop, ensure_ascii=False, indent=1), encoding="utf-8"
-        )
+        Owner.SLOP_FREQ.write_text(json.dumps(slop, ensure_ascii=False, indent=1), encoding="utf-8")
         print(
             f"слоп-словарь: human={slop['human_docs']} ({slop['human_words']} слов), "
             f"ai={slop['ai_docs']} / {slop['ai_families']} семейств ({slop['ai_words']} слов), "
@@ -1396,9 +1409,14 @@ def owner_eval_cmd(args) -> int:
         return 2
     labeled = OwnerEval.is_labeled(folder)
     if not labeled and not OwnerEval.clean_files(folder):
-        print(f"owner-eval: в {folder} нет labels.json и хороших текстов (*.md, *.txt)", file=sys.stderr)
+        print(
+            f"owner-eval: в {folder} нет labels.json и хороших текстов (*.md, *.txt)",
+            file=sys.stderr,
+        )
         return 2
-    context = _author_context(Path(args.author_context), args.profile) if args.author_context else None
+    context = (
+        _author_context(Path(args.author_context), args.profile) if args.author_context else None
+    )
     options = _argparse.Namespace(
         profile=args.profile, strict=False, deep=False, mode="GUIDE", evidence_requested=False
     )
@@ -1457,7 +1475,10 @@ def reviewer_eval_cmd(args) -> int:
         return 0
     bridge_dir = ROOT / "tools"
     if not (bridge_dir / "cli_model_bridge.py").is_file():
-        print("reviewer-eval: нужен editor/tools/cli_model_bridge.py (полный репозиторий)", file=sys.stderr)
+        print(
+            "reviewer-eval: нужен editor/tools/cli_model_bridge.py (полный репозиторий)",
+            file=sys.stderr,
+        )
         return 2
     if str(bridge_dir) not in sys.path:
         sys.path.insert(0, str(bridge_dir))
@@ -1478,7 +1499,12 @@ def reviewer_eval_cmd(args) -> int:
 
     if mode == "pairwise":
         result = ReviewerEval.evaluate_pairwise(
-            folder, call, model=args.model or "", cache=cache, parallel=args.parallel, max_pairs=max_pairs
+            folder,
+            call,
+            model=args.model or "",
+            cache=cache,
+            parallel=args.parallel,
+            max_pairs=max_pairs,
         )
         delta = (
             ReviewerEval.compare_pairwise(result, json.loads(_read(Path(args.baseline))))
@@ -1488,24 +1514,35 @@ def reviewer_eval_cmd(args) -> int:
         if delta is not None:
             result["baseline_delta"] = delta
         if args.output:
-            Path(args.output).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+            Path(args.output).write_text(
+                json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         if args.format == "json":
             print(json.dumps(result, ensure_ascii=False, indent=2))
         else:
             print(ReviewerEval.render_pairwise(result, delta))
         return 0
 
-    context = _author_context(Path(args.author_context), args.profile) if args.author_context else None
+    context = (
+        _author_context(Path(args.author_context), args.profile) if args.author_context else None
+    )
     result = ReviewerEval.evaluate(
-        folder, call, runs=args.runs, model=args.model or "", context=context,
-        cache=cache, parallel=args.parallel,
+        folder,
+        call,
+        runs=args.runs,
+        model=args.model or "",
+        context=context,
+        cache=cache,
+        parallel=args.parallel,
     )
     delta = None
     if args.baseline:
         delta = ReviewerEval.compare(result, json.loads(_read(Path(args.baseline))))
         result["baseline_delta"] = delta
     if args.output:
-        Path(args.output).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        Path(args.output).write_text(
+            json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
     if args.format == "json":
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
@@ -1766,9 +1803,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="рецензент-модель (owner_checks или pairwise) на размеченных отклонениях владельца",
         parents=[common],
     )
-    rv.add_argument("dataset", help="папка с labels.json, versions/ и gold/ (или evals/pairs в режиме pairwise)")
-    rv.add_argument("--mode", choices=["single", "pairwise"], default="single", help="single — 10 категорий, pairwise — слепое парное сравнение")
-    rv.add_argument("--max-pairs", type=int, default=None, help="ограничить число пар в режиме pairwise")
+    rv.add_argument(
+        "dataset", help="папка с labels.json, versions/ и gold/ (или evals/pairs в режиме pairwise)"
+    )
+    rv.add_argument(
+        "--mode",
+        choices=["single", "pairwise"],
+        default="single",
+        help="single — 10 категорий, pairwise — слепое парное сравнение",
+    )
+    rv.add_argument(
+        "--max-pairs", type=int, default=None, help="ограничить число пар в режиме pairwise"
+    )
     rv.add_argument("--runs", type=int, default=1, help="повторов на текст (стабильность)")
     rv.add_argument("--model", default="", help="модель claude CLI; по умолчанию — модель CLI")
     rv.add_argument("--parallel", type=int, default=2, help="одновременных вызовов")

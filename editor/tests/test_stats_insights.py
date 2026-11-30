@@ -171,17 +171,38 @@ class TestRankSkillGaps:
 
     def test_contrast_tags_match_rounded_numbers(self):
         rows = {
-            "all": {"T": {"card_id": "T", "dbf_id": 1, "name": "Т", "name_en": "T",
-                          "trinket_type": "Greater", "pick_rate": 40.0, "avg_placement": 4.0,
-                          "games": 5000}},
-            "top_1_percent": {"T": {"card_id": "T", "dbf_id": 1, "name": "Т", "name_en": "T",
-                                    "trinket_type": "Greater", "pick_rate": 31.95,
-                                    "avg_placement": 3.0, "games": 500}},
+            "all": {
+                "T": {
+                    "card_id": "T",
+                    "dbf_id": 1,
+                    "name": "Т",
+                    "name_en": "T",
+                    "trinket_type": "Greater",
+                    "pick_rate": 40.0,
+                    "avg_placement": 4.0,
+                    "games": 5000,
+                }
+            },
+            "top_1_percent": {
+                "T": {
+                    "card_id": "T",
+                    "dbf_id": 1,
+                    "name": "Т",
+                    "name_en": "T",
+                    "trinket_type": "Greater",
+                    "pick_rate": 31.95,
+                    "avg_placement": 3.0,
+                    "games": 500,
+                }
+            },
         }
         # Второй аксессуар задаёт средние места срезов так, что сырой сдвиг T = 0.2999.
         rows["all"]["U"] = {**rows["all"]["T"], "card_id": "U", "avg_placement": 4.0}
-        rows["top_1_percent"]["U"] = {**rows["top_1_percent"]["T"], "card_id": "U",
-                                      "avg_placement": 2.4002}
+        rows["top_1_percent"]["U"] = {
+            **rows["top_1_percent"]["T"],
+            "card_id": "U",
+            "avg_placement": 2.4002,
+        }
         gaps, _ = si.trinket_skill_gaps(rows)
         t = next(g for g in gaps if g["card_id"] == "T")
         assert t["relative_placement_delta"] == 0.3
@@ -248,8 +269,16 @@ class TestFreshnessWarnings:
 class TestOfflineAndCli:
     def test_cli_from_dir_writes_stable_output(self, tmp_path):
         first, second = tmp_path / "a.json", tmp_path / "b.json"
-        argv = ["--mode", "battlegrounds", "--tavern-tier", "1", "--from", str(FIXTURES),
-                "--now", "2026-11-17T21:00:00Z"]
+        argv = [
+            "--mode",
+            "battlegrounds",
+            "--tavern-tier",
+            "1",
+            "--from",
+            str(FIXTURES),
+            "--now",
+            "2026-11-17T21:00:00Z",
+        ]
         assert si.main([*argv, "--output", str(first)]) == 0
         assert si.main([*argv, "--output", str(second)]) == 0
         assert first.read_bytes() == second.read_bytes()

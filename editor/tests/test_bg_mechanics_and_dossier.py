@@ -82,8 +82,19 @@ class TestLobbyTautology:
         assert codes("Заклинатель гнева сильнее в лобби без механизмов.") == []
 
     def test_dossier_card_is_used(self):
-        dossier = {"cards": [{"name_ru": "Тестовый мурлок", "type": "MINION", "races": ["MURLOC"], "techLevel": 3}]}
-        assert codes("Тестовый мурлок хорош в лобби с мурлоками.", dossier=dossier) == ["bg.lobby_tautology"]
+        dossier = {
+            "cards": [
+                {
+                    "name_ru": "Тестовый мурлок",
+                    "type": "MINION",
+                    "races": ["MURLOC"],
+                    "techLevel": 3,
+                }
+            ]
+        }
+        assert codes("Тестовый мурлок хорош в лобби с мурлоками.", dossier=dossier) == [
+            "bg.lobby_tautology"
+        ]
         assert codes("Тестовый мурлок хорош в лобби с мурлоками.") == []
 
 
@@ -109,7 +120,9 @@ class TestTurn2Curve:
         assert codes(text) == ["bg.turn2_curve"]
 
     def test_extra_gold_turns_2_4(self):
-        assert codes("С лишним золотом на 2–4-м ходу можно чаще обновлять таверну.") == ["bg.turn2_curve"]
+        assert codes("С лишним золотом на 2–4-м ходу можно чаще обновлять таверну.") == [
+            "bg.turn2_curve"
+        ]
         assert codes("Лишний золотой на 2-м ходу решает.") == ["bg.turn2_curve"]
 
     def test_economy_source_in_paragraph_allows_it(self):
@@ -130,7 +143,9 @@ class TestTokenZone:
         assert codes(text) == ["bg.token_zone_mismatch"]
 
     def test_summon_wording(self):
-        assert codes("Зоатроид при продаже призывает на стол щупальце 0/2.") == ["bg.token_zone_mismatch"]
+        assert codes("Зоатроид при продаже призывает на стол щупальце 0/2.") == [
+            "bg.token_zone_mismatch"
+        ]
 
     def test_corrected(self):
         assert codes("Продайте Зоатроида — щупальце 0/2 с Провокацией придет в руку.") == []
@@ -174,7 +189,9 @@ class TestUnlinkedPoolSpell:
     )
     def test_all_spells_with_expect(self, name, card_id):
         found = check_bg_mechanics(f"Возьмите {name}.", expect_shortcodes=True)
-        assert [(f["id"], f["meta"]["card_id"]) for f in found] == [("bg.unlinked_pool_spell", card_id)]
+        assert [(f["id"], f["meta"]["card_id"]) for f in found] == [
+            ("bg.unlinked_pool_spell", card_id)
+        ]
 
     def test_no_warning_without_expectation(self):
         assert codes("Банан в меню на 1-м ходу.") == []
@@ -226,7 +243,7 @@ def test_cli_exit_code_on_error(tmp_path, capsys):
 def test_finding_offsets_point_to_evidence():
     text = "Первая строка.\n\nДемоны — лучшее племя."
     finding = check_bg_mechanics(text)[0]
-    assert text[finding["start"]:finding["end"]] == "племя"
+    assert text[finding["start"] : finding["end"]] == "племя"
     assert finding["line"] == 3
 
 
@@ -234,9 +251,19 @@ def test_finding_offsets_point_to_evidence():
 
 
 def _minion(card_id, dbf, name, atk, hp, races, tier=1, text="", pool=True, **extra):
-    card = {"id": card_id, "dbfId": dbf, "name": name, "type": "MINION", "attack": atk,
-            "health": hp, "races": races, "techLevel": tier, "cost": 0, "text": text,
-            "set": "BATTLEGROUNDS"}
+    card = {
+        "id": card_id,
+        "dbfId": dbf,
+        "name": name,
+        "type": "MINION",
+        "attack": atk,
+        "health": hp,
+        "races": races,
+        "techLevel": tier,
+        "cost": 0,
+        "text": text,
+        "set": "BATTLEGROUNDS",
+    }
     if pool:
         card["isBattlegroundsPoolMinion"] = True
     card.update(extra)
@@ -244,62 +271,220 @@ def _minion(card_id, dbf, name, atk, hp, races, tier=1, text="", pool=True, **ex
 
 
 def _spell(card_id, dbf, name, text, tier=1):
-    return {"id": card_id, "dbfId": dbf, "name": name, "type": "BATTLEGROUND_SPELL",
-            "techLevel": tier, "cost": 1, "text": text, "isBattlegroundsPoolSpell": True,
-            "set": "BATTLEGROUNDS"}
+    return {
+        "id": card_id,
+        "dbfId": dbf,
+        "name": name,
+        "type": "BATTLEGROUND_SPELL",
+        "techLevel": tier,
+        "cost": 1,
+        "text": text,
+        "isBattlegroundsPoolSpell": True,
+        "set": "BATTLEGROUNDS",
+    }
 
 
 RU = [
-    _minion("BG31_149", 1, "Пузырьковый стрелок", 2, 3, ["MURLOC"],
-            text="[x]<b>Боевой клич:</b>\nполучает случайное\n <b>бонусное свойство</b>.",
-            battlegroundsPremiumDbfId=2),
-    _minion("BG31_149_G", 2, "Пузырьковый стрелок", 4, 6, ["MURLOC"], pool=False,
-            text="<b>Боевой клич:</b> получает 2 случайных <b>бонусных свойства</b>."),
-    _minion("BG36_200", 3, "Порхающий нетопырь", 1, 4, ["BEAST"], text="<b>Боевой раж:</b> призывает зверя 1/1."),
+    _minion(
+        "BG31_149",
+        1,
+        "Пузырьковый стрелок",
+        2,
+        3,
+        ["MURLOC"],
+        text="[x]<b>Боевой клич:</b>\nполучает случайное\n <b>бонусное свойство</b>.",
+        battlegroundsPremiumDbfId=2,
+    ),
+    _minion(
+        "BG31_149_G",
+        2,
+        "Пузырьковый стрелок",
+        4,
+        6,
+        ["MURLOC"],
+        pool=False,
+        text="<b>Боевой клич:</b> получает 2 случайных <b>бонусных свойства</b>.",
+    ),
+    _minion(
+        "BG36_200",
+        3,
+        "Порхающий нетопырь",
+        1,
+        4,
+        ["BEAST"],
+        text="<b>Боевой раж:</b> призывает зверя 1/1.",
+    ),
     _minion("BG36_200t", 4, "Нетопырь-добытчик", 1, 1, ["BEAST"], pool=False),
     _minion("BG36_200_G", 5, "Порхающий нетопырь", 2, 8, ["BEAST"], pool=False),
     _minion("BG36_200_Gt", 6, "Нетопырь-добытчик", 2, 2, ["BEAST"], pool=False),
     {"id": "BG36_200te", "dbfId": 7, "name": "Чары", "type": "ENCHANTMENT", "text": ""},
-    _minion("BG36_201", 8, "Затаившаяся лев-рыба", 2, 3, ["BEAST"], tier=2,
-            text="<b>Активация (2):</b> выберите карту в таверне, чтобы заменить ее на наживку."),
-    _minion("BG36_205", 9, "Наживка", 0, 1, ["BEAST"], tier=2, pool=False,
-            text="[x]<i>Не может получать характеристики</i>.\n<b>Предсмертный хрип:</b>\n"
-                 "уничтожившее наживку\nсущество получает +5/+5."),
-    _minion("BG36_205_G", 10, "Наживка", 0, 2, ["BEAST"], tier=2, pool=False,
-            text="<b>Предсмертный хрип:</b> уничтожившее наживку существо получает +10/+10."),
-    _minion("BG36_098", 11, "Зоатроид", 3, 2, ["ABERRATION"],
-            text="Когда вы продаете это существо, вы получаете щупальце 0/2 с <b>«Провокацией»</b>."),
-    _minion("BGFYM_002t", 12, "Чудовищное щупальце", 0, 2, ["ABERRATION"], pool=False, text="<b>Провокация</b>"),
-    _minion("BG20_100", 13, "Иглошкур-геомант", 2, 1, ["QUILBOAR"],
-            text="<b>Боевой клич:</b> вы получаете 2 <b>кровавых самоцвета</b>."),
-    {"id": "BG20_GEM", "dbfId": 14, "name": "Кровавый самоцвет", "type": "SPELL", "text": "Существо получает +1/+1."},
-    _minion("BGS_004", 15, "Заклинатель гнева", 1, 3, ["DEMON"], battlegroundsPremiumDbfId=16,
-            text="Когда вы разыгрываете демона, наносит 1 ед. урона вашему герою и получает +2/+2."),
-    _minion("TB_BaconUps_079", 16, "Заклинатель гнева", 2, 6, ["DEMON"], pool=False,
-            text="Когда вы разыгрываете демона, дважды наносит 1 ед. урона вашему герою."),
-    _minion("BG26_174", 17, "Дирижер душ", 4, 2, ["DEMON"], tier=2,
-            text="После того как ваш герой\n получает урон, этот урон\n отменяется."),
-    _minion("BG32_873", 18, "Пепельный осквернитель", 4, 8, ["DEMON"], tier=4,
-            text="После того как ваш герой получает урон, этот урон отменяется."),
-    _minion("BG99_999", 19, "Далекий демон", 9, 9, ["DEMON"], tier=6,
-            text="После того как ваш герой получает урон, этот урон отменяется."),
-    _minion("BG31_330", 20, "Зловещая пророчица", 2, 1, ["DEMON", "NAGA"],
-            text="<b>Боевой клич:</b> следующее заклинание таверны стоит на (1) меньше."),
+    _minion(
+        "BG36_201",
+        8,
+        "Затаившаяся лев-рыба",
+        2,
+        3,
+        ["BEAST"],
+        tier=2,
+        text="<b>Активация (2):</b> выберите карту в таверне, чтобы заменить ее на наживку.",
+    ),
+    _minion(
+        "BG36_205",
+        9,
+        "Наживка",
+        0,
+        1,
+        ["BEAST"],
+        tier=2,
+        pool=False,
+        text="[x]<i>Не может получать характеристики</i>.\n<b>Предсмертный хрип:</b>\n"
+        "уничтожившее наживку\nсущество получает +5/+5.",
+    ),
+    _minion(
+        "BG36_205_G",
+        10,
+        "Наживка",
+        0,
+        2,
+        ["BEAST"],
+        tier=2,
+        pool=False,
+        text="<b>Предсмертный хрип:</b> уничтожившее наживку существо получает +10/+10.",
+    ),
+    _minion(
+        "BG36_098",
+        11,
+        "Зоатроид",
+        3,
+        2,
+        ["ABERRATION"],
+        text="Когда вы продаете это существо, вы получаете щупальце 0/2 с <b>«Провокацией»</b>.",
+    ),
+    _minion(
+        "BGFYM_002t",
+        12,
+        "Чудовищное щупальце",
+        0,
+        2,
+        ["ABERRATION"],
+        pool=False,
+        text="<b>Провокация</b>",
+    ),
+    _minion(
+        "BG20_100",
+        13,
+        "Иглошкур-геомант",
+        2,
+        1,
+        ["QUILBOAR"],
+        text="<b>Боевой клич:</b> вы получаете 2 <b>кровавых самоцвета</b>.",
+    ),
+    {
+        "id": "BG20_GEM",
+        "dbfId": 14,
+        "name": "Кровавый самоцвет",
+        "type": "SPELL",
+        "text": "Существо получает +1/+1.",
+    },
+    _minion(
+        "BGS_004",
+        15,
+        "Заклинатель гнева",
+        1,
+        3,
+        ["DEMON"],
+        battlegroundsPremiumDbfId=16,
+        text="Когда вы разыгрываете демона, наносит 1 ед. урона вашему герою и получает +2/+2.",
+    ),
+    _minion(
+        "TB_BaconUps_079",
+        16,
+        "Заклинатель гнева",
+        2,
+        6,
+        ["DEMON"],
+        pool=False,
+        text="Когда вы разыгрываете демона, дважды наносит 1 ед. урона вашему герою.",
+    ),
+    _minion(
+        "BG26_174",
+        17,
+        "Дирижер душ",
+        4,
+        2,
+        ["DEMON"],
+        tier=2,
+        text="После того как ваш герой\n получает урон, этот урон\n отменяется.",
+    ),
+    _minion(
+        "BG32_873",
+        18,
+        "Пепельный осквернитель",
+        4,
+        8,
+        ["DEMON"],
+        tier=4,
+        text="После того как ваш герой получает урон, этот урон отменяется.",
+    ),
+    _minion(
+        "BG99_999",
+        19,
+        "Далекий демон",
+        9,
+        9,
+        ["DEMON"],
+        tier=6,
+        text="После того как ваш герой получает урон, этот урон отменяется.",
+    ),
+    _minion(
+        "BG31_330",
+        20,
+        "Зловещая пророчица",
+        2,
+        1,
+        ["DEMON", "NAGA"],
+        text="<b>Боевой клич:</b> следующее заклинание таверны стоит на (1) меньше.",
+    ),
     _minion("BG36_345", 21, "Подозрительный надзиратель", 3, 3, []),
     _spell("BG28_810", 22, "Монетка таверны", "Вы получаете 1 золотой."),
     _spell("BG28_897", 23, "Банан в меню", "Существо получает +2/+2."),
-    _spell("BG31_880", 24, "Флаг Альянса", "<b>Выберите эффект:</b>\nсущество получает +3/+1 или +1/+3."),
+    _spell(
+        "BG31_880",
+        24,
+        "Флаг Альянса",
+        "<b>Выберите эффект:</b>\nсущество получает +3/+1 или +1/+3.",
+    ),
     _spell("BG28_503", 25, "Укрепление", "Существо получает +3 к здоровью и <b>«Провокацию»</b>."),
     _spell("BG28_518", 26, "Выбор шеф-повара", "…", tier=2),
 ]
 EN = [
-    {"id": "BG31_149", "name": "Bubble Gunner", "text": "<b>Battlecry:</b> Gain a random <b>Bonus Keyword</b>."},
+    {
+        "id": "BG31_149",
+        "name": "Bubble Gunner",
+        "text": "<b>Battlecry:</b> Gain a random <b>Bonus Keyword</b>.",
+    },
     {"id": "BG36_200", "name": "Flittering Bat", "text": "<b>Rally:</b> Summon a 1/1 Beast."},
-    {"id": "BG36_201", "name": "Lurking Lionfish", "text": "<b>Activate (2):</b> Replace a card with Fishbait."},
-    {"id": "BG36_205", "name": "Fishbait", "text": "<b>Deathrattle:</b> The minion that destroyed this gets +5/+5."},
-    {"id": "BG36_098", "name": "Zoatroid", "text": "When you sell this, get a 0/2 Tentacle with <b>Taunt</b>."},
+    {
+        "id": "BG36_201",
+        "name": "Lurking Lionfish",
+        "text": "<b>Activate (2):</b> Replace a card with Fishbait.",
+    },
+    {
+        "id": "BG36_205",
+        "name": "Fishbait",
+        "text": "<b>Deathrattle:</b> The minion that destroyed this gets +5/+5.",
+    },
+    {
+        "id": "BG36_098",
+        "name": "Zoatroid",
+        "text": "When you sell this, get a 0/2 Tentacle with <b>Taunt</b>.",
+    },
     {"id": "BGFYM_002t", "name": "Monstrous Tentacle", "text": "<b>Taunt</b>"},
-    {"id": "BGS_004", "name": "Wrath Weaver", "text": "After you play a Demon, deal 1 damage to your hero."},
+    {
+        "id": "BGS_004",
+        "name": "Wrath Weaver",
+        "text": "After you play a Demon, deal 1 damage to your hero.",
+    },
     {"id": "BG28_810", "name": "Tavern Coin", "text": "Gain 1 Gold."},
 ]
 
@@ -328,8 +513,14 @@ class TestDossier:
 
     def test_bonus_keyword_pool(self):
         pool = entry("BG31_149")["bonus_keywords_pool_ru"]
-        assert pool == ["Божественный щит", "Перерождение", "Провокация",
-                        "Неистовство ветра", "Токсичность", "Маскировка"]
+        assert pool == [
+            "Божественный щит",
+            "Перерождение",
+            "Провокация",
+            "Неистовство ветра",
+            "Токсичность",
+            "Маскировка",
+        ]
         assert "bonus_keywords_pool_ru" not in entry("BG36_200")
 
     def test_prefix_tokens_skip_enchantments(self):
@@ -393,8 +584,10 @@ class TestDossier:
         assert result["missing"] == ["NOPE_1"]
 
     def test_never_uses_tribe_word(self):
-        dumped = json.dumps(dossier(tiers=[1, 2], include_spells=True, include_synergy_neighbors=True),
-                            ensure_ascii=False).lower()
+        dumped = json.dumps(
+            dossier(tiers=[1, 2], include_spells=True, include_synergy_neighbors=True),
+            ensure_ascii=False,
+        ).lower()
         assert "племя" not in dumped and "плем" not in dumped
 
     def test_shortcode_catalog(self):
@@ -402,7 +595,11 @@ class TestDossier:
         by_id = {c["id"]: c for c in catalog}
         for spell_id in ("BG28_810", "BG28_897", "BG31_880", "BG28_503"):
             assert by_id[spell_id]["formats"] == ["battlegrounds"]
-        assert by_id["BG28_810"] == {"id": "BG28_810", "name": "Монетка таверны", "formats": ["battlegrounds"]}
+        assert by_id["BG28_810"] == {
+            "id": "BG28_810",
+            "name": "Монетка таверны",
+            "formats": ["battlegrounds"],
+        }
         assert "BG31_149" in by_id and "BG31_149_G" not in by_id and "BG36_200t" not in by_id
         names = [c["name"] for c in catalog]
         assert len(names) == len(set(names))
@@ -410,8 +607,10 @@ class TestDossier:
     def test_shortcode_catalog_is_valid_for_wordpress(self):
         from editorteam.wordpress import Card, HearthstoneFormat, _validated_catalog
 
-        cards = [Card(c["name"], c["id"], frozenset({HearthstoneFormat.BATTLEGROUNDS}))
-                 for c in bg_dossier.build_shortcode_catalog(RU)]
+        cards = [
+            Card(c["name"], c["id"], frozenset({HearthstoneFormat.BATTLEGROUNDS}))
+            for c in bg_dossier.build_shortcode_catalog(RU)
+        ]
         assert _validated_catalog(cards)
 
     def test_cli(self, tmp_path, capsys):
@@ -426,8 +625,16 @@ class TestDossier:
 
 
 REPO = Path(__file__).resolve().parents[2]
-LOCAL_RU = Path(os.environ.get("BG_HSJSON_RU", REPO / "build/deck-guide-pilot/raza-dh-2026-11-10/cards-ruRU.json"))
-LOCAL_EN = Path(os.environ.get("BG_HSJSON_EN", REPO / "build/deck-guide-pilot/raza-dh-2026-11-10/cards-enUS.json"))
+LOCAL_RU = Path(
+    os.environ.get(
+        "BG_HSJSON_RU", REPO / "build/deck-guide-pilot/raza-dh-2026-11-10/cards-ruRU.json"
+    )
+)
+LOCAL_EN = Path(
+    os.environ.get(
+        "BG_HSJSON_EN", REPO / "build/deck-guide-pilot/raza-dh-2026-11-10/cards-enUS.json"
+    )
+)
 
 
 @lru_cache(maxsize=1)
@@ -435,11 +642,15 @@ def _local_snapshot():
     return bg_dossier.load_cards(LOCAL_RU), bg_dossier.load_cards(LOCAL_EN)
 
 
-@pytest.mark.skipif(not (LOCAL_RU.exists() and LOCAL_EN.exists()), reason="нет локального снимка hsjson")
+@pytest.mark.skipif(
+    not (LOCAL_RU.exists() and LOCAL_EN.exists()), reason="нет локального снимка hsjson"
+)
 def test_local_hsjson_snapshot():
     ru, en = _local_snapshot()
     result = bg_dossier.build_dossier(
-        ru, en, ids=["BG31_149", "BG36_200", "BG36_201", "BG36_098", "BGS_004"],
+        ru,
+        en,
+        ids=["BG31_149", "BG36_200", "BG36_201", "BG36_098", "BGS_004"],
         include_synergy_neighbors=True,
     )
     cards = {c["id"]: c for c in result["cards"]}
@@ -489,13 +700,18 @@ class TestSim:
         assert bg_sim.default_opponent_pool()["Razorfen Geomancer"]["gems"] == 2
         geo = bg_sim.make_minion("Razorfen Geomancer")
         assert (geo["atk"], geo["hp"]) == (4, 3)
-        assert [(bg_sim.make_minion("Иглошкур-геомант", gems=g)["atk"]) for g in (0, 1, 2)] == [2, 3, 4]
+        assert [(bg_sim.make_minion("Иглошкур-геомант", gems=g)["atk"]) for g in (0, 1, 2)] == [
+            2,
+            3,
+            4,
+        ]
 
     def test_glim_loses_to_geomancer_attacking_first(self):
         glim, geo = bg_sim.make_minion("Glim Guardian"), bg_sim.make_minion("Razorfen Geomancer")
         assert bg_sim.duel([glim], [geo], first="b", rng=random.Random(0)) == "b"
-        report = bg_sim.simulate_turn1("Glim Guardian", opponent_pool=["Razorfen Geomancer"],
-                                       first="opponent", trials=50)
+        report = bg_sim.simulate_turn1(
+            "Glim Guardian", opponent_pool=["Razorfen Geomancer"], first="opponent", trials=50
+        )
         assert report["by_opponent"]["Razorfen Geomancer"]["loss"] == 1.0
 
     def test_fixed_bubble_keyword_and_spell_buff(self):
@@ -513,9 +729,14 @@ class TestSim:
             bg_sim.simulate_turn1("Glim Guardian", buff=(-1, 0), trials=1)
 
     def test_cli_keyword_and_buff(self, capsys):
-        assert bg_sim.main(["--player", "Bubble Gunner", "--keyword", "reborn", "--trials", "20"]) == 0
+        assert (
+            bg_sim.main(["--player", "Bubble Gunner", "--keyword", "reborn", "--trials", "20"]) == 0
+        )
         assert json.loads(capsys.readouterr().out)[0]["keyword"] == "reborn"
-        assert bg_sim.main(["--player", "Зловещая пророчица", "--buff", "1", "3", "--trials", "20"]) == 0
+        assert (
+            bg_sim.main(["--player", "Зловещая пророчица", "--buff", "1", "3", "--trials", "20"])
+            == 0
+        )
         assert json.loads(capsys.readouterr().out)[0]["buff"] == [1, 3]
 
     def test_glim_rally_trades_when_attacking_first(self):
@@ -547,10 +768,18 @@ class TestSim:
         rider, busker = bg_sim.make_minion("Risen Rider"), bg_sim.make_minion("Southsea Busker")
         board = [rider]
         assert bg_sim.duel(board, [busker], first="b", rng=random.Random(0)) == "a"
-        assert (board[0]["atk"], board[0]["hp"], board[0]["taunt"], board[0]["reborn"]) == (2, 1, True, False)
+        assert (board[0]["atk"], board[0]["hp"], board[0]["taunt"], board[0]["reborn"]) == (
+            2,
+            1,
+            True,
+            False,
+        )
 
     def test_deathrattle_bonehead(self):
-        bonehead, weaver = bg_sim.make_minion("Harmless Bonehead"), bg_sim.make_minion("Wrath Weaver")
+        bonehead, weaver = (
+            bg_sim.make_minion("Harmless Bonehead"),
+            bg_sim.make_minion("Wrath Weaver"),
+        )
         board = [bonehead]
         bg_sim.resolve_attack(weaver, bonehead)
         bg_sim._cleanup(board)
@@ -564,12 +793,17 @@ class TestSim:
 
     def test_weights_select_single_opponent(self):
         report = bg_sim.simulate_turn1(
-            "Glim Guardian", trials=100, seed=3,
+            "Glim Guardian",
+            trials=100,
+            seed=3,
             weights={name: (1.0 if name == "Wrath Weaver" else 0.0) for name in bg_sim.TIER1},
         )
         assert report["overall"] == report["by_opponent"]["Wrath Weaver"]
 
     def test_cli(self, capsys):
-        assert bg_sim.main(["--player", "Razorfen Geomancer", "--gems", "0", "2", "--trials", "20"]) == 0
+        assert (
+            bg_sim.main(["--player", "Razorfen Geomancer", "--gems", "0", "2", "--trials", "20"])
+            == 0
+        )
         out = json.loads(capsys.readouterr().out)
         assert [r["gems"] for r in out] == [0, 2]

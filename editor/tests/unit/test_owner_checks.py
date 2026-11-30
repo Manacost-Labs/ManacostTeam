@@ -71,18 +71,55 @@ def test_shortcode_names_the_exact_battlegrounds_card(lex):
 
 def test_build_bg_maps_hero_to_power_and_minion_to_both_texts():
     raw = [
-        {"id": "BGX_HERO_1", "dbfId": 1, "name": "Герой", "set": "BATTLEGROUNDS",
-         "type": "HERO", "heroPowerDbfId": 2},
-        {"id": "BGX_HERO_1p", "dbfId": 2, "name": "Сила", "set": "BATTLEGROUNDS",
-         "type": "HERO_POWER", "text": "<b>Пассивный эффект:</b> раскапывает."},
-        {"id": "BGX_HERO_1_SKIN_A", "dbfId": 3, "name": "Герой", "set": "BATTLEGROUNDS",
-         "type": "HERO", "heroPowerDbfId": 2},
-        {"id": "BGX_5", "dbfId": 4, "name": "Звонарь", "set": "BATTLEGROUNDS", "type": "MINION",
-         "text": "Дает +1.", "battlegroundsPremiumDbfId": 5},
-        {"id": "BGX_5_G", "dbfId": 5, "name": "Звонарь", "set": "BATTLEGROUNDS",
-         "type": "MINION", "text": "Дает +2."},
-        {"id": "BGX_E", "dbfId": 6, "name": "Чары", "set": "BATTLEGROUNDS",
-         "type": "ENCHANTMENT", "text": "+1/+1."},
+        {
+            "id": "BGX_HERO_1",
+            "dbfId": 1,
+            "name": "Герой",
+            "set": "BATTLEGROUNDS",
+            "type": "HERO",
+            "heroPowerDbfId": 2,
+        },
+        {
+            "id": "BGX_HERO_1p",
+            "dbfId": 2,
+            "name": "Сила",
+            "set": "BATTLEGROUNDS",
+            "type": "HERO_POWER",
+            "text": "<b>Пассивный эффект:</b> раскапывает.",
+        },
+        {
+            "id": "BGX_HERO_1_SKIN_A",
+            "dbfId": 3,
+            "name": "Герой",
+            "set": "BATTLEGROUNDS",
+            "type": "HERO",
+            "heroPowerDbfId": 2,
+        },
+        {
+            "id": "BGX_5",
+            "dbfId": 4,
+            "name": "Звонарь",
+            "set": "BATTLEGROUNDS",
+            "type": "MINION",
+            "text": "Дает +1.",
+            "battlegroundsPremiumDbfId": 5,
+        },
+        {
+            "id": "BGX_5_G",
+            "dbfId": 5,
+            "name": "Звонарь",
+            "set": "BATTLEGROUNDS",
+            "type": "MINION",
+            "text": "Дает +2.",
+        },
+        {
+            "id": "BGX_E",
+            "dbfId": 6,
+            "name": "Чары",
+            "set": "BATTLEGROUNDS",
+            "type": "ENCHANTMENT",
+            "text": "+1/+1.",
+        },
     ]
     assert P.build_bg(raw) == {
         "BGX_5": {"n": "Звонарь", "t": ["Дает +1.", "Дает +2."]},
@@ -93,8 +130,17 @@ def test_build_bg_maps_hero_to_power_and_minion_to_both_texts():
 
 def test_update_texts_writes_bg_section(tmp_path):
     out = tmp_path / "texts.json"
-    raw = [{"id": "BGX_1", "dbfId": 1, "name": "А", "set": "BATTLEGROUNDS",
-            "type": "MINION", "techLevel": 1, "text": "Рывок"}]
+    raw = [
+        {
+            "id": "BGX_1",
+            "dbfId": 1,
+            "name": "А",
+            "set": "BATTLEGROUNDS",
+            "type": "MINION",
+            "techLevel": 1,
+            "text": "Рывок",
+        }
+    ]
     P.update_texts(lambda url: raw, out, taken="2026-11-10")
     assert P.load_bg(out) == {"BGX_1": {"n": "А", "t": ["Рывок"]}}
     assert P.load_bg(tmp_path / "нет.json") == {}
@@ -177,16 +223,23 @@ def test_forbidden_word_does_not_match_other_words(word):
 
 
 def test_multiword_literal_stays_exact():
-    context = {"requirements": [{"id": "x", "instruction": "x", "forbidden_literals": ["по данным"]}]}
+    context = {
+        "requirements": [{"id": "x", "instruction": "x", "forbidden_literals": ["по данным"]}]
+    }
     assert publication_context.literal_errors(context, "По данным сайта.")
     assert not publication_context.literal_errors(context, "По данными сайта.")
 
 
 def test_forbidden_literals_report_line_and_count():
-    text = "# Гайд\n\nОснова растет.\n\nВторой [hs_bg id=\"X\"]стек[/hs_bg] и **стеком** тоже.\n"
+    text = '# Гайд\n\nОснова растет.\n\nВторой [hs_bg id="X"]стек[/hs_bg] и **стеком** тоже.\n'
     assert O.forbidden_literals(CONTEXT, text) == [
-        {"requirement": "no-stack", "instruction": "Не используй стек.", "term": "стек",
-         "count": 2, "line": 5}
+        {
+            "requirement": "no-stack",
+            "instruction": "Не используй стек.",
+            "term": "стек",
+            "count": 2,
+            "line": 5,
+        }
     ]
     assert O.forbidden_literals(CONTEXT, "Чистый текст.") == []
 
@@ -224,7 +277,9 @@ def test_shipped_frequencies_cover_author_corpus():
     assert "звукорегулятор" in freq["game"]
 
 
-def test_server_analyze_and_task_context_audit_receive_all_owner_findings(tmp_path, monkeypatch, lex, capsys):
+def test_server_analyze_and_task_context_audit_receive_all_owner_findings(
+    tmp_path, monkeypatch, lex, capsys
+):
     from test_task_context import context
 
     from editorteam import cli
@@ -239,9 +294,19 @@ def test_server_analyze_and_task_context_audit_receive_all_owner_findings(tmp_pa
         "7 уровня, которое приходит, когда вы потратите 60 золотых.\n\n"
         "## Аксессуары\n\nПортрет звонаря — самый прямой путь к звонарю в лобби механизмов.\n"
     )
-    owner = {"schema_version": 1, "profile": "battlegrounds-article", "style_note": "Синтетика.",
-             "requirements": CONTEXT["requirements"], "style_examples": []}
-    expected = {"owner.forbidden_literal", "owner.overused_word", "owner.section_repeat", "card_paraphrase.retelling"}
+    owner = {
+        "schema_version": 1,
+        "profile": "battlegrounds-article",
+        "style_note": "Синтетика.",
+        "requirements": CONTEXT["requirements"],
+        "style_examples": [],
+    }
+    expected = {
+        "owner.forbidden_literal",
+        "owner.overused_word",
+        "owner.section_repeat",
+        "card_paraphrase.retelling",
+    }
     result = analyze(text, "hearthstone", "battlegrounds-article", author_context=owner)
     assert expected <= {row["id"] for row in result["findings"]}
     checked = validate(text, text, "hearthstone", "battlegrounds-article", author_context=owner)
@@ -250,7 +315,22 @@ def test_server_analyze_and_task_context_audit_receive_all_owner_findings(tmp_pa
     article.write_text(text, encoding="utf-8")
     task.write_text(json.dumps(context("hearthstone")), encoding="utf-8")
     author.write_text(json.dumps(owner), encoding="utf-8")
-    assert main(["audit", str(article), "--task-context", str(task), "--author-context", str(author),
-                 "--profile", "battlegrounds-article", "--format", "json"]) == 1
+    assert (
+        main(
+            [
+                "audit",
+                str(article),
+                "--task-context",
+                str(task),
+                "--author-context",
+                str(author),
+                "--profile",
+                "battlegrounds-article",
+                "--format",
+                "json",
+            ]
+        )
+        == 1
+    )
     audited = json.loads(capsys.readouterr().out)
     assert expected <= {row["id"] for row in audited["findings"]}

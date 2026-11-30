@@ -79,7 +79,10 @@ def guide_plan(**changes):
         "genre": "bg_guide",
         "reader_question": "Когда входить в сборку?",
         "main_answer": "Сигнал входа, кривая золота и момент отказа.",
-        "sections": [section("entry", claims=["CLM-1"]), section("abort", depends_on=["entry"], claims=["CLM-1"])],
+        "sections": [
+            section("entry", claims=["CLM-1"]),
+            section("abort", depends_on=["entry"], claims=["CLM-1"]),
+        ],
     }
     plan.update(changes)
     return plan

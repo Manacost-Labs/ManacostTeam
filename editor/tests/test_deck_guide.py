@@ -35,7 +35,11 @@ from editorteam.publication_run import (
     submit,
 )
 
-BASE = {"question": "Что здесь решает игрок?", "contribution": "Ответ на вопрос читателя.", "claim_ids": []}
+BASE = {
+    "question": "Что здесь решает игрок?",
+    "contribution": "Ответ на вопрос читателя.",
+    "claim_ids": [],
+}
 
 
 def section(sid, role, depends_on=(), card_ids=(), claims=()):
@@ -75,7 +79,11 @@ def card(card_id, form, *, first_person=False):
         "advice_form": form,
         "first_person": first_person,
         "fields": {
-            "action": {"text": "Выполняйте действие", "claim_ids": ["CLM-1"], "evidence_refs": ["SRC-1"]}
+            "action": {
+                "text": "Выполняйте действие",
+                "claim_ids": ["CLM-1"],
+                "evidence_refs": ["SRC-1"],
+            }
         },
     }
 
@@ -101,9 +109,18 @@ def test_deck_plan_accepts_the_decision_order_and_legacy_plans_stay_valid():
     "mutate, message",
     [
         (lambda p: p["sections"][1].update(role="cards"), "exactly one mechanics"),
-        (lambda p: p["sections"].__setitem__(2, section("cards", "cards", ["intro"])), "must depend on the mechanics"),
-        (lambda p: p["sections"].insert(1, section("early", "early", ["intro"])), "mechanics must follow the intro"),
-        (lambda p: p["sections"].__setitem__(3, section("m", "mastery", ["mechanics"])), "must name its experience card_ids"),
+        (
+            lambda p: p["sections"].__setitem__(2, section("cards", "cards", ["intro"])),
+            "must depend on the mechanics",
+        ),
+        (
+            lambda p: p["sections"].insert(1, section("early", "early", ["intro"])),
+            "mechanics must follow the intro",
+        ),
+        (
+            lambda p: p["sections"].__setitem__(3, section("m", "mastery", ["mechanics"])),
+            "must name its experience card_ids",
+        ),
         (lambda p: p["sections"][2].update(role="plan"), "role is unknown"),
         (lambda p: p["sections"][2].pop("role"), "every section needs a role"),
         (lambda p: p["sections"][2].update(card_ids=["A", "A"]), "card_ids"),
@@ -130,7 +147,12 @@ def test_plan_review_catches_actual_order_where_cards_precede_the_explanation():
     plan["sections"][0]["depends_on"] = []
     text = "Карты по ролям.\n\nКак работает колода.\n"
     rows = [
-        {"id": "mechanics", "block_ids": ["b002"], "status": "clear", "reason": "Объяснение после карт."},
+        {
+            "id": "mechanics",
+            "block_ids": ["b002"],
+            "status": "clear",
+            "reason": "Объяснение после карт.",
+        },
         {"id": "cards", "block_ids": ["b001"], "status": "clear", "reason": "Карты."},
     ]
     assert "before its prerequisite" in " ".join(validate_plan_review(plan, text, rows))
@@ -146,7 +168,9 @@ def test_plan_cards_must_exist_and_mastery_needs_a_threshold_or_an_order():
     plan["sections"][1]["claim_ids"] = ["CLM-1"]
     good = pack_handoff(card("EXP-1", "order"))
     assert validate_plan_evidence(plan, good) == []
-    assert "unknown experience cards" in " ".join(validate_plan_evidence(plan, pack_handoff(card("EXP-9", "order"))))
+    assert "unknown experience cards" in " ".join(
+        validate_plan_evidence(plan, pack_handoff(card("EXP-9", "order")))
+    )
     trap_only = pack_handoff(card("EXP-1", "trap"))
     assert "threshold or order" in " ".join(validate_plan_evidence(plan, trap_only))
 
@@ -173,7 +197,10 @@ def test_experience_summary_counts_forms_and_first_person():
     assert summary["coverage"]["threshold"] == ["A"] and summary["coverage"]["skill_gated"] == []
     assert summary["first_person_card_ids"] == ["A"]
     assert summary["mastery_card_ids"] == ["A", "C"] and summary["mastery_allowed"]
-    assert len(experience_cards(pack_handoff(*cards, {**card("D", "trap"), "advice_form": "tip"}))) == 3
+    assert (
+        len(experience_cards(pack_handoff(*cards, {**card("D", "trap"), "advice_form": "tip"})))
+        == 3
+    )
 
 
 def test_handoff_accepts_missing_fields_and_rejects_invalid_ones():
@@ -273,7 +300,11 @@ def deck_setup(tmp_path):
         }
     ]
     submit(run, stage="sources", artifact=write(tmp_path, "sources.json", rows))
-    submit(run, stage="research", artifact=write(tmp_path, "handoff.json", pack_handoff(card("EXP-1", "order"))))
+    submit(
+        run,
+        stage="research",
+        artifact=write(tmp_path, "handoff.json", pack_handoff(card("EXP-1", "order"))),
+    )
     return run
 
 
@@ -303,16 +334,23 @@ def test_native_deck_guide_needs_the_three_extra_rows_before_export(tmp_path):
     fact["decision_cards_checked"] = True  # в handoff есть карточки опыта
     submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
     literary_task = next_task(run)
-    assert literary_task["owner_review_assignment"]["categories"][-3:] == list(DECK_GUIDE_CATEGORIES)
+    assert literary_task["owner_review_assignment"]["categories"][-3:] == list(
+        DECK_GUIDE_CATEGORIES
+    )
     # прежний отзыв из десяти строк читается, но не пропускает гайд по колоде
     state = submit(run, stage="literary_review", artifact=write(tmp_path, "old.json", literary))
-    assert state["blocked"] and "missing category advice_has_condition_and_reason" in " ".join(state["blocked"]["errors"])
+    assert state["blocked"] and "missing category advice_has_condition_and_reason" in " ".join(
+        state["blocked"]["errors"]
+    )
     with pytest.raises(ValueError):
         export(run, output=tmp_path / "final.md")
     assert status(run)["blocked"]
     literary["owner_checks"] = deck_rubric(TEXT)
     state = submit(
-        run, stage="literary_review", artifact=write(tmp_path, "new.json", literary), retry_review=True
+        run,
+        stage="literary_review",
+        artifact=write(tmp_path, "new.json", literary),
+        retry_review=True,
     )
     assert not state["blocked"] and state["stage"] == "ready"
     export(run, output=tmp_path / "final.md")
@@ -341,7 +379,11 @@ def uniform_section(count):
 
 
 def test_uniform_title_openings_are_found_inside_a_section():
-    text = "# Основа\n\n" + uniform_section(11) + "\n\n# Сборки\n\nОтдельный абзац без схемы, обычная фраза.\n"
+    text = (
+        "# Основа\n\n"
+        + uniform_section(11)
+        + "\n\n# Сборки\n\nОтдельный абзац без схемы, обычная фраза.\n"
+    )
     hits = O.paragraph_openings(text)
     assert len(hits) == 1 and hits[0]["scheme"] == "title"
     assert hits[0]["count"] == 11 and hits[0]["line"] == 3
@@ -381,7 +423,10 @@ def test_title_series_needs_empty_entries_to_be_reported():
 
 
 def test_same_first_word_series_is_reported():
-    rows = [f"Если соперник играет вариант {i}, меняйте план и ждите момента для удара." for i in range(7)]
+    rows = [
+        f"Если соперник играет вариант {i}, меняйте план и ждите момента для удара."
+        for i in range(7)
+    ]
     hits = O.paragraph_openings("\n\n".join(rows))
     assert len(hits) == 1 and hits[0]["scheme"] == "word" and hits[0]["key"] == "если"
 
@@ -390,7 +435,9 @@ def test_audit_reports_the_new_check_as_review_for_deck_guides(tmp_path):
     from editorteam.cli import owner_findings
 
     text = "# Основа колоды\n\n" + uniform_section(11)
-    findings = [f for f in owner_findings(text, "constructed-guide") if f["id"] == "owner.paragraph_starts"]
+    findings = [
+        f for f in owner_findings(text, "constructed-guide") if f["id"] == "owner.paragraph_starts"
+    ]
     assert len(findings) == 1 and findings[0]["severity"] == "review"
     assert owner_findings(text, "news") == []
 

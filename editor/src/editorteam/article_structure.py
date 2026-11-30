@@ -8,7 +8,10 @@ import re
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 LIST = re.compile(r"^ {0,3}(?:[-+*]|[0-9]+[.)])[ \t]+")
-HTML_BLOCK = re.compile(r"</?(?:p|h[1-6]|li|div|section|blockquote|figure|figcaption|table|tr|td|th|ul|ol)(?:[ \t\r\n][^>]*|/?)>", re.I)
+HTML_BLOCK = re.compile(
+    r"</?(?:p|h[1-6]|li|div|section|blockquote|figure|figcaption|table|tr|td|th|ul|ol)(?:[ \t\r\n][^>]*|/?)>",
+    re.I,
+)
 
 
 def inventory(text: str) -> dict:
@@ -20,7 +23,12 @@ def inventory(text: str) -> dict:
         end = offset + len(line)
         match = FENCE.match(line.rstrip("\r\n"))
         if fence:
-            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
+            if (
+                match
+                and match[1][0] == fence[0]
+                and len(match[1]) >= len(fence)
+                and not match[2].strip()
+            ):
                 cuts.add(end)
                 fence = None
         elif match:
@@ -73,8 +81,10 @@ def _text(value, limit=3000):
 
 def _refs(value, allowed):
     return (
-        isinstance(value, list) and all(isinstance(x, str) for x in value)
-        and len(value) == len(set(value)) and set(value) <= allowed
+        isinstance(value, list)
+        and all(isinstance(x, str) for x in value)
+        and len(value) == len(set(value))
+        and set(value) <= allowed
     )
 
 
@@ -111,7 +121,9 @@ def validate_review(text: str, report) -> list[str]:
         for key in ("depends_on", "repeat_of"):
             if not _refs(row.get(key), earlier):
                 errors.append(prefix + f": {key} must name unique earlier blocks")
-        if not isinstance(row.get("repeat_reason"), str) or (row.get("repeat_of") and not _text(row["repeat_reason"])):
+        if not isinstance(row.get("repeat_reason"), str) or (
+            row.get("repeat_of") and not _text(row["repeat_reason"])
+        ):
             errors.append(prefix + ": explain the function of the reprise")
         if row.get("status") != "clear":
             errors.append(prefix + ": unresolved structure or logic issue")
@@ -125,7 +137,17 @@ BG_TIERLIST = "bg_tierlist"
 BG_GUIDE = "bg_guide"
 GENRES = (DECK_GUIDE, BG_TIERLIST, BG_GUIDE)
 # Роли разделов гайда по колоде в порядке решений читателя, не обязательные заголовки.
-ROLES = ("intro", "mechanics", "cards", "builds", "mulligan", "early", "mastery", "against", "conclusion")
+ROLES = (
+    "intro",
+    "mechanics",
+    "cards",
+    "builds",
+    "mulligan",
+    "early",
+    "mastery",
+    "against",
+    "conclusion",
+)
 NEEDS_MECHANICS = frozenset({"cards", "builds", "mulligan", "early", "mastery", "against"})
 # Роли разделов тир-листа Полей сражений: вступление, изменения пула, тиры, вывод.
 TIERLIST_ROLES = ("intro", "changes", "tier", "conclusion")
@@ -144,10 +166,14 @@ def verdict_errors(card: dict) -> list[str]:
     if card.get("advice_form") != "verdict":
         return []
     verdict = card.get("verdict")
-    if not isinstance(verdict, dict) or set(verdict) != set(VERDICT_FIELDS) or any(
-        not _text(verdict[key], 800) for key in VERDICT_FIELDS
+    if (
+        not isinstance(verdict, dict)
+        or set(verdict) != set(VERDICT_FIELDS)
+        or any(not _text(verdict[key], 800) for key in VERDICT_FIELDS)
     ):
-        return ["verdict requires take_when, skip_when, pivot_or_sell_turn and bad_alternative_omitted"]
+        return [
+            "verdict requires take_when, skip_when, pivot_or_sell_turn and bad_alternative_omitted"
+        ]
     return []
 
 
@@ -202,7 +228,9 @@ def _deck_guide_roles(rows: list[dict]) -> None:
     if len(mechanics) != 1:
         raise ValueError("deck guide plan needs exactly one mechanics section (how the deck works)")
     if any(row["role"] != "intro" for row in rows[: mechanics[0]]) or mechanics[0] > 1:
-        raise ValueError("deck guide plan: mechanics must follow the intro directly, before any other section")
+        raise ValueError(
+            "deck guide plan: mechanics must follow the intro directly, before any other section"
+        )
     key = rows[mechanics[0]]["id"]
     ancestors: dict[str, set] = {}
     for row in rows:
@@ -215,7 +243,9 @@ def _deck_guide_roles(rows: list[dict]) -> None:
                 f"deck guide plan: section {row['id']} ({row['role']}) must depend on the mechanics section {key}"
             )
         if row["role"] == "mastery" and not row["card_ids"]:
-            raise ValueError(f"deck guide plan: mastery section {row['id']} must name its experience card_ids")
+            raise ValueError(
+                f"deck guide plan: mastery section {row['id']} must name its experience card_ids"
+            )
 
 
 def _tierlist_roles(rows: list[dict]) -> None:
@@ -227,7 +257,9 @@ def _tierlist_roles(rows: list[dict]) -> None:
         raise ValueError("bg tierlist plan needs at least one tier section")
     for row in tiers:
         if not row["claim_ids"]:
-            raise ValueError(f"bg tierlist plan: tier section {row['id']} must name claim_ids of its entries")
+            raise ValueError(
+                f"bg tierlist plan: tier section {row['id']} must name claim_ids of its entries"
+            )
 
 
 def _entry_weights(rows: list[dict]) -> None:
@@ -241,10 +273,16 @@ def _entry_weights(rows: list[dict]) -> None:
         weights = row["entry_weights"]
         if not isinstance(weights, dict) or not weights or set(weights) - set(ENTRY_WEIGHTS):
             raise ValueError(
-                f"article_plan section {row['id']}: entry_weights must map " + "/".join(ENTRY_WEIGHTS) + " to names"
+                f"article_plan section {row['id']}: entry_weights must map "
+                + "/".join(ENTRY_WEIGHTS)
+                + " to names"
             )
         for weight, names in weights.items():
-            if not isinstance(names, list) or not 1 <= len(names) <= 64 or any(not _text(x, 100) for x in names):
+            if (
+                not isinstance(names, list)
+                or not 1 <= len(names) <= 64
+                or any(not _text(x, 100) for x in names)
+            ):
                 raise ValueError(
                     f"article_plan section {row['id']}: entry_weights.{weight} must be a bounded list of names or IDs"
                 )
@@ -263,12 +301,17 @@ def _entry_weights(rows: list[dict]) -> None:
 
 def validate_plan(plan) -> None:
     required = {"reader_question", "main_answer", "sections"}
-    if not isinstance(plan, dict) or not required <= set(plan) <= required | {"genre", "meta_thesis"}:
+    if not isinstance(plan, dict) or not required <= set(plan) <= required | {
+        "genre",
+        "meta_thesis",
+    }:
         raise ValueError("article_plan requires reader_question, main_answer and sections")
     if "genre" in plan and plan["genre"] not in GENRES:
         raise ValueError("article_plan genre must be one of " + ", ".join(GENRES))
     if "meta_thesis" in plan and not _text(plan["meta_thesis"], META_THESIS_LIMIT):
-        raise ValueError(f"article_plan meta_thesis must be a nonempty string up to {META_THESIS_LIMIT} characters")
+        raise ValueError(
+            f"article_plan meta_thesis must be a nonempty string up to {META_THESIS_LIMIT} characters"
+        )
     roles = TIERLIST_ROLES if plan.get("genre") == BG_TIERLIST else ROLES
     if any(not _text(plan.get(k), 800) for k in ("reader_question", "main_answer")):
         raise ValueError("article_plan needs a concrete reader question and bounded answer")
@@ -277,20 +320,40 @@ def validate_plan(plan) -> None:
         raise ValueError("article_plan requires 1..48 sections")
     base = {"id", "question", "contribution", "depends_on", "claim_ids"}
     for row in rows:
-        if not isinstance(row, dict) or not base <= set(row) <= base | {"role", "card_ids", "entry_weights"}:
+        if not isinstance(row, dict) or not base <= set(row) <= base | {
+            "role",
+            "card_ids",
+            "entry_weights",
+        }:
             raise ValueError("invalid article_plan section fields")
-        if not _text(row["id"], 80) or row["id"] in earlier or any(not _text(row[k], 800) for k in ("question", "contribution")):
+        if (
+            not _text(row["id"], 80)
+            or row["id"] in earlier
+            or any(not _text(row[k], 800) for k in ("question", "contribution"))
+        ):
             raise ValueError("article_plan needs unique sections with a question and contribution")
         if not _refs(row["depends_on"], earlier):
             raise ValueError("article_plan prerequisites must name unique earlier sections")
         claims = row["claim_ids"]
-        if not isinstance(claims, list) or len(claims) > 128 or any(not _text(x, 100) for x in claims) or len(claims) != len(set(claims)):
+        if (
+            not isinstance(claims, list)
+            or len(claims) > 128
+            or any(not _text(x, 100) for x in claims)
+            or len(claims) != len(set(claims))
+        ):
             raise ValueError("article_plan claim_ids must be a bounded unique list")
         cards = row.get("card_ids", [])
         if row.get("role") is not None and row["role"] not in roles:
             raise ValueError("article_plan section role is unknown")
-        if not isinstance(cards, list) or len(cards) > 32 or any(not _text(x, 100) for x in cards) or len(cards) != len(set(cards)):
-            raise ValueError("article_plan card_ids must be a bounded unique list of experience card IDs")
+        if (
+            not isinstance(cards, list)
+            or len(cards) > 32
+            or any(not _text(x, 100) for x in cards)
+            or len(cards) != len(set(cards))
+        ):
+            raise ValueError(
+                "article_plan card_ids must be a bounded unique list of experience card IDs"
+            )
         earlier.add(row["id"])
     _entry_weights(rows)
     if plan.get("genre") == DECK_GUIDE:
@@ -318,8 +381,12 @@ def validate_plan_evidence(plan, handoff: dict) -> list[str]:
         if set(named) - set(by_id):
             # Пустой пакет опыта: раздел мастерства писать не из чего.
             errors.append(f"article_plan section {row['id']} references unknown experience cards")
-        elif row.get("role") == "mastery" and not any(by_id[key]["advice_form"] in MASTERY_FORMS for key in named):
-            errors.append(f"article_plan section {row['id']}: mastery needs a threshold or order experience card")
+        elif row.get("role") == "mastery" and not any(
+            by_id[key]["advice_form"] in MASTERY_FORMS for key in named
+        ):
+            errors.append(
+                f"article_plan section {row['id']}: mastery needs a threshold or order experience card"
+            )
     return errors
 
 
@@ -362,7 +429,9 @@ def _windowed_lexical_ratio(words: list[str], window: int = 100, step: int = 10)
     """Средняя доля уникальных слов в скользящем окне; None для текста короче окна."""
     if len(words) < window:
         return None
-    ratios = [len(set(words[i : i + window])) / window for i in range(0, len(words) - window + 1, step)]
+    ratios = [
+        len(set(words[i : i + window])) / window for i in range(0, len(words) - window + 1, step)
+    ]
     return sum(ratios) / len(ratios)
 
 
@@ -377,7 +446,12 @@ def _markdown_sections(text: str) -> list[tuple[int, str, str]]:
         m_fence = FENCE.match(line.rstrip("\r"))
         if fence:
             buf.append(line)
-            if m_fence and m_fence[1][0] == fence[0] and len(m_fence[1]) >= len(fence) and not m_fence[2].strip():
+            if (
+                m_fence
+                and m_fence[1][0] == fence[0]
+                and len(m_fence[1]) >= len(fence)
+                and not m_fence[2].strip()
+            ):
                 fence = None
             continue
         if m_fence:
@@ -471,10 +545,14 @@ def plan_density_diagnostics(
     style_counts = [
         row["source_word_count"]
         for row in (author_context or {}).get("style_examples", [])
-        if isinstance(row, dict) and type(row.get("source_word_count")) is int and row["source_word_count"] > 0
+        if isinstance(row, dict)
+        and type(row.get("source_word_count")) is int
+        and row["source_word_count"] > 0
     ]
     style_budget = int(max(style_counts) * 1.35) if style_counts else None
-    recommended_max_words = min(fact_budget, style_budget) if style_budget is not None else fact_budget
+    recommended_max_words = (
+        min(fact_budget, style_budget) if style_budget is not None else fact_budget
+    )
 
     actual_words: int | None = None
     if text is not None:
@@ -485,7 +563,11 @@ def plan_density_diagnostics(
             errors.append(
                 f"draft density blocker: {actual_words} words for {grounded_units} grounded claims/cards (max {fact_budget}); cut water or add verified facts"
             )
-        elif style_budget is not None and actual_words > style_budget and actual_words > max(260, grounded_units * 160):
+        elif (
+            style_budget is not None
+            and actual_words > style_budget
+            and actual_words > max(260, grounded_units * 160)
+        ):
             errors.append(
                 f"draft density blocker: {actual_words} words exceeds style budget ({style_budget}) without matching grounded fact density ({grounded_units} units)"
             )
