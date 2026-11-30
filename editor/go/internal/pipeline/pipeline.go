@@ -214,6 +214,21 @@ type Result struct {
 	// правки. Pipeline не извлекает утверждения из кандидата и не передаёт
 	// затвору claims_after, поэтому при утверждениях здесь not_performed.
 	ClaimContract string `json:"claim_contract,omitempty"`
+	// Автозамена английских названий затвором: text — уже заменённый
+	// проверенный текст, здесь лог замен или причина пропуска.
+	TextAutofix *analyzer.AutofixReport `json:"text_autofix,omitempty"`
+	// autofixSource — кандидат, который проверяли critic и затвор, до
+	// автозамены; пусто, если она не применялась.
+	autofixSource string
+}
+
+// reviewedText — текст, который проверяли critic и затвор: до автозамены
+// английских названий, если она применена.
+func (r *Result) reviewedText() string {
+	if r.autofixSource != "" {
+		return r.autofixSource
+	}
+	return r.Text
 }
 
 type RevisionFallback struct {
@@ -713,8 +728,15 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 		result.Status = StatusRejected
 	}
 	if result.Accepted {
-		result.Text = candidate
-		result.Changes = diff(req.Text, candidate)
+		// Затвор проверял кандидата после автозамены английских названий:
+		// публикуется этот текст, если проверен ровно опубликованный кандидат.
+		result.Text, result.TextAutofix = analyzer.ApplyAutofix(candidate, post.autofix)
+		if result.TextAutofix != nil && result.TextAutofix.Applied {
+			result.autofixSource = candidate
+		} else if result.TextAutofix != nil {
+			s.logger().Warn("text_autofix_skipped", "request_id", RequestIDFrom(ctx), "reason", result.TextAutofix.Skipped)
+		}
+		result.Changes = diff(req.Text, result.Text)
 	} else {
 		result.Text = req.Text
 		result.Changes = nil
@@ -739,7 +761,7 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 		} else {
 			report.ReviewReasons = append([]string(nil), previous.RejectionReasons...)
 			unchanged := previous.Status == StatusUnchanged && len(previous.RejectionReasons) == 1 && previous.RejectionReasons[0] == ReasonNoImprovement
-			if previous.Text == req.CandidateText && previous.ChecksComplete && previous.ScoresValid && previous.CriticVerdict == "accept" && (previous.Accepted || unchanged) {
+			if previous.reviewedText() == req.CandidateText && previous.ChecksComplete && previous.ScoresValid && previous.CriticVerdict == "accept" && (previous.Accepted || unchanged) {
 				report.KeptPrevious = true
 				previous.RevisionFallback, previous.Attempts = report, result.Attempts
 				return previous, nil
@@ -776,6 +798,7 @@ type checkRun struct {
 	findings []analyzers.Finding
 	complete bool
 	skipped  []string
+	autofix  *analyzer.TextAutofix // автозамена затвора для проверенного кандидата
 }
 
 func (s *Service) runChecks(ctx context.Context, in analyzers.Input) checkRun {
@@ -790,6 +813,9 @@ func (s *Service) runChecks(ctx context.Context, in analyzers.Input) checkRun {
 			run.findings = append(run.findings, analyzers.Finding{Analyzer: check.Name(), RuleID: "analyzer_unavailable", Severity: "info", Message: err.Error(), Tags: []string{"analyzer_unavailable"}})
 			run.skipped = append(run.skipped, check.Name())
 			continue
+		}
+		if checkResult.TextAutofix != nil {
+			run.autofix = checkResult.TextAutofix
 		}
 		degraded := false
 		for _, item := range checkResult.Findings {

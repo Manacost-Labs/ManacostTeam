@@ -89,7 +89,7 @@ func (s *Service) rewrite(ctx context.Context, req Request, rules *analyzer.Rule
 			Warnings: verdict.Warnings,
 		})
 		if verdict.Accepted {
-			res.Text, res.Accepted, res.Verdict = candidate, true, verdict
+			res.Text, res.Accepted, res.Verdict = publishChecked(res, candidate, verdict), true, verdict
 			for _, warning := range verdict.Warnings {
 				res.Caveats = append(res.Caveats, "нужна редакторская проверка: "+warning.Message)
 			}
@@ -227,12 +227,12 @@ func (s *Service) finishWithBest(ctx context.Context, source string, claims []ma
 	case verdict.Accepted:
 		// Проверка фактов доказала исправления исходника, и повторный затвор
 		// против исправленного исходника принял вариант.
-		res.Text, res.Accepted, res.Verdict = best.text, true, &verdict
+		res.Text, res.Accepted, res.Verdict = publishChecked(res, best.text, &verdict), true, &verdict
 		for _, warning := range verdict.Warnings {
 			res.Caveats = append(res.Caveats, "нужна редакторская проверка: "+warning.Message)
 		}
 	case best.score.factual == 0 && scoreViolations(&verdict).factual == 0:
-		res.Text, res.Accepted, res.Verdict = best.text, false, &verdict
+		res.Text, res.Accepted, res.Verdict = publishChecked(res, best.text, &verdict), false, &verdict
 		res.BestEffort = &BestEffort{Attempt: best.attempt, Unresolved: verdict.Violations}
 		messages := make([]string, 0, len(verdict.Violations))
 		for _, violation := range verdict.Violations {

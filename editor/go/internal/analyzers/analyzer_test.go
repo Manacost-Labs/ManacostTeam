@@ -35,6 +35,26 @@ func TestPythonAdapterMapsSidecarReport(t *testing.T) {
 	}
 }
 
+func TestPythonAdapterPassesGateAutofixToPipeline(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/validate" {
+			t.Fatalf("endpoint: %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"accepted":true,"violations":[],"metrics":{},"text_autofix":{"text":"Боевой клич.",` +
+			`"replacements":[{"from":"Battlecry","to":"Боевой клич","kind":"mechanic","count":1,"lines":[1]}]}}`))
+	}))
+	defer server.Close()
+	adapter := &PythonAnalyzerAdapter{Client: analyzer.New(server.URL, time.Second)}
+	result, err := adapter.Analyze(context.Background(), Input{Before: "Исходник.", After: "Battlecry.", Game: "hearthstone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fix := result.TextAutofix
+	if fix == nil || fix.Text != "Боевой клич." || fix.Checked != "Battlecry." || len(fix.Replacements) != 1 {
+		t.Fatalf("автозамена затвора потеряна адаптером: %+v", fix)
+	}
+}
+
 func TestPythonAdapterKeepsOwnerDiagnosticsInAnalyzeAndPostflight(t *testing.T) {
 	ids := []string{"card_paraphrase.retelling", "owner.overused_word", "owner.section_repeat", "owner.forbidden_literal"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
