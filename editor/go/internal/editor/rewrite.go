@@ -194,6 +194,9 @@ var formViolationPrefixes = []string{"voice_", "rhythm_", "markers_", "structure
 
 var formViolationKinds = map[string]bool{
 	"term_replace": true, "text_below_min_words": true, "matchups_incomplete": true, "opening_missing": true,
+	// Гейты текста (T2.1/T2.2): латиница и служебный язык отчёта чинятся
+	// переплавкой и не означают порчи фактов.
+	"latin_in_body": true, "report_leak": true,
 }
 
 func formViolation(kind string) bool {
