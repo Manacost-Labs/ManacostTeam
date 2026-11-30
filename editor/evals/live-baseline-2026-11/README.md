@@ -6,7 +6,8 @@ harness пишет промпт в файл, агент-модель пишет 
 (`RUNNER.md`). Повторный замер T0.4 и A/B моделей T4.4 используют тот же набор.
 
 В Git лежат только harness, документация, `manifest.json` (id, жанр, путь,
-sha256 входа — без текстов) и `TABLE_TEMPLATE.md`. Тексты, промпты, ответы и
+sha256 входа — без текстов), `draft_manifest.json` (то же для замера T4.1) и
+`TABLE_TEMPLATE.md`. Тексты, промпты, ответы и
 оценки лежат в игнорируемом `build/live-baseline-2026-11/`.
 
 ## Что измеряется и почему
@@ -32,9 +33,8 @@ sha256 входа — без текстов) и `TABLE_TEMPLATE.md`. Текст�
 Нативный этап `draft` (`publication_run.py`, T4.1) этим набором **не
 измеряется**: это агентная задача (JSON с путями к sources/handoff, которые
 агент читает сам), ей нужен полный каталог запуска с принятым handoff и
-`article_plan`, а таких реальных запусков два (`bg-top-minions`, `season15`).
-Приёмку T4.1 («на 3 входах concrete_share растёт») нужно мерить отдельным
-расширением.
+`article_plan`. Его меряет соседний `draft_measure.py` — раздел
+«Черновик нативного запуска (T4.1)» ниже.
 
 ## Ограничения
 
@@ -161,10 +161,83 @@ compare-<runs>.md|json; blind-<a>-vs-<b>/ (pairs.md, ratings.template.json, key.
 сообщает об ошибке — начните новый run. `run.json` фиксирует коммит и модель;
 смена коммита или метки модели внутри run — ошибка.
 
+## Черновик нативного запуска (T4.1)
+
+Приёмка T4.1: «на 3 входах `concrete_share` растёт, `report_leak` = 0,
+нарушения фактов не растут». Этап — первичный `draft` нативного
+`publication_run`: задание, которое автор получает от `publish.py next RUN`
+после принятого research.
+
+**Входы** (`draft_manifest.json`, только пути и sha256): три реальных
+запуска с принятым handoff, `article_plan` и review contract v4 —
+`bg-tierlist-top-minions` и `bg-season15-overview` (те же запуски и handoff,
+что у одноимённых входов T0.1) и `bg-tier1-first-drop`
+(`bg-tier1-2026-11-18d`, тир-лист 1-го уровня таверны; среди 10 входов T0.1
+нет третьего текста с нативным запуском). Все три — Поля сражений.
+
+**prepare** собирает в `_draft_inputs/<id>/run/` копию запуска на стадии
+draft: принятые `sources` и `research` (handoff), последний пакет
+`author_context` и `stats-insights.json`, если он был. Исходный запуск только
+читается. Рядом — `original-draft.md`, первый черновик реального запуска
+(строка «черновик запуска» в таблицах).
+
+**render** вызывает кодом измеряемого worktree `publication_run.next_task` и
+`thesis_card` на этой копии (`score_worker.py`, операция `draft_task`) и пишет
+`<run>/<id>/01-draft.prompt.md`: постоянная обёртка `SYSTEM`
+(`draft_measure.py`) + JSON задания + карточка тезиса. Обе копии кода
+читают один и тот же каталог, поэтому пути `inputs` совпадают. Сухая сверка:
+задание «до» для `bg-tier1-first-drop` совпало с реальным `next-draft.json`
+запуска от 19.11 во всех ключах, кроме путей `inputs`; задания «до» и «после»
+различаются только ключом `instructions`.
+
+**score** — эталонным кодом (`--reference-worktree`, один для всех run;
+`compare` проверяет это) на ответе агента и на `original-draft.md`:
+
+- метрики T0.3 `text_metrics.measure` (как в `score` переплавки);
+- `submit` — проверки `publication_run.submit(stage="draft")`: пустой текст,
+  `validate_plan_evidence`, `plan_density_diagnostics` с текстом, запретные
+  слова владельца `literal_errors`;
+- `факт.` — жёсткие проверки `publication_review.validate_factual`, не
+  зависящие от отчёта рецензента: арифметика «счёт/процент», URL вне
+  одобренных evidence, новые числа и ID карт вне текста обязательных claims и
+  патча. Это то, что заблокирует fact_review при любом отчёте;
+- `механика` — ошибки `bg_mechanics_gate` (без досье) для профилей БГ;
+- `гейты` — `text_gates.run` с профилем запуска; `подсказки` — число
+  `entity_hints` (не ошибки).
+
+**compare** пишет сводку, таблицы по входам, виды нарушений, ключи задания,
+которые различаются между run, и вердикт приёмки (первый run → последний):
+рост `concrete_share` на каждом входе, `report_leak` (метрика T0.3) = 0 на
+каждом входе, сумма `факт.` не растёт. Ошибки механики показаны рядом.
+
+Ограничения: один ответ на вход (разброс модели не измерен); три входа одного
+жанра; у черновиков БГ `concrete_share` уже около 0,93–0,95, рост мал на фоне
+шума; агент читает `inputs` сам, как в нативном запуске, поэтому объём
+прочитанного может различаться; промпт `bg-tier1-first-drop` около 450 КБ.
+
+```powershell
+$dm = 'C:\Users\zulut\Documents\mct-wt\eval41\editor\evals\live-baseline-2026-11\draft_measure.py'
+$out = 'C:\Users\zulut\Documents\mct-wt\eval41\build\live-baseline-2026-11'
+& $py $dm --out $out prepare
+& $py $dm --out $out render --run draft-before --system-worktree C:\Users\zulut\Documents\mct-wt\before --model 'claude-sonnet-5-5 (агент T3 по подписке)'
+& $py $dm --out $out render --run draft-after  --system-worktree <checkout финального кода> --model 'claude-sonnet-5-5 (агент T3 по подписке)'
+# агенты по RUNNER.md: 01-draft.prompt.md → 01-draft.answer.md
+& $py $dm --out $out status --run draft-after
+& $py $dm --out $out score --run draft-before --reference-worktree <checkout финального кода>
+& $py $dm --out $out score --run draft-after  --reference-worktree <checkout финального кода>
+& $py $dm --out $out compare --runs draft-before draft-after
+```
+
+Структура: `_draft_inputs/<id>/run/` (копия запуска), `original-draft.md`,
+`inputs.lock.json`; `<run>/run.json`; `<run>/<id>/01-draft.prompt.md`,
+`01-draft.task.json`, `01-draft.thesis-card.txt`, `status.json`,
+`01-draft.answer.md`, `score.json`; `<run>/scores.json|md`;
+`compare-<runs>.md|json`.
+
 ## Проверка harness
 
 ```powershell
 cd C:\Users\zulut\Documents\mct-wt\eval\editor
-& $py -m pytest evals\live-baseline-2026-11\test_live_baseline.py -q
+& $py -m pytest evals\live-baseline-2026-11\test_live_baseline.py evals\live-baseline-2026-11\test_draft_measure.py -q
 node --test evals\tests\pairs.test.js
 ```
