@@ -232,3 +232,118 @@ def test_meta_report_acceptance_uses_committed_snapshot() -> None:
     for en in ("Tasty Lobster", "Glambot", "Battlecry", "Taunt"):
         assert found.get(en), en
     assert result["report_leak"], "в мета-отчёте есть endpoint и TOP_50_PERCENT"
+
+
+# ── T2.1b: короткие имена из первого слова ────────────────────────────────
+
+
+def test_build_names_aliases_only_unambiguous_first_words() -> None:
+    en = [
+        {
+            "id": "S1",
+            "dbfId": 100,
+            "name": "Silas Darkmoon",
+            "set": "BATTLEGROUNDS",
+            "type": "HERO",
+            "battlegroundsHero": True,
+        },
+        # скин героя Полей сражений — тот же герой, а не отдельная сущность
+        {
+            "id": "S2",
+            "name": "Carny Silas",
+            "set": "BATTLEGROUNDS",
+            "type": "HERO",
+            "battlegroundsSkinParentId": 100,
+        },
+        {
+            "id": "B1",
+            "name": "Balinda Stonehearth",
+            "type": "MINION",
+            "elite": True,
+            "collectible": True,
+        },
+        {
+            "id": "T1",
+            "name": "Titus Rivendare",
+            "type": "MINION",
+            "elite": True,
+            "collectible": True,
+        },
+        {
+            "id": "T2",
+            "name": "Titus' Tribute",
+            "set": "BATTLEGROUNDS",
+            "type": "BATTLEGROUND_SPELL",
+        },
+        {"id": "R1", "name": "Reno Jackson", "type": "MINION", "elite": True, "collectible": True},
+        {
+            "id": "R2",
+            "name": "Reno the Relicologist",
+            "type": "MINION",
+            "elite": True,
+            "collectible": True,
+        },
+        {
+            "id": "C1",
+            "name": "Best Friend",
+            "type": "MINION",
+            "elite": True,
+            "collectible": True,
+            "flavor": "The best.",
+        },
+        # не персонажи: обычное существо и легендарное заклинание
+        {"id": "D1", "name": "Devilish Distractor", "type": "MINION", "collectible": True},
+        {
+            "id": "L1",
+            "name": "Rhythm and Roots",
+            "type": "SPELL",
+            "elite": True,
+            "collectible": True,
+        },
+        # официальное название латиницей
+        {
+            "id": "M1",
+            "name": "Mitchell Loewen",
+            "type": "MINION",
+            "elite": True,
+            "collectible": True,
+        },
+        {"id": "G1", "name": "Glambot", "type": "MINION", "elite": True, "collectible": True},
+    ]
+    ru = [
+        {"id": "S1", "name": "Сайлас Новолуний"},
+        {"id": "S2", "name": "Карнавальщик Сайлас"},
+        {"id": "B1", "name": "Балинда Каменный Очаг"},
+        {"id": "T1", "name": "Тит Ривендер"},
+        {"id": "T2", "name": "Подношение Тита"},
+        {"id": "R1", "name": "Рено Джексон"},
+        {"id": "R2", "name": "Реликвиевед Рено"},
+        {"id": "C1", "name": "Лучший друг"},
+        {"id": "D1", "name": "Коварный соблазнитель"},
+        {"id": "L1", "name": "Ритм и корни"},
+        {"id": "M1", "name": "Mitchell Loewen"},
+        {"id": "G1", "name": "Гламбот"},
+    ]
+
+    snap = TM.build_names(en, ru)
+
+    # Titus и Reno — несколько сущностей, Best — обычное английское слово,
+    # Carny — скин, Devilish и Rhythm — не персонажи, у Mitchell русского
+    # названия нет, Glambot — уже полное название
+    assert snap["aliases"] == {"Silas": "Сайлас Новолуний", "Balinda": "Балинда Каменный Очаг"}
+
+
+def test_alias_matches_only_capitalized_short_name() -> None:
+    names = {**NAMES, "aliases": {"Silas": "Сайлас Новолуний"}}
+    rows = {row["en"]: row for row in TM.en_card_names("Silas и silas", names=names)}
+    assert rows["Silas"]["ru"] == "Сайлас Новолуний"
+    assert rows["Silas"]["kind"] == "alias"
+    assert rows["Silas"]["count"] == 1
+
+
+def test_committed_snapshot_has_unambiguous_aliases_only() -> None:
+    aliases = TM.card_names()["aliases"]
+    assert aliases["Silas"] == "Сайлас Новолуний"  # скины героя свёрнуты к герою
+    assert aliases["Balinda"] == "Балинда Каменный Очаг"
+    for ambiguous in ("Reno", "Brann", "Leeroy", "Mama", "Titus", "Hooktusk", "Champion"):
+        assert ambiguous not in aliases, ambiguous

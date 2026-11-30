@@ -3,11 +3,12 @@
 Вызываются из `server.validate()` одним местом (`run`) до остальных проверок:
 
 1. Латиница (`latin_in_body`). Английские названия карт с одним русским
-   вариантом (снимок HearthstoneJSON), ключевые слова и типы существ
-   (`config/terminology.yaml`, раздел `latin`) заменяются на русские до
-   валидации; каждая замена попадает в лог. Оставшаяся латиница вне белого
-   списка — нарушение с перечнем слов. Шорткоды, коды колод, URL, ссылки,
-   код и иноязычные цитаты не меняются и не проверяются.
+   вариантом и однозначные короткие имена (снимок HearthstoneJSON),
+   ключевые слова, типы существ, базовые термины и жаргон с эквивалентом из
+   корпуса (`config/terminology.yaml`, раздел `latin`) заменяются на русские
+   до валидации; каждая замена попадает в лог. Оставшаяся латиница вне
+   белого списка — нарушение с перечнем слов. Шорткоды, коды колод, URL,
+   ссылки, код и иноязычные цитаты не меняются и не проверяются.
 2. Служебный язык отчёта (`report_leak`): API, endpoint, TOP_50_PERCENT,
    survivorship bias, методика, «Уверенность:», «Тренд:» — нарушение.
    В гайды/ и corpus-bg вхождений нет.
@@ -30,7 +31,7 @@ from functools import lru_cache
 
 from editorteam import text_metrics as TM
 
-REPLACEABLE = {"card", "mechanic", "type"}
+REPLACEABLE = {"card", "alias", "mechanic", "type", "term", "jargon"}
 ALLOWED = {"whitelist", "official_latin"}
 SHOWN_WORDS = 30
 # Доля конкретики на нескольких предложениях — шум (как ритм в server.py)
@@ -47,8 +48,18 @@ class GateResult:
 
 
 def autofix_latin(text: str, names: dict | None = None) -> tuple[str, list[dict]]:
-    """Заменить однозначные английские названия; вернуть текст и лог замен."""
-    hits = [h for h in TM.find_names(text, names) if h.entry.kind in REPLACEABLE and h.entry.ru]
+    """Заменить однозначные английские названия; вернуть текст и лог замен.
+
+    Короткое имя после «от» — ник автора колоды, а не карта: не меняется.
+    """
+    masked = TM.mask(text)
+    hits = [
+        h
+        for h in TM.find_names(text, names, masked)
+        if h.entry.kind in REPLACEABLE
+        and h.entry.ru
+        and not (h.entry.kind == "alias" and _after_nick_marker(masked, h.start))
+    ]
     log: dict[tuple[str, str], dict] = {}
     for hit in hits:
         row = log.setdefault(
@@ -88,14 +99,18 @@ def _nick_marker() -> re.Pattern | None:
     return re.compile(rf"(?<![А-Яа-яЁё])(?:{'|'.join(words)})\s+$", re.I) if words else None
 
 
+def _after_nick_marker(masked: str, start: int) -> bool:
+    marker = _nick_marker()
+    return bool(marker and marker.search(masked, max(0, start - 12), start))
+
+
 def _allowed_token(masked: str, token: TM.Token, official: frozenset) -> bool:
     if token.word in official:
         return True
     # «S-тир», «B-тира»: буква тира, пристёгнутая к русскому слову
     if len(token.word) == 1 and token.word.isupper() and _TIER_TAIL.match(masked, token.end):
         return True
-    marker = _nick_marker()
-    return bool(marker and marker.search(masked, max(0, token.start - 12), token.start))
+    return _after_nick_marker(masked, token.start)
 
 
 _TIER_TAIL = re.compile(r"-[А-Яа-яЁё]")

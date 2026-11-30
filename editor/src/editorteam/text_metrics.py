@@ -8,9 +8,11 @@
 
 - `latin_tokens` — слова латиницей в теле: без фронтматтера, шорткодов, кода,
   ссылок Markdown, URL, доменов и кодов колод; топ-20;
-- `en_card_names` — английские названия карт (снимок HearthstoneJSON enUS→ruRU),
-  ключевых слов и типов существ (`config/terminology.yaml`, раздел `latin`)
-  с русской заменой; у неоднозначного названия замены нет, есть кандидаты;
+- `en_card_names` — английские названия карт и однозначные короткие имена
+  (снимок HearthstoneJSON enUS→ruRU), ключевые слова, типы существ, термины
+  и жаргон с эквивалентом из корпуса (`config/terminology.yaml`, раздел
+  `latin`) с русской заменой; у неоднозначного названия замены нет, есть
+  кандидаты;
 - `concrete_share` — доля предложений с названием карты, числом, ходом/маной/
   таверной, повелительным глаголом, классом, архетипом или типом существ;
 - `hedge_density` — страховочные оговорки на 1000 слов;
@@ -111,11 +113,21 @@ def latin_config() -> dict:
 
 @lru_cache(maxsize=4)
 def card_names(path: Path = NAMES) -> dict:
-    """Снимок `{names: {en: ru}, ambiguous: {en: [ru…]}}`; без снимка — пусто."""
+    """Снимок `{names: {en: ru}, ambiguous: {en: [ru…]}, aliases: {en: ru}}`."""
     if not path.exists():
-        return {"names": {}, "ambiguous": {}}
+        return {"names": {}, "ambiguous": {}, "aliases": {}}
     data = json.loads(path.read_text(encoding="utf-8"))
-    return {"names": data.get("names") or {}, "ambiguous": data.get("ambiguous") or {}}
+    return {
+        "names": data.get("names") or {},
+        "ambiguous": data.get("ambiguous") or {},
+        "aliases": data.get("aliases") or {},
+    }
+
+
+@lru_cache(maxsize=1)
+def _latin_patterns() -> list[tuple[re.Pattern, str]]:
+    """Шаблоны `latin.patterns`: запись вида «3-on-3» → «3 на 3»."""
+    return [(re.compile(p["pattern"]), p["ru"]) for p in latin_config().get("patterns") or []]
 
 
 def _ru_card_names() -> frozenset[str]:
@@ -211,7 +223,9 @@ def name_key(name: str) -> str:
 class Entry:
     en: str
     ru: str | None
-    kind: str  # card | mechanic | type | whitelist | official_latin | ambiguous
+    # card | alias | mechanic | type | term | jargon | hold | whitelist |
+    # official_latin | ambiguous
+    kind: str
     candidates: tuple[str, ...] = ()
 
 
@@ -227,14 +241,25 @@ def _lexicon(names: dict | None) -> dict[str, Entry]:
     names = card_names() if names is None else names
     lat = latin_config()
     lex: dict[str, Entry] = {}
+    # короткое имя уступает полному названию, словарям и белому списку
+    for en, ru in (names.get("aliases") or {}).items():
+        lex[name_key(en)] = Entry(en, ru, "alias")
     for en, ru in (names.get("names") or {}).items():
         kind = "official_latin" if name_key(en) == name_key(ru) else "card"
         lex[name_key(en)] = Entry(en, None if kind == "official_latin" else ru, kind)
     for en, variants in (names.get("ambiguous") or {}).items():
         lex[name_key(en)] = Entry(en, None, "ambiguous", tuple(variants))
-    for kind, section in (("type", "types"), ("mechanic", "mechanics")):
+    sections = (
+        ("type", "types"),
+        ("mechanic", "mechanics"),
+        ("term", "terms"),
+        ("jargon", "jargon"),
+    )
+    for kind, section in sections:
         for en, ru in (lat.get(section) or {}).items():
             lex[name_key(en)] = Entry(en, ru, kind)
+    for en in lat.get("no_equivalent") or []:
+        lex[name_key(str(en))] = Entry(str(en), None, "hold")
     for en in lat.get("whitelist") or []:
         lex[name_key(str(en))] = Entry(str(en), None, "whitelist")
     return lex
@@ -257,16 +282,40 @@ def _runs(masked: str, tokens: list[Token]) -> Iterable[list[Token]]:
         yield run
 
 
+# Узнаются только с заглавной буквы: названия карт и короткие имена
+_CAPITALIZED = {"card", "alias", "ambiguous", "official_latin"}
+# Словарные слова: перед английским служебным словом это часть имени собственного
+_DICTIONARY = {"mechanic", "type", "term", "jargon", "hold"}
+
+
+def _case_key(name: str) -> str:
+    return " ".join(name.replace("’", "'").replace("-", " ").replace(",", " ").split())
+
+
+def _pattern_hits(text: str, masked: str) -> list[NameHit]:
+    hits = []
+    for pattern, ru in _latin_patterns():
+        for found in pattern.finditer(masked):
+            surface = text[found.start() : found.end()]
+            entry = Entry(surface, found.expand(ru), "jargon")
+            hits.append(NameHit(found.start(), found.end(), surface, entry))
+    return hits
+
+
 def find_names(text: str, names: dict | None = None, masked: str | None = None) -> list[NameHit]:
     """Английские названия в теле: самое длинное совпадение побеждает.
 
-    Название карты узнаётся только с заглавной буквы (строчное «glambot» —
-    не название); ключевые слова, типы и белый список — в любом регистре.
+    Название карты и короткое имя узнаются только с заглавной буквы
+    (строчное «glambot» — не название); ключевые слова, типы, термины и
+    белый список — в любом регистре; жаргон — как в словаре или строчными
+    («Combo» с заглавной — ключевое слово, а не «комбо»).
     """
     lex = _default_lexicon() if names is None else _lexicon(names)
     masked = mask(text) if masked is None else masked
-    hits: list[NameHit] = []
-    for run in _runs(masked, _latin(masked)):
+    hits = _pattern_hits(text, masked)
+    spans = [(h.start, h.end) for h in hits]
+    tokens = [t for t in _latin(masked) if not any(s <= t.start and t.end <= e for s, e in spans)]
+    for run in _runs(masked, tokens):
         i = 0
         while i < len(run):
             for n in range(min(MAX_NAME_TOKENS, len(run) - i), 0, -1):
@@ -275,13 +324,14 @@ def find_names(text: str, names: dict | None = None, masked: str | None = None) 
                 entry = lex.get(name_key(surface))
                 if entry is None:
                     continue
-                if (
-                    entry.kind in {"card", "ambiguous", "official_latin"}
-                    and not surface[0].isupper()
+                if entry.kind in _CAPITALIZED and not surface[0].isupper():
+                    continue
+                if entry.kind == "jargon" and not (
+                    surface.islower() or _case_key(surface) == _case_key(entry.en)
                 ):
                     continue
                 after = run[i + n].word if i + n < len(run) else ""
-                if entry.kind in {"mechanic", "type"} and after in _EN_FUNCTION:
+                if entry.kind in _DICTIONARY and after in _EN_FUNCTION:
                     # «Dark Gifts of Dalaran» — имя сезона, а не механика с хвостом
                     continue
                 hits.append(NameHit(start, end, surface, entry))
@@ -289,15 +339,15 @@ def find_names(text: str, names: dict | None = None, masked: str | None = None) 
                 break
             else:
                 i += 1
-    return hits
+    return sorted(hits, key=lambda h: h.start)
 
 
 def en_card_names(text: str, names: dict | None = None) -> list[dict]:
-    """Английские названия карт, ключевых слов и типов с русской заменой."""
+    """Английские названия, короткие имена, ключевые слова, типы и жаргон с заменой."""
     counts: Counter = Counter()
     entries: dict[str, Entry] = {}
     for hit in find_names(text, names):
-        if hit.entry.kind in {"whitelist", "official_latin"}:
+        if hit.entry.kind in {"whitelist", "official_latin", "hold"}:
             continue
         counts[hit.entry.en] += 1
         entries[hit.entry.en] = hit.entry
@@ -468,17 +518,76 @@ def _kept(card: dict) -> bool:
     return bool(bg and card.get("type") in _BG_TYPES)
 
 
+_POSSESSIVE = re.compile(r"['’]s?$")
+_LOWER_WORD = re.compile(r"(?<![A-Za-z])[a-z]+(?![A-Za-z])")
+
+
+def _word_key(word: str) -> str:
+    """«Titus'», «Brann's» → «titus», «brann»: притяжательная форма — то же имя."""
+    return _POSSESSIVE.sub("", word).casefold()
+
+
+def _aliases(entities: list[tuple[str, str, bool]], common: frozenset[str]) -> dict[str, str]:
+    """Первое слово имени персонажа → русское название, если оно однозначно.
+
+    Имя дают только персонажи (`named=True`): герои Полей сражений,
+    легендарные существа и герои. Слово годится, если в названиях снимка (в любом месте)
+    оно встречается только у одной русской сущности, написано с заглавной,
+    не встречается строчными в текстах и подписях карт enUS (не обычное
+    английское слово) и не служебное. «Silas» → «Сайлас Новолуний»; у «Reno»,
+    «Brann», «Titus» несколько сущностей — короткого имени нет. Скины героев
+    и прочие карты участвуют только в проверке коллизий.
+    """
+    owners: dict[str, set[str]] = {}
+    first: dict[str, str] = {}
+    for en, ru, named in entities:
+        words = _LATIN.findall(en)
+        for word in words:
+            owners.setdefault(_word_key(word), set()).add(ru)
+        if len(words) > 1 and named:
+            first.setdefault(_word_key(words[0]), _POSSESSIVE.sub("", words[0]))
+    aliases = {}
+    for key, surface in first.items():
+        proper = surface.isalpha() and surface[:1].isupper() and surface[1:].islower()
+        if not proper or len(key) < 3 or key in common or key in _EN_FUNCTION:
+            continue
+        ru = next(iter(owners[key]))
+        if len(owners[key]) == 1 and _CYR.search(ru):
+            aliases[surface] = ru
+    return dict(sorted(aliases.items()))
+
+
 def build_names(en_cards: list[dict], ru_cards: list[dict]) -> dict:
-    """`{names: {en: ru}, ambiguous: {en: [ru…]}}` по общему ID карты."""
+    """`{names: {en: ru}, ambiguous: {en: [ru…]}, aliases: {en: ru}}` по ID карты.
+
+    Для коротких имён скин героя Полей сражений (`battlegroundsSkinParentId`)
+    — тот же герой: «Carny Silas» не делает «Silas» неоднозначным.
+    """
     ru_by_id = {c.get("id"): c.get("name") for c in ru_cards if c.get("id")}
+    by_dbf = {c.get("dbfId"): c for c in en_cards if c.get("dbfId")}
     variants: dict[str, set[str]] = {}
+    entities: list[tuple[str, str, bool]] = []
     for card in en_cards:
         en, ru = card.get("name"), ru_by_id.get(card.get("id"))
         if en and ru and _kept(card):
             variants.setdefault(" ".join(en.split()), set()).add(" ".join(ru.split()))
+            parent = by_dbf.get(card.get("battlegroundsSkinParentId"))
+            hero = ru_by_id.get(parent.get("id")) if parent else None
+            named = (
+                hero is None
+                and card.get("type") in {"MINION", "HERO"}
+                and bool(card.get("elite") or card.get("battlegroundsHero"))
+            )
+            entities.append((en, " ".join((hero or ru).split()), named))
+    common = frozenset(
+        word
+        for card in en_cards
+        for field in ("text", "flavor")
+        for word in _LOWER_WORD.findall(card.get(field) or "")
+    )
     names = {en: next(iter(v)) for en, v in sorted(variants.items()) if len(v) == 1}
     ambiguous = {en: sorted(v) for en, v in sorted(variants.items()) if len(v) > 1}
-    return {"names": names, "ambiguous": ambiguous}
+    return {"names": names, "ambiguous": ambiguous, "aliases": _aliases(entities, common)}
 
 
 def cache_dir() -> Path:
@@ -532,7 +641,12 @@ def update_names(
     )
     card_names.cache_clear()
     _default_lexicon.cache_clear()
-    return {"names": len(snap["names"]), "ambiguous": len(snap["ambiguous"]), "path": str(out)}
+    return {
+        "names": len(snap["names"]),
+        "ambiguous": len(snap["ambiguous"]),
+        "aliases": len(snap["aliases"]),
+        "path": str(out),
+    }
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────

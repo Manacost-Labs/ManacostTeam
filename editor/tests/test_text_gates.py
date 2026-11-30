@@ -66,14 +66,12 @@ def test_autofix_keeps_nicks_urls_deck_codes_shortcodes_links_and_code() -> None
 
 
 def test_leftover_latin_is_violation_with_word_list() -> None:
-    result = G.run(
-        "Берите Glambot и shop-buff, это S-tier и Tinker.", game="hearthstone", names=NAMES
-    )
+    result = G.run("Берите Glambot и utility, это scam и Tinker.", game="hearthstone", names=NAMES)
 
-    assert _latin_words(result) == {"shop-buff", "S-tier", "Tinker"}
+    assert _latin_words(result) == {"utility", "scam", "Tinker"}
     violation = next(v for v in result.violations if v["kind"] == "latin_in_body")
     assert violation["severity"] == "error"
-    assert "shop-buff" in violation["message"]
+    assert "utility" in violation["message"]
     assert "latin_autofix" in _kinds(result.warnings)
     assert result.metrics["latin_replaced"] == 1
     assert result.metrics["latin_in_body"] == 3
@@ -106,10 +104,11 @@ def test_meta_report_autofix_cuts_latin_and_keeps_nicks_urls() -> None:
     result = G.latin_gate(text)
 
     after_left = result.metrics["latin_in_body"]
-    # План требует сокращения в 5 раз; безопасная автозамена даёт 3,4×:
-    # остаток — жаргон и сокращённые имена, которые нужно переписать (см. отчёт).
-    assert before_left / after_left >= 3.0
-    assert result.metrics["latin_replaced"] >= 140
+    # Приёмка T2.1: латиница вне белого списка сокращается минимум в 5 раз;
+    # остаток — служебный язык, неоднозначные имена и жаргон без эквивалента
+    # (docs/text-gates-calibration.md).
+    assert before_left / after_left >= 5.0
+    assert result.metrics["latin_replaced"] >= 170
     for nick in ("Jeef", "Shadybunny", "Slyders"):
         assert result.text.count(nick) == text.count(nick)
     urls = re.compile(r"https?://\S+")
@@ -135,7 +134,7 @@ def test_corpus_guides_get_latin_findings_only_for_real_typos() -> None:
 
 def test_validate_autofixes_names_before_checks_and_blocks_leftover_latin() -> None:
     before = "Вкусный омар держит стол зверей до 5-го хода."
-    after = "Tasty Lobster держит стол зверей до 5-го хода, это S-tier."
+    after = "Tasty Lobster держит стол зверей до 5-го хода, это scam."
 
     result = validate(before, after, "hearthstone", "battlegrounds-guide")
 
@@ -236,3 +235,82 @@ def test_validate_blocks_report_leak() -> None:
     result = validate(before, after, "hearthstone", "battlegrounds-guide")
     assert "report_leak" in _kinds(result["violations"])
     assert result["accepted"] is False
+
+
+# ── T2.1b: типы, термины, жаргон корпуса, короткие имена ──────────────────
+
+
+def test_autofix_replaces_bg_types_terms_and_corpus_jargon() -> None:
+    text = (
+        "Naga и Quilboar; В конце хода/Spell Buff; shop-buff двигатель и hand-buff план; "
+        "S-tier и combo-раса; economy и comp; Tier 2; Magnetics/Spells и spell-триггеры; Golden."
+    )
+
+    result = G.latin_gate(text, NAMES)
+
+    assert result.text == (
+        "наги и свинобразы; В конце хода/бафф заклинаний; бафф таверны двигатель и хэндбафф "
+        "план; S-тир и комбо-раса; экономика и композиция; тир 2; магнетизмы/заклинания и "
+        "заклинание-триггеры; золотой."
+    )
+    assert result.metrics["latin_in_body"] == 0
+    kinds = {r["from"]: r["kind"] for r in result.replacements}
+    assert kinds["Naga"] == "type" and kinds["Spell Buff"] == "jargon"
+    assert kinds["Golden"] == "term" and kinds["Magnetics"] == "mechanic"
+
+
+def test_curve_notation_uses_corpus_form() -> None:
+    text = "### 3-on-3\nКривая 2-on-2 и 4-on-5: 4-й уровень на 5-м ходу."
+    result = G.latin_gate(text, NAMES)
+    assert result.text == "### 3 на 3\nКривая 2 на 2 и 4 на 5: 4-й уровень на 5-м ходу."
+    assert not result.violations
+
+
+def test_phrase_without_equivalent_is_not_split_and_stays_violation() -> None:
+    result = G.latin_gate("Линия копит spell power, а Spell Power двигатели слабы.", NAMES)
+    assert result.text == "Линия копит spell power, а Spell Power двигатели слабы."
+    assert _latin_words(result) == {"spell", "power", "Spell", "Power"}
+
+
+def test_capitalized_combo_is_keyword_not_jargon() -> None:
+    # «Combo» с заглавной — ключевое слово «Серия приемов», а не жаргон «комбо»
+    result = G.latin_gate("Combo-карты и combo-колоды", NAMES)
+    assert result.text == "Combo-карты и комбо-колоды"
+    assert _latin_words(result) == {"Combo"}
+
+
+def test_jargon_without_corpus_equivalent_stays_violation() -> None:
+    result = G.latin_gate("Финиш через utility и scam, payoff позже.", NAMES)
+    assert not result.replacements
+    assert _latin_words(result) == {"utility", "scam", "payoff"}
+
+
+def test_alias_from_snapshot_replaces_unambiguous_short_names_only() -> None:
+    result = G.latin_gate("Экономика Silas и Balinda; в Reno-выборке Brann и Leeroy слабее.")
+    assert result.text == (
+        "Экономика Сайлас Новолуний и Балинда Каменный Очаг; в Reno-выборке Brann и Leeroy слабее."
+    )
+    assert {r["kind"] for r in result.replacements} == {"alias"}
+    assert _latin_words(result) == {"Reno", "Brann", "Leeroy"}
+
+
+def test_alias_after_nick_marker_is_a_nick() -> None:
+    names = {**NAMES, "aliases": {"Silas": "Сайлас Новолуний"}}
+    result = G.latin_gate("Темпо Маг от Silas, а Silas — герой.", names)
+    assert result.text == "Темпо Маг от Silas, а Сайлас Новолуний — герой."
+    assert not result.violations
+
+
+def test_new_dictionaries_keep_nicks_urls_deck_codes_and_shortcodes() -> None:
+    text = (
+        "Jeef, Shadybunny и Slyders: Silas, shop-buff, 3-on-3.\n"
+        '[hs_card id="BG_X"]Silas shop-buff[/hs_card] и [3-on-3 guide](https://x.example.com/3-on-3/shop-buff)\n'
+        "Код: AAECAZ8FBvoO+w6NFq8Z0xkMtAPlB/0HigIAAA== и `Naga Spell`\n"
+        "https://hsreplay.net/battlegrounds/comps/Naga-Spell-Buff\n"
+    )
+
+    result = G.latin_gate(text)
+
+    first, *rest = result.text.split("\n")
+    assert first == "Jeef, Shadybunny и Slyders: Сайлас Новолуний, бафф таверны, 3 на 3."
+    assert rest == text.split("\n")[1:]

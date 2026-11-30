@@ -4,10 +4,14 @@
 `editorteam.text_gates`, вызов — один раз в `server.validate()`. Словари:
 `config/text_metrics.yaml` и раздел `latin` в `config/terminology.yaml`.
 Английские названия карт — снимок HearthstoneJSON enUS/ruRU
-`src/editorteam/card_names_en_ru.json` (latest от 2026-11-03: 9670 названий с
-одним русским вариантом, 21 неоднозначное). Пересборка:
+`src/editorteam/card_names_en_ru.json` (снят 2026-11-30: 9670 названий с
+одним русским вариантом, 21 неоднозначное, 258 коротких имён). Пересборка:
 `python -m editorteam.text_metrics --update-names --download` (кеш
 `~/.cache/manacost/hearthstonejson` или `HEARTHSTONEJSON_CACHE`, общий с ResearchTeam).
+Еженедельный workflow `.github/workflows/editor-cards.yml` пересобирает снимок
+той же командой рядом с `cards-ru.json` и выкладывает кандидата артефактом
+`editor-card-names-candidate` (публичный API, без секретов); в Git его
+переносят так же, как `cards-ru.json`.
 
 ## Латиница (`latin_in_body`)
 
@@ -16,32 +20,68 @@
 (строка или кавычки без кириллицы, от четырёх латинских слов, из них два
 служебных английских слова или половина капслоком).
 
-До проверки заменяются однозначные английские названия карт (только с
-заглавной), ключевые слова и типы существ с однозначным числом. Механика или
-тип перед английским служебным словом не заменяется: «Dark Gifts of Dalaran» —
-название сезона. Не нарушение: белый список, одно латинское слово после «от»
-(ник автора колоды), буква тира перед русским словом («S-тир»), латиница
-внутри официальных русских названий («Бог металла E.T.C.»).
+До проверки заменяется только то, у чего одно русское соответствие:
+
+- английские названия карт (только с заглавной);
+- короткие имена персонажей (только с заглавной): первое слово названия героя
+  Полей сражений или легендарного существа/героя, если в названиях снимка
+  (в любом месте) это слово есть только у одной русской сущности, оно не
+  встречается строчными в текстах и подписях карт enUS и у сущности есть
+  русское название. Скины героев Полей сражений
+  (`battlegroundsSkinParentId`) считаются тем же героем. «Silas» → «Сайлас
+  Новолуний», «Balinda» → «Балинда Каменный Очаг»; «Reno», «Brann», «Leeroy»,
+  «Titus» («Titus' Tribute») неоднозначны. Короткое имя после «от» — ник;
+- ключевые слова, типы существ (Naga → наги, Quilboar → свинобразы — так тип
+  называют в corpus-bg) и базовые термины (Spell, Spells, Golden);
+- жаргон с эквивалентом из корпуса автора (`latin.jargon`, источник у каждой
+  записи): combo, comp, economy, buff, shop-buff → «бафф таверны», hand-buff →
+  «хэндбафф», Spell Buff → «бафф заклинаний», Tier, S-tier → «S-тир»; запись
+  кривой «3-on-3» → «3 на 3» (`latin.patterns`). Жаргон заменяется, только
+  если написан как в словаре или строчными: «Combo» — ключевое слово
+  «Серия приемов», не «комбо».
+
+Механика, тип, термин или жаргон перед английским служебным словом не
+заменяется: «Dark Gifts of Dalaran» — название сезона. Выражение без
+эквивалента (`latin.no_equivalent`: Spell Power) не заменяется по частям.
+Не нарушение: белый список, одно латинское слово после «от» (ник автора
+колоды), буква тира перед русским словом («S-тир»), латиница внутри
+официальных русских названий («Бог металла E.T.C.»).
+
+Замена — именительный падеж без согласования («при Балинда Каменный Очаг»,
+«тег наги», «бафф таверны двигателем»), как у названий карт: каждая попадает
+в предупреждение `latin_autofix` (review) и в `text_autofix` ответа.
 
 | Текст | Латиница до | После замены | Заменено | Вне белого списка до → после |
 | --- | ---: | ---: | ---: | --- |
-| `meta-report-battlegrounds-36.4-edited.md` | 350 | 122 | 146 | 322 → 94 (в 3,4 раза) |
+| `meta-report-battlegrounds-36.4-edited.md`, T2.1 | 350 | 122 | 146 | 322 → 94 (в 3,4 раза) |
+| `meta-report-battlegrounds-36.4-edited.md`, T2.1b | 350 | 95 | 175 | 322 → 64 (в 5,03 раза) |
 | гайды/ (49) | — | — | 0 | нарушение в 3 текстах: латинская «c» вместо предлога «с» ×3 |
 | corpus-bg/guides (45) | — | — | 0 | нарушение в 3 текстах: «c» ×2, опечатка «Exoida» ×1 |
 
-Цель плана — сокращение в 5 раз — автозаменой не достигается. Остаток в
-мета-отчёте (94 слова) — то, что нельзя заменить без догадки:
+Новые замены T2.1b в мета-отчёте (29): shop-buff ×4, Naga ×3, S-tier ×3,
+3-on-3 ×2, 2-on-2, 4-on-5, Magnetics ×2, combo ×2, spell ×2, Spells, Spell
+Buff, Golden, Tier, comp, economy, hand-buff, Silas, Balinda. Корпус по-прежнему
+без замен.
 
-- жаргон и кальки: shop-buff, S-tier, utility, scam, combo, payoff, economy,
-  lineup, strategy, comp, guide, hand-buff, 3-on-3 — около 30;
-- сокращённые имена карт и героев: Reno, Brann, Mama, Balinda, Titus, Silas,
-  Leeroy, Lobster, Refiner, Champion, Bellringer — около 25;
-- служебный язык отчёта (его же ловит `report_leak`): TOP_50_PERCENT,
-  survivorship bias, endpoint, API, RES-…, Claim/Evidence/Source,
-  current-patch-only — около 20;
-- формы без однозначного числа и сокращения механик: Naga, Venom, Spell(s),
-  Magnetics, Golden;
-- название сезона Dark Gifts of Dalaran (русского названия в снимке нет).
+Остаток в мета-отчёте (64 слова) заменить без догадки нельзя:
+
+- служебный язык отчёта (его же ловит `report_leak`, переписывает
+  переплавка) — 22: TOP_50_PERCENT ×2, TOP_1_PERCENT,
+  CURRENT_BATTLEGROUNDS_PATCH, survivorship bias ×2, endpoint ×2, API ×2, UTC,
+  ID, RES-…, current-patch-only, statistics-heavy, community-heavy,
+  Claim/Evidence/Source, lineup;
+- неоднозначные короткие имена — 15: Reno ×3, Brann ×2, Mama ×2, Leeroy,
+  Hooktusk, Titus, Poet, Drakkari, Bellringer, Champion, Lesser (у каждого
+  несколько сущностей в снимке);
+- обрывки названий не с первого слова — 6: Lobster ×2 (Tasty Lobster;
+  «lobster» — обычное слово), Distractor (Devilish Distractor), Gem Barrage ×2
+  (Blood Gem Barrage), Refiner (две карты);
+- жаргон без эквивалента в корпусе — 10: Venom ×4 (ещё и карта Volatile Venom),
+  utility ×2, scam ×2, payoff, Bounty (название сборки «Bounty APM»);
+- Spell Power, spell power — 4 (эквивалента нет, по частям не меняется);
+- название сезона и чужие заголовки — 7: Dark Gifts of Dalaran ×4 (русского
+  названия в снимке нет), Season и guide из «Season 14 comp guide HSReplay»,
+  strategy из видео «Tier 2 strategy» (обычные английские слова, не жаргон).
 
 Все они остаются нарушением `latin_in_body`: такой текст не проходит проверку,
 пока автор или переплавка их не перепишет.
