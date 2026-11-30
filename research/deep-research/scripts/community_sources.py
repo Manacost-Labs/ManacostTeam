@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -47,6 +48,15 @@ TINYFISH_SEARCH_URL = "https://api.search.tinyfish.ai"
 TINYFISH_FETCH_URL = "https://api.fetch.tinyfish.ai"
 TINYFISH_SEARCH_LIMIT = 30
 TINYFISH_FETCH_URL_LIMIT = 150
+BRAVE_KEY_ENV = "BRAVE_SEARCH_API_KEY"
+BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
+# Brave allows 50 requests per second on this plan; stay well below it.
+BRAVE_MAX_REQUESTS_PER_SECOND = 5
+BRAVE_MAX_ATTEMPTS = 4
+BRAVE_MAX_RETRY_DELAY_SECONDS = 30.0
+BRAVE_TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
+# A rejected key: stop instead of repeating the request.
+PROVIDER_AUTH_STATUSES = frozenset({401, 403})
 STATS_API_BASE_URL = os.environ.get(
     "HEARTHSTONE_STATS_API_URL",
     "https://api.kolodahearthstone.com/v1",
@@ -1088,6 +1098,166 @@ def tinyfish_fetch(urls: list[str], *, links: bool = False) -> dict[str, Any]:
         # shortcut: REST field mirrors the CLI --links flag; confirm against the API docs when the CLI is absent.
         body["links"] = True
     return tinyfish_request("POST", TINYFISH_FETCH_URL, body=body)
+
+
+_BRAVE_THROTTLE = threading.Lock()
+_BRAVE_LAST_REQUEST = [0.0]
+
+
+def brave_search_lang(query: str) -> str | None:
+    """Brave ``search_lang`` for a Russian or Chinese query; English keeps the API default."""
+
+    if re.search(r"[Ѐ-ӿ]", query):
+        return "ru"
+    if re.search(r"[一-鿿]", query):
+        return "zh-hans"
+    return None
+
+
+def brave_query(query: str, include_domains: list[str] | None = None) -> str:
+    """One ``site:`` operator for one venue, an ``OR`` group for a lane of venues."""
+
+    domains = [domain.strip() for domain in include_domains or [] if domain.strip()]
+    if not domains:
+        return query
+    if len(domains) == 1:
+        return f"{query} site:{domains[0]}"
+    return f"{query} ({' OR '.join(f'site:{domain}' for domain in domains)})"
+
+
+def _brave_wait_turn(sleep: Callable[[float], None]) -> None:
+    """Space request starts by 1/BRAVE_MAX_REQUESTS_PER_SECOND across threads."""
+
+    with _BRAVE_THROTTLE:
+        gap = 1.0 / BRAVE_MAX_REQUESTS_PER_SECOND - (time.monotonic() - _BRAVE_LAST_REQUEST[0])
+        if gap > 0:
+            sleep(gap)
+        _BRAVE_LAST_REQUEST[0] = time.monotonic()
+
+
+def _brave_retry_delay(headers: Mapping[str, str], attempt: int) -> float:
+    retry_after = next((str(value).strip() for name, value in headers.items() if str(name).lower() == "retry-after"), "")
+    if re.fullmatch(r"\d+(?:\.\d+)?", retry_after):
+        return min(BRAVE_MAX_RETRY_DELAY_SECONDS, max(1.0, float(retry_after)))
+    return min(BRAVE_MAX_RETRY_DELAY_SECONDS, 2.0 ** (attempt + 1))
+
+
+def brave_search(
+    query: str,
+    *,
+    count: int = 10,
+    offset: int = 0,
+    country: str | None = None,
+    search_lang: str | None = None,
+    include_domains: list[str] | None = None,
+    transport: JsonTransport | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> dict[str, Any]:
+    """One Brave web search; the key travels only in ``X-Subscription-Token``.
+
+    429 and 5xx are retried with backoff; 401/403 raise at once so a run with a
+    rejected key stops instead of repeating paid requests.
+    """
+
+    key = require_key(BRAVE_KEY_ENV, "brave")
+    pause = sleep or time.sleep
+    params = {
+        "q": brave_query(query, include_domains),
+        "count": count,
+        "offset": offset,
+        "country": country,
+        "search_lang": search_lang or brave_search_lang(query),
+    }
+    url = f"{BRAVE_SEARCH_URL}?{urlencode({k: v for k, v in params.items() if v not in (None, '')})}"
+    for attempt in range(BRAVE_MAX_ATTEMPTS):
+        request = Request(
+            url,
+            headers={
+                "X-Subscription-Token": key,
+                "Accept": "application/json",
+                "User-Agent": "deep-research-community-sources/1.0",
+            },
+            method="GET",
+        )
+        _brave_wait_turn(pause)
+        try:
+            status, headers, raw = (transport or _urllib_json_transport)(request, 30.0)
+        except (URLError, TimeoutError, OSError) as exc:
+            raise ProviderError("brave", "Brave Search request failed.") from exc
+        if status in PROVIDER_AUTH_STATUSES:
+            raise ProviderError("brave", f"Brave Search rejected the subscription token (HTTP {status}).",
+                                status=status, retryable=False)
+        if status in BRAVE_TRANSIENT_STATUSES and attempt + 1 < BRAVE_MAX_ATTEMPTS:
+            pause(_brave_retry_delay(headers, attempt))
+            continue
+        if status != 200:
+            raise ProviderError("brave", f"Brave Search returned HTTP {status}.", status=status,
+                                retryable=status in BRAVE_TRANSIENT_STATUSES)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ProviderError("brave", "Brave Search returned invalid JSON.") from exc
+        if not isinstance(payload, dict):
+            raise ProviderError("brave", "Brave Search returned an unexpected response shape.")
+        return payload
+    raise ProviderError("brave", "Brave Search retries exhausted.", retryable=True)
+
+
+def _in_domains(url: str, domains: list[str]) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == domain or host.endswith(f".{domain}") for domain in (d.strip().lower() for d in domains) if domain)
+
+
+def normalize_brave_search(
+    payload: dict[str, Any],
+    query: str,
+    *,
+    count: int = 10,
+    offset: int = 0,
+    include_domains: list[str] | None = None,
+) -> dict[str, Any]:
+    """Brave ``web.results`` in the TinyFish search envelope; off-venue rows are dropped."""
+
+    web = payload.get("web") if isinstance(payload.get("web"), dict) else {}
+    raw_results = web.get("results") if isinstance(web.get("results"), list) else []
+    results = []
+    dropped = 0
+    for position, item in enumerate(raw_results, start=1):
+        if not isinstance(item, dict) or not item.get("url"):
+            continue
+        if include_domains and not _in_domains(str(item["url"]), include_domains):
+            dropped += 1
+            continue
+        profile = item.get("profile") if isinstance(item.get("profile"), dict) else {}
+        results.append(
+            {
+                "platform": "web",
+                "source_kind": "search_result",
+                "source_url": item.get("url"),
+                "title": item.get("title"),
+                "snippet": re.sub(r"<[^>]+>", "", str(item.get("description") or "")) or None,
+                "site_name": profile.get("name"),
+                "published_at": normalize_datetime(item.get("page_age")),
+                "provider_position": position,
+                "provider_rank_kind": "search_relevance",
+                "evidence_status": "discovery_only",
+            }
+        )
+    warnings = [
+        "Search results and snippets are discovery leads, not verified evidence.",
+        "Open and inspect the original source before attaching it to a claim.",
+    ]
+    if dropped:
+        warnings.append(f"{dropped} result(s) outside the requested domains were dropped.")
+    return envelope(
+        "brave",
+        "search",
+        {"query": query, "count": count, "offset": offset, "include_domains": include_domains or [],
+         "search_query": brave_query(query, include_domains), "search_lang": brave_search_lang(query)},
+        results,
+        pagination={"offset": offset, "more_results_available": (payload.get("query") or {}).get("more_results_available")},
+        warnings=warnings,
+    )
 
 
 def stats_api_endpoint(operation: str, params: dict[str, Any]) -> tuple[str, str]:

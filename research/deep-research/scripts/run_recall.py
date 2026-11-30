@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -112,13 +113,32 @@ def history_entry(*, label: str, mode: str, summary: dict[str, Any], extra: dict
 # --- live search -------------------------------------------------------------
 
 
-class Searcher:
-    """TinyFish search/fetch through the existing adapter, cached on disk."""
+SEARCH_BACKENDS = ("tinyfish", "brave")
+SEARCH_BACKEND_ENV = "DEEP_RESEARCH_SEARCH_BACKEND"
 
-    def __init__(self, cache_dir: Path, *, offline: bool = False) -> None:
+
+class SearchAborted(RuntimeError):
+    """The search provider rejected the key: the run stops at once and records nothing."""
+
+
+class Searcher:
+    """Search through TinyFish or Brave, cached on disk.
+
+    TinyFish also opens pages; with Brave pages open over free direct HTTP
+    (``fetch_source.py``), so Brave requests are the only paid calls.
+    """
+
+    def __init__(self, cache_dir: Path, *, offline: bool = False, backend: str = "tinyfish") -> None:
+        if backend not in SEARCH_BACKENDS:
+            raise ValueError(f"unknown search backend {backend!r}; choose {', '.join(SEARCH_BACKENDS)}")
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.offline = offline
+        self.backend = backend
+        self.provider_requests = 0
+        self.failures = {"search": 0}
+        self.fatal: str | None = None
+        self._lock = threading.Lock()
         self.calls = {"search": 0, "fetch": 0, "stats": 0, "cache_hits": 0}
         self.hits = {"search": 0, "fetch": 0, "stats": 0}
 
@@ -154,22 +174,65 @@ class Searcher:
             raise RuntimeError(f"{bucket}: rate limit did not clear")
         return call()
 
+    def _guarded(self, kind: str, call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Run one provider-backed call; after a rejected key no further call reaches the provider."""
+        from community_sources import PROVIDER_AUTH_STATUSES, ProviderError
+
+        if self.fatal:
+            raise SearchAborted(self.fatal)
+        try:
+            return call()
+        except ProviderError as exc:
+            if exc.status not in PROVIDER_AUTH_STATUSES:
+                raise
+            with self._lock:
+                self.fatal = self.fatal or f"{exc.provider} rejected the API key (HTTP {exc.status}) during {kind}"
+            raise SearchAborted(self.fatal) from exc
+
+    def _counted(self, request: Any, timeout: float) -> Any:
+        """Brave transport that counts every paid request, retries included."""
+        import community_sources
+
+        with self._lock:
+            self.provider_requests += 1
+        return community_sources._urllib_json_transport(request, timeout)
+
     def search(self, query: str, include_domains: list[str]) -> list[dict[str, Any]]:
-        from community_sources import TINYFISH_SEARCH_LIMIT, normalize_tinyfish_search, tinyfish_search
-
         domains = ",".join(include_domains) or None
+        if self.backend == "brave":
+            from community_sources import brave_search, normalize_brave_search
 
-        def produce() -> dict[str, Any]:
-            payload = self._with_rate_limit(
-                "tinyfish-search", 1, TINYFISH_SEARCH_LIMIT,
-                lambda: tinyfish_search(query, 0, include_domains=domains),
-            )
-            return normalize_tinyfish_search(payload, query, 0, include_domains=domains)
+            def produce() -> dict[str, Any]:
+                payload = brave_search(query, count=RESULTS_PER_QUERY, include_domains=include_domains,
+                                       transport=self._counted)
+                return normalize_brave_search(payload, query, count=RESULTS_PER_QUERY, include_domains=include_domains)
 
-        envelope = self._cached("search", {"query": query, "domains": domains}, produce)
+            key: dict[str, Any] = {"query": query, "domains": domains, "backend": "brave"}
+        else:
+            from community_sources import TINYFISH_SEARCH_LIMIT, normalize_tinyfish_search, tinyfish_search
+
+            def produce() -> dict[str, Any]:
+                payload = self._with_rate_limit(
+                    "tinyfish-search", 1, TINYFISH_SEARCH_LIMIT,
+                    lambda: tinyfish_search(query, 0, include_domains=domains),
+                )
+                return normalize_tinyfish_search(payload, query, 0, include_domains=domains)
+
+            key = {"query": query, "domains": domains}
+        try:
+            envelope = self._guarded("search", lambda: self._cached("search", key, produce))
+        except SearchAborted:
+            raise
+        except Exception:
+            with self._lock:
+                self.failures["search"] += 1
+            raise
         return [row for row in envelope["results"] if row.get("source_url")][:RESULTS_PER_QUERY]
 
     def fetch(self, url: str) -> dict[str, Any] | None:
+        if self.backend == "brave":
+            page = self._cached("fetch", {"url": url, "route": "direct"}, lambda: direct_page(url))
+            return page if page.get("content") else None
         from community_sources import TINYFISH_FETCH_URL_LIMIT, normalize_tinyfish_fetch, tinyfish_fetch
 
         def produce() -> dict[str, Any]:
@@ -178,7 +241,7 @@ class Searcher:
             )
             return normalize_tinyfish_fetch(payload, [url])
 
-        envelope = self._cached("fetch", {"url": url}, produce)
+        envelope = self._guarded("fetch", lambda: self._cached("fetch", {"url": url}, produce))
         results = envelope["results"]
         return results[0] if results and results[0].get("content") else None
 
@@ -192,6 +255,36 @@ class Searcher:
 
         page = self._cached("stats", {"url": url}, produce)
         return page if page.get("content") else None
+
+
+def direct_page(url: str) -> dict[str, Any]:
+    """Open one page over direct HTTP as ``fetch_source.py`` does; a refusal is an empty page.
+
+    The refusal is cached like a page, so every compared run sees the same answer.
+    """
+    import http.client
+    from urllib.parse import quote
+
+    import fetch_source
+
+    target = quote(url, safe=":/?#[]@!$&'()*+,;=%~")
+    try:
+        fetch_source.check_url(target, allow_private=False)
+        fetched = fetch_source.fetch(target)
+    except (fetch_source.FetchError, OSError, ValueError, http.client.HTTPException) as exc:
+        return {"source_url": url, "content": None, "error": f"{type(exc).__name__}: {exc}"}
+    body = fetched["body"]
+    if fetched["content_type"].startswith("text/html") or "<html" in body[:2048].lower():
+        title, text = fetch_source.html_to_text(body)
+        links = fetch_source.extract_links(body, fetched["final_url"])
+    else:
+        title, text, links = None, body.strip() + "\n", []
+    readable = text.strip()
+    if len(readable) < fetch_source.MIN_READABLE_CHARS or any(
+        marker in readable.casefold() for marker in fetch_source.JS_SHELL_MARKERS
+    ):
+        return {"source_url": fetched["final_url"], "content": None, "error": "too little readable text"}
+    return {"source_url": fetched["final_url"], "title": title, "content": text, "links": links}
 
 
 def stats_datasets(mode: str | None) -> list[dict[str, Any]]:
@@ -244,6 +337,8 @@ class LiveRun:
         try:
             rows = self.searcher.search(query, domains)
             status = "completed" if rows else "no_results"
+        except SearchAborted:
+            raise
         except Exception as exc:  # noqa: BLE001 -- provider failures are recorded per query, not hidden
             rows, status = [], "failed"
             record["failure_reason"] = f"{type(exc).__name__}: {exc}"
@@ -264,6 +359,8 @@ class LiveRun:
         """
         try:
             page = self.searcher.stats(url) if source_type == "dataset" else self.searcher.fetch(url)
+        except SearchAborted:
+            raise
         except Exception as exc:  # noqa: BLE001 -- provider failures are recorded per open, not hidden
             record["failure_reason"] = f"{type(exc).__name__}: {exc}"
             return False
@@ -428,7 +525,7 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
         return 2
     planners = ["baseline", "waves"] if args.planner == "both" else [args.planner]
     out = Path(args.out).expanduser().resolve() if args.out else BUILD_DIR
-    searcher = Searcher(out / "cache", offline=args.offline)
+    searcher = Searcher(out / "cache", offline=args.offline, backend=args.search_backend)
     names = None
     if not args.offline:
         from hearthstone_names import HearthstoneJsonNames, KolodaNameResolver, search_names
@@ -444,11 +541,17 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
         results: dict[str, Any] = {}
         planner_failed = 0
         searched_before = searcher.calls["search"] + searcher.hits["search"]
+        failures_before, requests_before = searcher.failures["search"], searcher.provider_requests
         for case in selected:
             root = out / label.replace(" ", "_") / planner / case["case_id"]
             run = LiveRun(case, planner, root, searcher, budget=args.budget, threshold=args.threshold,
                           min_new=args.min_new, max_waves=args.max_waves, max_opens=args.max_opens, names=names)
-            (run.run_baseline if planner == "baseline" else run.run_waves)()
+            try:
+                (run.run_baseline if planner == "baseline" else run.run_waves)()
+            except SearchAborted as exc:
+                print(f"error: {exc}; run stopped at {case['case_id']}, history not recorded "
+                      f"({args.search_backend} requests: {searcher.provider_requests})", file=sys.stderr)
+                return 3
             run.write()
             report = validate_recall.score_bundle(case, root)
             planner_failed += sum(1 for record in run.queries if record.get("status") == "failed")
@@ -463,18 +566,25 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
               f"by class: {validate_recall.format_classes(summary['by_class'])}")
         failed_queries += planner_failed
         searched = searcher.calls["search"] + searcher.hits["search"] - searched_before
+        failed_searches = searcher.failures["search"] - failures_before
         if args.record and not searched:
             # An empty cache offline (or a dead provider) scores zero; that is not a recall measurement.
             print(f"{planner}: no search response in this run; history not recorded", file=sys.stderr)
+        elif args.record and failed_searches:
+            # A query that got no answer skews recall; rerun (cached answers are reused) instead of recording.
+            print(f"{planner}: {failed_searches} search request(s) failed; history not recorded", file=sys.stderr)
         elif args.record:
             append_history(Path(args.directory), history_entry(
                 label=label, mode="live-search", summary=summary,
-                extra={"planner": planner, "budget": args.budget, "provider": "tinyfish",
+                extra={"planner": planner, "budget": args.budget, "provider": args.search_backend,
+                       "search_backend": args.search_backend,
+                       "provider_requests": searcher.provider_requests - requests_before, "failed_searches": 0,
                        "max_opens": args.max_opens, "max_waves": args.max_waves, "offline": args.offline,
                        "failed_queries": planner_failed,
                        "saturation": {"threshold_waves": args.threshold, "min_new_sources": args.min_new}},
             ))
-    print(f"provider calls: {searcher.calls}; failed queries: {failed_queries}")
+    print(f"provider calls: {searcher.calls}; {args.search_backend} requests: {searcher.provider_requests}; "
+          f"failed searches: {searcher.failures['search']}; failed queries: {failed_queries}")
     return 0
 
 
@@ -494,7 +604,7 @@ def summarize(results: dict[str, Any], count: int) -> dict[str, Any]:
 
 
 def check_url(url: str, searcher: Searcher | None) -> tuple[str, str]:
-    """(route, outcome). Direct GET first; TinyFish for bot-protected venues."""
+    """(route, outcome). Direct GET first; then the search backend's page route (TinyFish, or direct text for Brave)."""
     request = Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh) ResearchTeam recall check"})
     try:
         with urlopen(request, timeout=45) as response:
@@ -507,23 +617,30 @@ def check_url(url: str, searcher: Searcher | None) -> tuple[str, str]:
         pass
     if searcher is None:
         return "direct", "blocked"
+    route = "tinyfish" if searcher.backend == "tinyfish" else "direct"
     try:
         page = searcher.fetch(url)
+    except SearchAborted:
+        raise
     except Exception as exc:  # noqa: BLE001 -- reported per URL
-        return "tinyfish", f"error: {type(exc).__name__}"
-    return "tinyfish", "ok" if page else "empty"
+        return route, f"error: {type(exc).__name__}"
+    return route, "ok" if page else "empty"
 
 
 def check_gold(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
     out = Path(args.out).expanduser().resolve() if args.out else BUILD_DIR
-    searcher = None if args.direct_only else Searcher(out / "gold-cache", offline=False)
+    searcher = None if args.direct_only else Searcher(out / "gold-cache", offline=False, backend=args.search_backend)
     failures = 0
     for case in cases:
         if args.case and case["case_id"] not in args.case:
             continue
         for item in case["gold_sources"]:
             target = item.get("probe_url") or validate_recall.gold_target(item)
-            route, outcome = check_url(target, searcher)
+            try:
+                route, outcome = check_url(target, searcher)
+            except SearchAborted as exc:
+                print(f"error: {exc}; gold check stopped", file=sys.stderr)
+                return 3
             failures += outcome != "ok"
             print(f"{case['case_id']} {item['source_class']:<10} {outcome:<10} {route:<8} {target}")
     print(f"gold check: {failures} not reachable")
@@ -549,6 +666,10 @@ def show_history(directory: Path, last: int) -> int:
     return 0
 
 
+def default_backend() -> str:
+    return os.environ.get(SEARCH_BACKEND_ENV, "").strip() or "tinyfish"
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--directory", default=str(RECALL_DIR), help="Recall benchmark directory")
@@ -569,9 +690,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     search.add_argument("--record", action="store_true")
     search.add_argument("--offline", action="store_true", help="Use cached provider responses only")
     search.add_argument("--out", help=f"Scratch directory; default {BUILD_DIR}")
+    search.add_argument("--search-backend", choices=SEARCH_BACKENDS, default=default_backend(),
+                        help=f"Search provider (default from {SEARCH_BACKEND_ENV}, else tinyfish); "
+                             "with brave, pages open over direct HTTP")
     gold = sub.add_parser("check-gold", help="Re-open every gold URL and venue")
     gold.add_argument("--case", action="append", default=[])
     gold.add_argument("--direct-only", action="store_true")
+    gold.add_argument("--search-backend", choices=SEARCH_BACKENDS, default=default_backend())
     gold.add_argument("--out")
     history = sub.add_parser("history", help="Show recorded recall over time")
     history.add_argument("--last", type=int, default=20)
