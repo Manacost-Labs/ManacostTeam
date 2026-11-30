@@ -32,15 +32,21 @@ func main() {
 	}
 
 	an := analyzer.New(cfg.AnalyzerURL, cfg.RequestTimeout)
-	var completer llm.Completer
+	var completer, rewriter, reviewer llm.Completer
 	if cfg.Provider == "agui" {
 		completer = llm.NewAGUI(
 			cfg.AGUIURL, cfg.AGUIToken, cfg.Model, cfg.ReasoningEffort, cfg.RequestTimeout,
 		)
 	} else {
-		completer = llm.New(cfg.Provider, cfg.Model, cfg.APIKey, cfg.AccountID, cfg.BaseURL, cfg.RequestTimeout)
+		// Одна модель, разная температура: правка, проза переплавки и проверка
+		// (llm.ReviewTemperature) не наследуют разброс друг друга.
+		base := llm.New(cfg.Provider, cfg.Model, cfg.APIKey, cfg.AccountID, cfg.BaseURL, cfg.RequestTimeout)
+		completer = base.WithTemperature(cfg.TemperatureEdit)
+		rewriter = base.WithTemperature(cfg.TemperatureRewrite)
+		reviewer = base
 	}
 	ed := editor.New(completer, an, cfg.MaxAttempts)
+	ed.Rewriter, ed.Reviewer = rewriter, reviewer
 	if cfg.ReviewModel != "" && cfg.Provider != "none" {
 		if cfg.Provider == "agui" {
 			ed.Reviewer = llm.NewAGUI(cfg.AGUIURL, cfg.AGUIToken, cfg.ReviewModel, cfg.ReasoningEffort, cfg.RequestTimeout)

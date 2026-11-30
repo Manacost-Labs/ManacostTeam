@@ -411,3 +411,25 @@ func TestEditRejectsUnknownModeAndAcceptsNormalizedOne(t *testing.T) {
 		t.Fatalf("в ответе должна быть глубина переплавки: %+v", res)
 	}
 }
+
+func TestRenderedResultNamesBestEffortRewrite(t *testing.T) {
+	result := &editor.Result{
+		Text:     "## Сборки\nЛучший вариант.",
+		Accepted: false,
+		Depth:    editor.DepthRewrite,
+		Attempts: []editor.Attempt{{N: 1, Violations: []analyzerpkg.Violation{{Kind: "structure_missing", Message: "нет раздела «Муллиган»"}}}},
+		Changes:  []editor.Change{{Kind: "changed", Line: 1, Before: "Исходник.", After: "## Сборки"}},
+		BestEffort: &editor.BestEffort{Attempt: 1, Unresolved: []analyzerpkg.Violation{
+			{Kind: "structure_missing", Message: "нет раздела «Муллиган»"},
+		}},
+	}
+	got := renderedResult(result)
+	if strings.Contains(got, "возвращён исходный текст") {
+		t.Fatalf("при лучшем варианте нельзя писать, что возвращён исходник: %s", got)
+	}
+	for _, want := range []string{"переплавка не принята, возвращён лучший вариант (попытка 1)", "Текст пересобран целиком", "нет раздела «Муллиган»"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("в отчёте нет %q: %s", want, got)
+		}
+	}
+}

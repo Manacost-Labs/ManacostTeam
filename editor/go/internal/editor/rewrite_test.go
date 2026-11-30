@@ -208,7 +208,7 @@ func TestRewriteRetriesWithCoverageHints(t *testing.T) {
 
 func TestRewriteReturnsSourceWhenAllAttemptsFail(t *testing.T) {
 	an := &capturedAnalyzer{outlineOK: true, verdicts: []analyzer.Verdict{
-		{Accepted: false, Violations: []analyzer.Violation{{Kind: "voice_below_norm", Message: "голос ниже нормы"}}},
+		{Accepted: false, Violations: []analyzer.Violation{{Kind: "protected_lost", Message: "пропало защищённое (числа с контекстом): 5"}}},
 	}}
 	anSrv := an.server(t)
 	defer anSrv.Close()
@@ -239,12 +239,20 @@ func TestRewritePromptCarriesSkeletonExamplesAndMarkers(t *testing.T) {
 		"Источник — не шаблон структуры", "Каждая цифра звучит один раз",
 		"ПРАВКИ АВТОРА", "яичная сборка → сборка на яйцах (карта — Яйцо)",
 		"ОБРАЗЦЫ ГОЛОСА (СТИЛЬ, НЕ ФАКТ)", "[муллиган] Играйте очень агрессивно",
-		"КОНТЕКСТНАЯ ПРОВЕРКА УСТОЙЧИВЫХ ОБОРОТОВ", "ВОЗМОЖНЫЕ МЕСТА ДЛЯ ЛОКАЛЬНОЙ ПРОВЕРКИ", "стоит отметить", "ПРОВЕРЬ ПЛОТНОСТЬ И ФУНКЦИЮ В КОНТЕКСТЕ АБЗАЦА",
+		"ВОЗМОЖНЫЕ МЕСТА ДЛЯ ЛОКАЛЬНОЙ ПРОВЕРКИ", "стоит отметить", "ОФОРМЛЕНИЕ", "архетипы и билды без дефиса",
 		"ОТК", "дека → колода", "винрейт", "Исходник — источник фактов, а не формы",
 		"Плана нет",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("в промпте переплавки нет %q", want)
+		}
+	}
+	// Фразы на удаление и плотность оборотов затвор переплавки ловит сам
+	// (rewrite_gate: markers_remove_present, markers_above_norm).
+	for _, absent := range []string{"КОНТЕКСТНАЯ ПРОВЕРКА УСТОЙЧИВЫХ ОБОРОТОВ", "надеюсь, это поможет",
+		"ПРОВЕРЬ ПЛОТНОСТЬ И ФУНКЦИЮ В КОНТЕКСТЕ АБЗАЦА", "впечатляющий"} {
+		if strings.Contains(p, absent) {
+			t.Errorf("список маркеров, который ловит затвор, попал в промпт переплавки: %q", absent)
 		}
 	}
 	for _, absent := range []string{"Правка — не улучшение по умолчанию", "оставить → починить локально → пересобрать", "Сокращение больше 5%"} {
@@ -348,5 +356,31 @@ func TestRewriteWithGoogleDocumentSource(t *testing.T) {
 	}
 	if res.GoogleDocumentID != "doc_123" {
 		t.Fatalf("id документа должен сохраниться для подтверждения: %q", res.GoogleDocumentID)
+	}
+}
+
+func TestRewriteProseUsesRewriteModelWhilePlanStaysOnEditModel(t *testing.T) {
+	an := &capturedAnalyzer{outlineOK: true, verdicts: []analyzer.Verdict{{Accepted: true}}}
+	anSrv := an.server(t)
+	defer anSrv.Close()
+	edit, editCalls := countingLLM(t, outlineJSON)
+	defer edit.Close()
+	prose, proseCalls := countingLLM(t, "## Сборки\nВы берёте две сборки.")
+	defer prose.Close()
+
+	service := newService(t, anSrv.URL, edit.URL, 3)
+	rewriter := llm.New("openrouter", "test-model", "k", "", "", 5*time.Second)
+	rewriter.SetEndpointForTest(prose.URL)
+	service.Rewriter = rewriter
+	res, err := service.Edit(context.Background(), Request{Text: "Сборок две.", Game: "hearthstone",
+		Profile: "constructed-guide", Mode: DepthRewrite})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *editCalls != 1 || *proseCalls != 1 {
+		t.Fatalf("план — моделью правки, проза — моделью переплавки: edit=%d prose=%d", *editCalls, *proseCalls)
+	}
+	if !res.Accepted || res.Text != "## Сборки\nВы берёте две сборки." {
+		t.Fatalf("проза переплавки должна пройти затвор: %+v", res)
 	}
 }

@@ -28,6 +28,22 @@ def test_gateway_compose_uses_installed_dictionary_and_vale_config() -> None:
     assert "language=ru-RU" in compose
 
 
+def test_gateway_compose_requires_an_explicit_model() -> None:
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "gpt-4o-mini" not in compose
+    assert "EDITOR_MODEL: ${EDITOR_MODEL:?" in compose
+    assert "EDITOR_TEMPERATURE_EDIT: ${EDITOR_TEMPERATURE_EDIT:-0.2}" in compose
+    assert "EDITOR_TEMPERATURE_REWRITE: ${EDITOR_TEMPERATURE_REWRITE:-0.7}" in compose
+    # Every CI job that renders this Compose file must supply the model.
+    for workflow in (
+        ROOT / ".github/workflows/ci.yml",
+        ROOT.parent / ".github/workflows/editor-ci.yml",
+    ):
+        text = workflow.read_text(encoding="utf-8")
+        job = text[text.index("  docker-toolchain:") :]
+        assert "EDITOR_MODEL: fake-editor" in job.split("steps:", 1)[0], workflow
+
+
 def test_nlp_container_allows_natasha_models_to_initialize() -> None:
     dockerfile = (ROOT / "sidecars/nlp/Dockerfile").read_text(encoding="utf-8")
     requirements = (ROOT / "sidecars/nlp/requirements.txt").read_text(encoding="utf-8")
