@@ -44,6 +44,64 @@ def test_research_task_and_prose_guidance_connect_specificity_with_pleasant_russ
     assert "квот" in prose
 
 
+def test_draft_instruction_is_positive_author_brief_with_trailing_prohibitions():
+    import re
+
+    from editorteam.publication_run import INSTRUCTIONS
+
+    draft = INSTRUCTIONS["draft"]
+    # Указания редактора относятся к правке готового текста, а не к первичному черновику.
+    for editor_cue in ("Правь локально", "Допускается оставить", "без изменений"):
+        assert editor_cue not in draft
+    assert "ситуация → действие → причина → цена выбора → исключение" in draft
+    assert "вопрос читателя" in draft
+    assert "«вы»" in draft
+    assert "«тип существ»" in draft
+    body, marker, prohibitions = draft.partition("Запреты на выдумку:")
+    assert marker, "запреты собраны одним блоком"
+    assert "Запреты" not in prohibitions
+    # Основная часть говорит, что писать: ни одно предложение не начинается с «Не».
+    assert not re.search(r"(?:^|[.;:!?]\s+)Не\s", body)
+    for kept in (
+        "inference",
+        "illustrative",
+        "выборку или мнение",
+        "личный опыт",
+        "карточек",
+        "старых образцов",
+        "нет в handoff",
+    ):
+        assert kept in prohibitions
+    assert draft.rstrip().endswith(prohibitions.rstrip())
+
+
+def test_editor_cues_reach_only_revisions_of_an_existing_draft(tmp_path):
+    from editorteam.publication_run import continue_research
+
+    for name in ("initial", "repair"):
+        (tmp_path / name).mkdir()
+    initial = next_task(prepared(tmp_path / "initial", draft=False))
+    assert initial["stage"] == "draft" and not initial["repair"]
+    assert "Правь локально" not in initial["instructions"]
+
+    run = prepared(tmp_path / "repair")
+    fact, _ = reviews(run)
+    fact["claims"][0]["condition_quote"] = "Несуществующая цитата"
+    assert submit(run, stage="fact_review", artifact=write(tmp_path, "bad.json", fact))["blocked"]
+    repair = next_task(run)
+    assert repair["stage"] == "draft" and repair["repair"]
+    assert "Правь локально" in repair["instructions"]
+    assert "удачный текст можно оставить без изменений" in repair["instructions"]
+
+    child = tmp_path / "continued"
+    continue_research(run, output=child, questions=["Когда условие меняет выбор?"])
+    submit(child, stage="sources", artifact=Path(next_task(child)["continuation"]["sources"]))
+    submit(child, stage="research", artifact=write(tmp_path, "continued-handoff.json", handoff()))
+    continued = next_task(child)
+    assert continued["stage"] == "draft"
+    assert continued["instructions"].count("Правь локально") == 1
+
+
 def test_opt_in_language_examples_reach_only_author_task(tmp_path):
     from unittest.mock import patch
 
@@ -221,7 +279,7 @@ def complete_deletion(run):
         )
 
 
-def prepared(tmp_path):
+def prepared(tmp_path, *, draft=True):
     run = tmp_path / "run"
     init_run(run, brief="Гайд", patch="test", profile="guide", shortcodes="off")
     configure_context(
@@ -254,6 +312,8 @@ def prepared(tmp_path):
     ]
     submit(run, stage="sources", artifact=write(tmp_path, "sources.json", rows))
     submit(run, stage="research", artifact=write(tmp_path, "handoff.json", handoff()))
+    if not draft:
+        return run
     submit(run, stage="draft", artifact=write(tmp_path, "draft.md", TEXT))
     complete_deletion(run)
     return run
