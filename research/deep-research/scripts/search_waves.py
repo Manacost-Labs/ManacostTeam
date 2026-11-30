@@ -37,6 +37,9 @@ from typing import Any, Callable
 
 from platform_coverage import INSPECTED, inspection_identity, platform_for_url
 from plan_queries import (
+    GENRE_FAMILIES,
+    GENRES,
+    NO_BACKGROUND_GENRES,
     PLAN_FILE,
     TEMPLATES,
     branch_list,
@@ -45,6 +48,7 @@ from plan_queries import (
     load_jsonl,
     localized_phrase,
     render as template_render,
+    site_operators,
     version_markers,
 )
 from search_support import canonical_url, next_id, normalize_query
@@ -92,6 +96,8 @@ ANCHOR_TEMPLATES = {
     "zh": (("chinese", "炉石传说 {version} 补丁说明"),),
 }
 REFUTATION_EXECUTORS = ("web", "reddit")
+# English-language venues: Russian and Chinese queries are not sent there.
+ENGLISH_ONLY_LANES = frozenset({"reddit"})
 GAP_TEMPLATES = {"en": ("{entity} {version}", "{entity}"), "ru": ("{entity} {version}", "{entity}"), "zh": ("{entity}",)}
 SKIPPED_LINK_RE = re.compile(
     r"\.(?:css|js|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|mp4|mp3|zip)(?:$|\?)"
@@ -120,7 +126,9 @@ def executor_for(record: dict[str, Any]) -> str:
 
 def annotate(record: dict[str, Any], wave: int, executor: str | None = None) -> dict[str, Any]:
     lane = executor or executor_for(record)
-    sites = [part[5:].lower() for part in str(record["query"]).split() if part.lower().startswith("site:")]
+    sites = [] if record.get("query_kind") in PAGE_KINDS else site_operators(str(record["query"]))
+    if len(sites) > 1:
+        raise ValueError(f"{record.get('query_id')}: one site: operator per query, got {', '.join(sites)}")
     record.update(
         {
             "wave": wave,
@@ -169,10 +177,14 @@ class WaveContext:
         markers: list[str],
         year: str,
         coverage_enabled: bool,
+        genre: str | None = None,
     ) -> None:
         unsupported = [language for language in languages if language not in TEMPLATES]
         if unsupported:
             raise ValueError(f"unsupported language: {', '.join(unsupported)}")
+        if genre is not None and genre not in GENRES:
+            raise ValueError(f"genre must be one of {', '.join(GENRES)}")
+        self.genre = genre
         self.branches = branches
         self.languages = languages
         self.localization = localization
@@ -196,6 +208,7 @@ class WaveContext:
             markers=version_markers(manifest, []),
             year=as_of[:4] if as_of[:4].isdigit() else utc_now()[:4],
             coverage_enabled="coverage_contract_version" in manifest,
+            genre=(plan or {}).get("genre"),
         )
 
     def topics(self, language: str) -> list[tuple[str | None, str, str]]:
@@ -206,12 +219,20 @@ class WaveContext:
         return result
 
     def for_language(self, language: str) -> dict[str, Any]:
-        """Entities without a name in this language are skipped, not translated."""
-        entries = [
-            entry for entry in self.localization.get("entities", [])
-            if isinstance(entry, dict) and isinstance(entry.get("names"), dict) and entry["names"].get(language)
-        ]
-        return {**self.localization, "entities": entries}
+        """Entities and opponents without a name in this language are skipped, not translated."""
+        def named(key: str) -> list[dict[str, Any]]:
+            return [
+                entry for entry in self.localization.get(key, [])
+                if isinstance(entry, dict) and isinstance(entry.get("names"), dict) and entry["names"].get(language)
+            ]
+
+        return {**self.localization, "entities": named("entities"), "opponents": named("opponents")}
+
+    def seed_families(self) -> list[str]:
+        families = [*GENRE_FAMILIES.get(self.genre or "", ()), *SEED_FAMILIES]
+        if self.genre not in NO_BACKGROUND_GENRES:
+            families.append("background")
+        return list(dict.fromkeys(families))
 
     def missing_names(self) -> dict[str, list[str]]:
         missing: dict[str, list[str]] = {}
@@ -264,7 +285,7 @@ def seed_wave(ctx: WaveContext, existing: list[dict[str, Any]]) -> list[dict[str
     records: list[dict[str, Any]] = []
     for language in ctx.languages:
         lane_records = build_plan(
-            branches=ctx.branches, families=list(SEED_FAMILIES), languages=[language],
+            branches=ctx.branches, families=ctx.seed_families(), languages=[language],
             entities=[], markers=ctx.markers, year=ctx.year, existing_queries=texts + [r["query"] for r in records],
             existing_ids=ids, coverage_enabled=ctx.coverage_enabled, localization=ctx.for_language(language),
         )
@@ -467,7 +488,8 @@ def refutation_wave(ctx: WaveContext, wave: int, claims: list[dict[str, Any]], p
                     query = render(template, topic=phrase, entity=entity)
                     if not query:
                         continue
-                    for lane in REFUTATION_EXECUTORS if language != "zh" else ("chinese",):
+                    lanes = REFUTATION_EXECUTORS if language != "zh" else ("chinese",)
+                    for lane in (lane for lane in lanes if language == "en" or lane not in ENGLISH_ONLY_LANES):
                         key = (lane, normalize_query(query))
                         if key in seen:
                             continue
@@ -505,7 +527,8 @@ def gap_wave(ctx: WaveContext, wave: int, queries: list[dict[str, Any]], sources
     for lane in SOURCE_CLASSES:
         if lane == "web" or found[lane] or lane not in tried:
             continue
-        languages = ["zh"] if lane == "chinese" else [language for language in ctx.languages if language != "zh"]
+        languages = ["zh"] if lane == "chinese" else ["en"] if lane in ENGLISH_ONLY_LANES else [
+            language for language in ctx.languages if language != "zh"]
         for language in languages:
             if language not in ctx.languages:
                 continue

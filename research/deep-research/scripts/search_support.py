@@ -34,6 +34,11 @@ QUERY_FAMILIES: frozenset[str] = frozenset(
         "counterargument",
         "freshness",
         "localized",
+        "background",
+        "archetype",
+        "decklist",
+        "matchup",
+        "mulligan",
     }
 )
 

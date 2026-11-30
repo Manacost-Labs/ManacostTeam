@@ -209,7 +209,7 @@ class PlanQueriesTest(unittest.TestCase):
             quick = run(PLAN, str(run_dir), "--topic", "Dark Gift", "--language", "en", "--json")
             self.assertEqual(quick.returncode, 0, quick.stderr)
             families = {json.loads(line)["family"] for line in quick.stdout.splitlines()}
-            self.assertEqual(families, {"general", "primary", "statistics", "experts", "reddit", "x", "youtube", "mistakes", "counterargument", "freshness"})
+            self.assertEqual(families, {"general", "primary", "statistics", "experts", "reddit", "x", "youtube", "mistakes", "counterargument", "freshness", "background"})
 
 
 class SearchCoverageTest(unittest.TestCase):

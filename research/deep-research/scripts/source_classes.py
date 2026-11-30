@@ -127,7 +127,13 @@ FAMILY_EXECUTOR = {
     "reddit": "reddit",
     "x": "x",
     "youtube": "youtube",
+    # Deck codes, matchup tables and mulligan data live on the statistics sites.
+    "decklist": "statistics",
+    "matchup": "statistics",
+    "mulligan": "statistics",
 }
+# Player families in Russian go to the open web: the statistics sites are English venues.
+PLAYER_FAMILIES = frozenset({"archetype", "decklist", "matchup", "mulligan"})
 
 
 def query_lane(record: dict) -> str:
@@ -135,5 +141,7 @@ def query_lane(record: dict) -> str:
         return str(record["executor"])
     if record.get("language") == "zh":
         return "chinese"
+    if record.get("language") == "ru" and record.get("family") in PLAYER_FAMILIES:
+        return "web"
     return FAMILY_EXECUTOR.get(str(record.get("family")), "web")
 

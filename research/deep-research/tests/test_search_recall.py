@@ -20,6 +20,7 @@ sys.path.insert(0, str(SCRIPTS))
 import community_sources  # noqa: E402
 import fetch_source  # noqa: E402
 import hearthstone_names  # noqa: E402
+import plan_queries  # noqa: E402
 import platform_coverage  # noqa: E402
 import run_recall  # noqa: E402
 import search_waves  # noqa: E402
@@ -226,6 +227,75 @@ class SearchWavesTest(unittest.TestCase):
         self.assertEqual(changed, ["wyrm:ru", "wyrm:zh"])
         self.assertEqual(localization["entities"][0]["names"]["en"], "Windpeak Wyrm")
         self.assertEqual(localization["entities"][0]["name_sources"], {"ru": "koloda", "zh": "hsjson"})
+
+
+DECK_LOCALIZATION = {
+    "topics": {"__all__": {"en": "Dragon Warrior deck guide", "ru": "гайд Воин на драконах", "zh": "炉石传说 龙战 卡组 攻略"}},
+    "entities": [{"entity_id": "archetype", "names": {"en": "Dragon Warrior", "ru": "Воин на драконах"}}],
+    "opponents": [{"entity_id": "opponent", "names": {"en": "Control Priest", "ru": "Контроль Жрец"}}],
+}
+CYRILLIC = __import__("re").compile(r"[А-Яа-яЁё]")
+
+
+class PlayerTemplatesTest(unittest.TestCase):
+    def plan(self, genre: str | None, depth: str = "deep") -> list[dict[str, Any]]:
+        return plan_queries.build_plan(
+            branches=[(None, "Dragon Warrior deck guide")], families=plan_queries.default_families(depth, genre),
+            languages=["en", "ru"], entities=[], markers=["36.6.3"], year="2026", existing_queries=[], existing_ids=set(),
+            coverage_enabled=False, localization=json.loads(json.dumps(DECK_LOCALIZATION)),
+        )
+
+    def test_deck_guide_plan_asks_player_questions_and_keeps_reddit_english(self) -> None:
+        records = self.plan("deck_guide")
+        queries = {record["query"]: record for record in records}
+        for query, family in (("Dragon Warrior mulligan", "mulligan"), ("Dragon Warrior vs Control Priest", "matchup"),
+                              ("Dragon Warrior deck code", "decklist"), ("Dragon Warrior list", "decklist"),
+                              ("Воин на драконах муллиган", "mulligan"), ("Воин на драконах против Контроль Жрец", "matchup"),
+                              ("Воин на драконах гайд колода", "archetype")):
+            self.assertEqual(queries.get(query, {}).get("family"), family, query)
+        reddit = [record["query"] for record in records if "site:reddit.com" in record["query"]]
+        self.assertTrue(reddit)
+        self.assertFalse([query for query in reddit if CYRILLIC.search(query)], "Russian query sent to an English venue")
+        text = " ".join(queries)
+        self.assertNotIn("developer interview", text)
+        self.assertNotIn("methodology sample size", text)
+        self.assertEqual(query_lane(queries["Dragon Warrior mulligan"]), "statistics")
+        self.assertEqual(query_lane(queries["Воин на драконах муллиган"]), "web")
+
+    def test_background_family_stays_for_other_genres_and_off_for_meta_reports(self) -> None:
+        self.assertIn("developer interview", " ".join(record["query"] for record in self.plan(None)))
+        self.assertIn("developer interview", " ".join(record["query"] for record in self.plan("patch")))
+        meta = self.plan("meta_report")
+        self.assertNotIn("methodology sample size", " ".join(record["query"] for record in meta))
+        self.assertTrue(any(record["family"] == "decklist" for record in meta))
+        self.assertFalse(any(record["family"] == "mulligan" for record in meta))
+
+    def test_wave_seed_follows_the_genre_and_reddit_lane_stays_english(self) -> None:
+        ctx = search_waves.WaveContext(branches=[(None, "Dragon Warrior deck guide")], languages=["en", "ru", "zh"],
+                                       localization=json.loads(json.dumps(DECK_LOCALIZATION)), markers=["36.6.3"],
+                                       year="2026", coverage_enabled=False, genre="deck_guide")
+        seed = search_waves.plan_wave(ctx, 1, root=None, queries=[], sources=[], claims=[], planned=[], candidates=[])
+        families = {record["family"] for record in seed}
+        self.assertTrue({"mulligan", "matchup", "decklist", "archetype"} <= families)
+        self.assertNotIn("background", families)
+        queries = [executed(record, [], status="no_results") for record in seed]
+        later = search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=[], claims=[], planned=seed, candidates=[])
+        for record in seed + later:
+            if record["executor"] == "reddit":
+                self.assertNotEqual(record["language"], "ru", record["query"])
+
+    def test_a_query_names_at_most_one_venue(self) -> None:
+        self.assertEqual(plan_queries.site_operators("site:reddit.com Dragon Warrior"), ["reddit.com"])
+        with self.assertRaisesRegex(ValueError, "one site: operator"):
+            plan_queries.check_query("site:us.forums.blizzard.com 36.2.1 Dark Gift site:hearthstone.blizzard.com 36.2.2")
+        localization = {"topics": {"__all__": {"en": "site:x.com Dark Gift"}}, "entities": []}
+        with self.assertRaisesRegex(ValueError, "one site: operator"):
+            plan_queries.build_plan(branches=[(None, "Dark Gift")], families=["reddit"], languages=["en"], entities=[],
+                                    markers=[], year="2026", existing_queries=[], existing_ids=set(),
+                                    coverage_enabled=False, localization=localization)
+        with self.assertRaisesRegex(ValueError, "one site: operator"):
+            search_waves.annotate({"query_id": "QRY-1", "query": "site:nga.cn a site:bilibili.com b", "family": "localized",
+                                   "language": "zh"}, 1)
 
 
 class CoverageMapTest(unittest.TestCase):

@@ -202,6 +202,7 @@ class LiveRun:
         self.ctx = WaveContext(
             branches=[(None, case["title"])], languages=languages, localization=localization,
             markers=list(setup.get("version_markers", [])), year=case["as_of"][:4], coverage_enabled=False,
+            genre=case.get("case_type") if planner == "waves" else None,
         )
         self.depth = setup.get("depth", "deep")
         self.state = new_state(threshold, min_new, max_waves, languages)
