@@ -33,29 +33,94 @@ _UID = itertools.count(1)
 
 # Ключ — английское имя; kw — свойства, dr — Предсмертный хрип, rally — Боевой раж.
 TIER1: dict[str, dict] = {
-    "Razorfen Geomancer": {"id": "BG20_100", "ru": "Иглошкур-геомант", "atk": 2, "hp": 1, "gems": 2},
-    "Tusked Camper": {"id": "BG33_886", "ru": "Клыкастый походник", "atk": 2, "hp": 3, "rally": "gem"},
-    "Flittering Bat": {"id": "BG36_200", "ru": "Порхающий нетопырь", "atk": 1, "hp": 4, "rally": "bat"},
-    "Buzzing Vermin": {"id": "BG31_803", "ru": "Жужжащий вредитель", "atk": 1, "hp": 1,
-                       "kw": ("taunt",), "dr": "beetle"},
+    "Razorfen Geomancer": {
+        "id": "BG20_100",
+        "ru": "Иглошкур-геомант",
+        "atk": 2,
+        "hp": 1,
+        "gems": 2,
+    },
+    "Tusked Camper": {
+        "id": "BG33_886",
+        "ru": "Клыкастый походник",
+        "atk": 2,
+        "hp": 3,
+        "rally": "gem",
+    },
+    "Flittering Bat": {
+        "id": "BG36_200",
+        "ru": "Порхающий нетопырь",
+        "atk": 1,
+        "hp": 4,
+        "rally": "bat",
+    },
+    "Buzzing Vermin": {
+        "id": "BG31_803",
+        "ru": "Жужжащий вредитель",
+        "atk": 1,
+        "hp": 1,
+        "kw": ("taunt",),
+        "dr": "beetle",
+    },
     "Dune Dweller": {"id": "BG31_815", "ru": "Дюнный силач", "atk": 3, "hp": 3},
-    "Crackling Cyclone": {"id": "BGS_119", "ru": "Трескучий циклон", "atk": 2, "hp": 1, "kw": ("ds", "wf")},
-    "Bubble Gunner": {"id": "BG31_149", "ru": "Пузырьковый стрелок", "atk": 2, "hp": 3, "bonus": True},
+    "Crackling Cyclone": {
+        "id": "BGS_119",
+        "ru": "Трескучий циклон",
+        "atk": 2,
+        "hp": 1,
+        "kw": ("ds", "wf"),
+    },
+    "Bubble Gunner": {
+        "id": "BG31_149",
+        "ru": "Пузырьковый стрелок",
+        "atk": 2,
+        "hp": 3,
+        "bonus": True,
+    },
     "Flighty Scout": {"id": "BG32_330", "ru": "Вертлявый разведчик", "atk": 3, "hp": 3},
     "Wrath Weaver": {"id": "BGS_004", "ru": "Заклинатель гнева", "atk": 1, "hp": 3},
     "Lullabot": {"id": "BG26_146", "ru": "Баюбот", "atk": 2, "hp": 3},
-    "Cord Puller": {"id": "BG29_611", "ru": "Протягиватель кабелей", "atk": 1, "hp": 1,
-                    "kw": ("ds",), "dr": "microbot"},
+    "Cord Puller": {
+        "id": "BG29_611",
+        "ru": "Протягиватель кабелей",
+        "atk": 1,
+        "hp": 1,
+        "kw": ("ds",),
+        "dr": "microbot",
+    },
     "Glim Guardian": {"id": "BG29_888", "ru": "Бликостраж", "atk": 1, "hp": 4, "rally": "glim"},
     "Scarlet Survivor": {"id": "BG35_814", "ru": "Выживший красный дракон", "atk": 3, "hp": 3},
-    "Aureate Laureate": {"id": "BG32_236", "ru": "Золотой призер", "atk": 2, "hp": 2, "kw": ("ds",)},
+    "Aureate Laureate": {
+        "id": "BG32_236",
+        "ru": "Золотой призер",
+        "atk": 2,
+        "hp": 2,
+        "kw": ("ds",),
+    },
     "Southsea Busker": {"id": "BG26_135", "ru": "Музыкант Южных Морей", "atk": 3, "hp": 1},
-    "Harmless Bonehead": {"id": "BG28_300", "ru": "Безобидная черепушка", "atk": 1, "hp": 1, "dr": "skeletons"},
-    "Risen Rider": {"id": "BG25_001", "ru": "Восставший всадник", "atk": 2, "hp": 1, "kw": ("taunt", "reborn")},
+    "Harmless Bonehead": {
+        "id": "BG28_300",
+        "ru": "Безобидная черепушка",
+        "atk": 1,
+        "hp": 1,
+        "dr": "skeletons",
+    },
+    "Risen Rider": {
+        "id": "BG25_001",
+        "ru": "Восставший всадник",
+        "atk": 2,
+        "hp": 1,
+        "kw": ("taunt", "reborn"),
+    },
     "Joyous": {"id": "BG36_110", "ru": "Счастье", "atk": 2, "hp": 3},
     "Zoatroid": {"id": "BG36_098", "ru": "Зоатроид", "atk": 3, "hp": 2},
     "Ominous Seer": {"id": "BG31_330", "ru": "Зловещая пророчица", "atk": 2, "hp": 1},
-    "Suspicious Prisonguard": {"id": "BG36_345", "ru": "Подозрительный надзиратель", "atk": 3, "hp": 3},
+    "Suspicious Prisonguard": {
+        "id": "BG36_345",
+        "ru": "Подозрительный надзиратель",
+        "atk": 3,
+        "hp": 3,
+    },
 }
 TOKENS = {
     "beetle": ("Beetle", 2, 2, 1),
@@ -79,16 +144,32 @@ def resolve_name(name: str) -> str:
     raise KeyError(f"неизвестное существо тир-1: {name}")
 
 
-def make_minion(name: str, *, gems: int | None = None, keyword: str | None = None,
-                rng: random.Random | None = None) -> dict:
+def make_minion(
+    name: str,
+    *,
+    gems: int | None = None,
+    keyword: str | None = None,
+    rng: random.Random | None = None,
+) -> dict:
     """Создать существо в бою. gems — сыгранные самоцветы Геоманта (по умолчанию 2)."""
     key = resolve_name(name)
     spec = TIER1[key]
     minion = {
-        "name": key, "atk": spec["atk"], "hp": spec["hp"],
-        "taunt": False, "ds": False, "wf": False, "reborn": False, "ven": 0, "stealth": False,
-        "dr": spec.get("dr"), "rally": spec.get("rally"), "base": (spec["atk"], spec["hp"]),
-        "base_kw": tuple(spec.get("kw", ())), "token": False, "uid": next(_UID),
+        "name": key,
+        "atk": spec["atk"],
+        "hp": spec["hp"],
+        "taunt": False,
+        "ds": False,
+        "wf": False,
+        "reborn": False,
+        "ven": 0,
+        "stealth": False,
+        "dr": spec.get("dr"),
+        "rally": spec.get("rally"),
+        "base": (spec["atk"], spec["hp"]),
+        "base_kw": tuple(spec.get("kw", ())),
+        "token": False,
+        "uid": next(_UID),
     }
     for kw in spec.get("kw", ()):
         _set_keyword(minion, kw)
@@ -113,9 +194,23 @@ def _set_keyword(minion: dict, kw: str) -> None:
 
 def _token(kind: str) -> dict:
     name, atk, hp, _ = TOKENS[kind]
-    return {"name": name, "atk": atk, "hp": hp, "taunt": False, "ds": False, "wf": False,
-            "reborn": False, "ven": 0, "stealth": False, "dr": None, "rally": None,
-            "base": (atk, hp), "base_kw": (), "token": True, "uid": next(_UID)}
+    return {
+        "name": name,
+        "atk": atk,
+        "hp": hp,
+        "taunt": False,
+        "ds": False,
+        "wf": False,
+        "reborn": False,
+        "ven": 0,
+        "stealth": False,
+        "dr": None,
+        "rally": None,
+        "base": (atk, hp),
+        "base_kw": (),
+        "token": True,
+        "uid": next(_UID),
+    }
 
 
 def _targets(board: list[dict]) -> list[dict]:
@@ -149,7 +244,9 @@ def _rally(attacker: dict, board: list[dict]) -> None:
         board.insert(board.index(attacker) + 1, _token("bat"))
 
 
-def resolve_attack(attacker: dict, defender: dict, attacker_board: list[dict] | None = None) -> None:
+def resolve_attack(
+    attacker: dict, defender: dict, attacker_board: list[dict] | None = None
+) -> None:
     """Одна атака: Боевой раж, снятие Маскировки, одновременный обмен уроном."""
     _rally(attacker, attacker_board if attacker_board is not None else [attacker])
     attacker["stealth"] = False
@@ -171,9 +268,17 @@ def _cleanup(board: list[dict]) -> None:
             spawned += [_token(minion["dr"]) for _ in range(count)]
         if minion["reborn"]:
             atk, _ = minion["base"]
-            reborn = {**_token("bat"), "name": minion["name"], "atk": atk, "hp": 1,
-                      "dr": minion["dr"], "rally": minion["rally"], "base": minion["base"],
-                      "base_kw": minion["base_kw"], "token": False}
+            reborn = {
+                **_token("bat"),
+                "name": minion["name"],
+                "atk": atk,
+                "hp": 1,
+                "dr": minion["dr"],
+                "rally": minion["rally"],
+                "base": minion["base"],
+                "base_kw": minion["base_kw"],
+                "token": False,
+            }
             for kw in minion["base_kw"]:
                 if kw != "reborn":
                     _set_keyword(reborn, kw)
@@ -184,8 +289,13 @@ def _cleanup(board: list[dict]) -> None:
         index += min(len(spawned), room)
 
 
-def duel(board_a: list[dict], board_b: list[dict], *, first: str = "random",
-         rng: random.Random | None = None) -> str:
+def duel(
+    board_a: list[dict],
+    board_b: list[dict],
+    *,
+    first: str = "random",
+    rng: random.Random | None = None,
+) -> str:
     """Бой двух досок. first: 'a', 'b' или 'random'. Возвращает 'a', 'b' или 'tie'."""
     rng = rng or random.Random()
     boards = {"a": board_a, "b": board_b}
@@ -230,7 +340,9 @@ def duel(board_a: list[dict], board_b: list[dict], *, first: str = "random",
 
 def default_opponent_pool() -> dict[str, dict]:
     """Соперники 1-го хода: Геомант — реальные 4/3 с двумя самоцветами."""
-    return {name: {"name": name, "gems": 2 if "gems" in spec else None} for name, spec in TIER1.items()}
+    return {
+        name: {"name": name, "gems": 2 if "gems" in spec else None} for name, spec in TIER1.items()
+    }
 
 
 def simulate_turn1(
@@ -277,7 +389,9 @@ def simulate_turn1(
             theirs = make_minion(name, gems=opts.get("gems"), keyword=opts.get("keyword"), rng=rng)
             counts[duel([mine], [theirs], first=side, rng=rng)] += 1
         by_opponent[name] = {
-            "win": counts["a"] / trials, "tie": counts["tie"] / trials, "loss": counts["b"] / trials,
+            "win": counts["a"] / trials,
+            "tie": counts["tie"] / trials,
+            "loss": counts["b"] / trials,
         }
     weights = weights or {}
     total = sum(weights.get(n, 1.0) for n in by_opponent) or 1.0
@@ -285,8 +399,14 @@ def simulate_turn1(
         key: sum(r[key] * weights.get(n, 1.0) for n, r in by_opponent.items()) / total
         for key in ("win", "tie", "loss")
     }
-    report = {"player": player, "gems": gems, "trials": trials, "first": first,
-              "overall": overall, "by_opponent": by_opponent}
+    report = {
+        "player": player,
+        "gems": gems,
+        "trials": trials,
+        "first": first,
+        "overall": overall,
+        "by_opponent": by_opponent,
+    }
     if keyword is not None:
         report["keyword"] = keyword
     if buff != (0, 0):
@@ -301,15 +421,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--player", help="существо игрока (англ. или рус. имя)")
     parser.add_argument("--all", action="store_true", help="сводка по всем 21 существу")
-    parser.add_argument("--gems", type=int, nargs="*", help="варианты самоцветов Геоманта игрока (0 1 2)")
+    parser.add_argument(
+        "--gems", type=int, nargs="*", help="варианты самоцветов Геоманта игрока (0 1 2)"
+    )
     parser.add_argument("--trials", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--first", choices=("random", "player", "opponent"), default="random")
     parser.add_argument("--weights", help="JSON-файл {имя: вес} частоты соперников")
-    parser.add_argument("--keyword", choices=BONUS_KEYWORDS,
-                        help="фиксированное бонусное свойство Пузырькового стрелка игрока")
-    parser.add_argument("--buff", type=int, nargs=2, metavar=("ATK", "HP"), default=(0, 0),
-                        help="прибавка от заклинания таверны на существо игрока до боя")
+    parser.add_argument(
+        "--keyword",
+        choices=BONUS_KEYWORDS,
+        help="фиксированное бонусное свойство Пузырькового стрелка игрока",
+    )
+    parser.add_argument(
+        "--buff",
+        type=int,
+        nargs=2,
+        metavar=("ATK", "HP"),
+        default=(0, 0),
+        help="прибавка от заклинания таверны на существо игрока до боя",
+    )
     args = parser.parse_args(argv)
     weights = None
     if args.weights:
@@ -322,9 +453,16 @@ def main(argv: list[str] | None = None) -> int:
     for name in players:
         variants = args.gems if (args.gems and "gems" in TIER1[resolve_name(name)]) else [None]
         for gems in variants:
-            result = simulate_turn1(name, gems=gems, weights=weights, trials=args.trials,
-                                    seed=args.seed, first=args.first, keyword=args.keyword,
-                                    buff=tuple(args.buff))
+            result = simulate_turn1(
+                name,
+                gems=gems,
+                weights=weights,
+                trials=args.trials,
+                seed=args.seed,
+                first=args.first,
+                keyword=args.keyword,
+                buff=tuple(args.buff),
+            )
             if args.all:
                 result.pop("by_opponent")
             report.append(result)

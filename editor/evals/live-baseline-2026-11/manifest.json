@@ -1,0 +1,161 @@
+{
+  "schema": 1,
+  "name": "live-baseline-2026-11",
+  "note": "Входы — непубличные материалы владельца; в Git только пути и sha256. Тексты копирует prepare в игнорируемый build/live-baseline-2026-11/_inputs/.",
+  "roots": {
+    "unified": "../../.."
+  },
+  "defaults": {
+    "game": "hearthstone",
+    "mode": "переплавка",
+    "editorial_mode": "GUIDE"
+  },
+  "items": [
+    {
+      "id": "std-guide-aya-rogue",
+      "genre": "гайд по колоде, Стандарт",
+      "origin": "текст автора (оригинал до лёгкой правки)",
+      "profile": "constructed-guide",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/aya-light-edit-2026-10-27/original.txt",
+        "sha256": "44e5075a666f1c22da836491e2a85d09112e4d1480aeb3cdff04f752b8a0bbce",
+        "words": 4012
+      }
+    },
+    {
+      "id": "wild-guide-nzoth-rogue",
+      "genre": "гайд по колоде, Вольный",
+      "origin": "текст автора (оригинал до лёгкой правки)",
+      "profile": "constructed-guide",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/nzoth-light-edit-2026-11-01/article-original.txt",
+        "sha256": "56179db52e0a632ee8364564b7c8f8d868fa6d57f2050502f76d11de21b75528",
+        "words": 2369
+      }
+    },
+    {
+      "id": "arena-meta-s10",
+      "genre": "мета-отчёт Арены",
+      "origin": "исходник владельца (неопубликованное вложение)",
+      "profile": "meta-report",
+      "editorial_mode": "REPORT",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/arena-season10-2026-10-23/source.txt",
+        "sha256": "33594c26f8b5a45959d60ff5a6d85157a90c6f81e6c6399aca144ce0a1a7c3ea",
+        "words": 2456
+      }
+    },
+    {
+      "id": "bg-strategy-types",
+      "genre": "стратегии Полей сражений по типам существ",
+      "origin": "исходник владельца со шорткодами",
+      "profile": "battlegrounds-guide",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/publication-runs/user-bg-polish/inputs/source.md",
+        "sha256": "262f881c30accc42a47d0ba2be77244d98959c99152b1948501b9cc701f14a05",
+        "words": 3567
+      }
+    },
+    {
+      "id": "bg-tierlist-top-minions",
+      "genre": "тир-лист Полей сражений",
+      "origin": "черновик native publish (артефакт draft) + claims принятого handoff",
+      "profile": "battlegrounds-tierlist",
+      "current_patch": "37.0.3",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/bg-top-minions-2026-11-20-publish/artifacts/004-draft-d8936e66.md",
+        "sha256": "0ef40698d7ff513aab8893f488e10c6fb1601d1d424c07188bd793bc38226110",
+        "words": 1721
+      },
+      "claims": {
+        "root": "unified",
+        "path": "build/bg-top-minions-2026-11-20-publish/artifacts/002-research-7024c4a0.json",
+        "sha256": "9591967c22371fbbf39baaaf970a45a91ddb7c38e7472b64c0caedfece75b827",
+        "pointer": "claims"
+      }
+    },
+    {
+      "id": "bg-meta-report-12",
+      "genre": "мета-отчёт Полей сражений",
+      "origin": "черновик пайплайна bg-meta-report",
+      "profile": "battlegrounds-article",
+      "editorial_mode": "REPORT",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/bg-meta-20261106-r3/article-12.md",
+        "sha256": "dce56488df06a6686c70c163c5d6879675192a68ab9d579dfeac55fb70dc8443",
+        "words": 3913
+      }
+    },
+    {
+      "id": "bg-season15-overview",
+      "genre": "обзор сезона Полей сражений (топ стратегий)",
+      "origin": "черновик native publish (артефакт draft) + claims принятого handoff",
+      "profile": "battlegrounds-article",
+      "current_patch": "37.2 (15-й сезон Полей сражений «Искажённая Империя», релиз 1 декабря 2026)",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/publication-runs/season15-top10-2026-11-29/artifacts/004-draft-b543ac1b.md",
+        "sha256": "0c62bcfca26b96cc0367e327720083827b0d0f0d04b8cf15a75e59422cf8cfcc",
+        "words": 1619
+      },
+      "claims": {
+        "root": "unified",
+        "path": "build/publication-runs/season15-top10-2026-11-29/artifacts/002-research-8be9de00.json",
+        "sha256": "74588a6d096c615b30c1c9468f05231b77d2f1fa394f840b492bb4f18edf13e3",
+        "pointer": "claims"
+      }
+    },
+    {
+      "id": "brawl-prerelease-decks",
+      "genre": "гайд по потасовке (подборка колод)",
+      "origin": "черновик пайплайна",
+      "profile": "game-guide",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/brawl-guides-2026-10-15/article-draft.md",
+        "sha256": "dfd990f5197f0d8bc87978a92b3357c97d47d291c77e677b8339acbf9391a772",
+        "words": 1868
+      }
+    },
+    {
+      "id": "funmeta-standard-v06",
+      "genre": "фан-колоды Стандарта",
+      "origin": "материал funmeta",
+      "profile": "game-guide",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/funmeta/2026-10-20-standard-v06/material.md",
+        "sha256": "8eed281fe47d780efec838a4c31833e93f5a564ac916b5c4c57290a8513528c9",
+        "words": 2776
+      }
+    },
+    {
+      "id": "budget-standard-decks",
+      "genre": "бюджетные колоды Стандарта",
+      "origin": "собранный черновик пайплайна",
+      "profile": "constructed-guide",
+      "public": false,
+      "source": {
+        "root": "unified",
+        "path": "build/budget-standard-2026-10-27-more/article-assembled-original.md",
+        "sha256": "20158f384cecddc7ba4eceb3b53bc30cd3fffd74293aec288b0802117cce3bd4",
+        "words": 942
+      }
+    }
+  ]
+}

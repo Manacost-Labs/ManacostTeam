@@ -316,9 +316,12 @@ func renderedResult(result *editor.Result) string {
 	var b strings.Builder
 	b.WriteString(result.Text)
 	b.WriteString("\n\n---\n> **Проверка редактора:** ")
-	if result.Accepted {
+	switch {
+	case result.Accepted:
 		b.WriteString("правка принята")
-	} else {
+	case result.BestEffort != nil:
+		b.WriteString(fmt.Sprintf("переплавка не принята, возвращён лучший вариант (попытка %d) без фактических нарушений", result.BestEffort.Attempt))
+	default:
 		b.WriteString("правка отклонена, возвращён исходный текст")
 	}
 	if len(result.Attempts) > 0 {
@@ -340,7 +343,7 @@ func renderedResult(result *editor.Result) string {
 		}
 	}
 	b.WriteString("\n>\n> **Изменения:**\n")
-	if result.Depth == editor.DepthRewrite && result.Accepted {
+	if result.Depth == editor.DepthRewrite && (result.Accepted || result.BestEffort != nil) {
 		b.WriteString("> - Текст пересобран целиком (переплавка); построчный дифф не приводится\n")
 	} else if len(result.Changes) == 0 {
 		b.WriteString("> - Нет: текст оставлен без изменений\n")

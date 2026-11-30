@@ -170,8 +170,19 @@ def test_pairwise_swap_debiasing_and_positional_bias_detection(tmp_path):
         # Determine which slot contains the GOOD text
         text_a = prompt.split("=== ТЕКСТ A ===\n", 1)[1].split("=== ТЕКСТ B ===\n", 1)[0]
         text_b = prompt.split("=== ТЕКСТ B ===\n", 1)[1]
-        winner = "A" if "Совет с условием и причиной" in text_a else ("B" if "Совет с условием и причиной" in text_b else "tie")
-        return json.dumps({"winner": winner, "confidence": "high", "reason": "ближе к эталону", "loser_flaws": ["вода"]})
+        winner = (
+            "A"
+            if "Совет с условием и причиной" in text_a
+            else ("B" if "Совет с условием и причиной" in text_b else "tie")
+        )
+        return json.dumps(
+            {
+                "winner": winner,
+                "confidence": "high",
+                "reason": "ближе к эталону",
+                "loser_flaws": ["вода"],
+            }
+        )
 
     cache = tmp_path / "cache"
     result = RE.evaluate_pairwise(folder, smart_judge, cache=cache)
@@ -194,7 +205,9 @@ def test_pairwise_swap_debiasing_and_positional_bias_detection(tmp_path):
 
     # Positional bias judge: always picks slot A regardless of swap
     def biased_judge(system, prompt):
-        return json.dumps({"winner": "A", "confidence": "high", "reason": "первый лучше", "loser_flaws": []})
+        return json.dumps(
+            {"winner": "A", "confidence": "high", "reason": "первый лучше", "loser_flaws": []}
+        )
 
     biased = RE.evaluate_pairwise(folder, biased_judge)
     bt = biased["totals"]
@@ -213,7 +226,9 @@ def test_pairwise_supports_evals_pairs_directory(tmp_path):
     def judge(system, prompt):
         text_a = prompt.split("=== ТЕКСТ A ===\n", 1)[1].split("=== ТЕКСТ B ===\n", 1)[0]
         winner = "A" if "Плотный совет" in text_a else "B"
-        return json.dumps({"winner": winner, "confidence": "high", "reason": "плотность", "loser_flaws": []})
+        return json.dumps(
+            {"winner": winner, "confidence": "high", "reason": "плотность", "loser_flaws": []}
+        )
 
     res = RE.evaluate_pairwise(tmp_path, judge)
     assert res["totals"]["correct_wins"] == 1

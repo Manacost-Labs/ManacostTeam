@@ -60,8 +60,14 @@ func (s *Service) rewrite(ctx context.Context, req Request, rules *analyzer.Rule
 		{Role: "user", Content: pipeline.EditSourcePayload(user, req.SourceSnapshots)},
 	}
 
+	writer := s.Rewriter
+	if writer == nil {
+		writer = s.llm
+	}
+	base := messages
+	var best *rewriteCandidate
 	for attempt := 1; attempt <= s.maxAttempts; attempt++ {
-		out, err := s.complete(ctx, messages, req.LLMContext)
+		out, err := completeWith(ctx, writer, messages, req.LLMContext)
 		if err != nil {
 			return nil, fmt.Errorf("переплавка, попытка %d: %w", attempt, err)
 		}
@@ -71,34 +77,42 @@ func (s *Service) rewrite(ctx context.Context, req Request, rules *analyzer.Rule
 			analyzer.ValidationContext{
 				Mode: req.EditorialMode, Depth: DepthRewrite, DeclaredMissing: declared,
 				EvidenceRequested: req.EvidenceRequested,
-				ClaimsBefore:      claims, ClaimsAfter: claims,
-				CurrentPatch: req.CurrentPatch, CurrentMetaEpoch: req.CurrentMetaEpoch,
+				ClaimsBefore:      claims,
+				CurrentPatch:      req.CurrentPatch, CurrentMetaEpoch: req.CurrentMetaEpoch,
 			})
 		if err != nil {
 			return nil, fmt.Errorf("проверка переплавки %d: %w", attempt, err)
 		}
-		s.reviewFacts(ctx, source, candidate, claims, req, verdict, res)
+		reviewed := s.reviewFacts(ctx, source, candidate, claims, req, verdict, res)
 		res.Attempts = append(res.Attempts, Attempt{
 			N: attempt, Accepted: verdict.Accepted, Violations: verdict.Violations,
 			Warnings: verdict.Warnings,
 		})
 		if verdict.Accepted {
-			res.Text, res.Accepted, res.Verdict = candidate, true, verdict
+			res.Text, res.Accepted, res.Verdict = publishChecked(res, candidate, verdict), true, verdict
 			for _, warning := range verdict.Warnings {
 				res.Caveats = append(res.Caveats, "нужна редакторская проверка: "+warning.Message)
 			}
 			break
 		}
+		current := &rewriteCandidate{attempt: attempt, text: candidate, verdict: *verdict,
+			score: scoreViolations(verdict), reviewed: reviewed}
+		if reviewed {
+			current.review, current.scope, current.verification = res.EditorialReview, res.ReviewScope, res.SourceVerification
+		}
+		if best == nil || current.score.less(best.score) {
+			best = current
+		}
 		if attempt == s.maxAttempts {
-			res.Text, res.Accepted, res.Verdict = source, false, verdict
-			res.Caveats = append(res.Caveats,
-				"переплавка не прошла проверку за "+plural(s.maxAttempts)+
-					" — возвращён исходный текст")
+			s.finishWithBest(ctx, source, claims, req, best, res)
 			break
 		}
-		messages = append(messages,
-			llm.Message{Role: "assistant", Content: candidate},
-			llm.Message{Role: "user", Content: retryPromptFor(DepthRewrite, verdict.Violations)},
+		// Повтор чинит лучший вариант, а не последний: неудачные попытки не
+		// копятся в диалоге, и модель видит нарушения именно того текста,
+		// который правит.
+		messages = append(append([]llm.Message{}, base...),
+			llm.Message{Role: "assistant", Content: best.text},
+			llm.Message{Role: "user", Content: retryPromptFor(DepthRewrite, best.verdict.Violations)},
 		)
 	}
 
@@ -117,6 +131,10 @@ func (s *Service) rewrite(ctx context.Context, req Request, rules *analyzer.Rule
 			res.SourceText = source
 			res.GoogleDocumentID, _ = GoogleDocumentID(req.Text)
 		}
+	} else if res.BestEffort != nil {
+		res.Preserved = append(preservedSummary(rules),
+			"факты сверены: в возвращённом варианте нет нарушений отрицаний, чисел, патча и утверждений, независимая проверка фактов пройдена")
+		res.SaveStatus = "переплавка не принята: возвращён лучший вариант с нерешёнными замечаниями; исходный текст не перезаписывался"
 	} else {
 		res.Preserved = []string{"исходный текст возвращён без изменений"}
 		res.SaveStatus = "переплавка не сохранена: проверка не пройдена, возвращён исходный текст"
@@ -127,6 +145,111 @@ func (s *Service) rewrite(ctx context.Context, req Request, rules *analyzer.Rule
 				" — они не написаны, чтобы ничего не выдумывать")
 	}
 	return res, nil
+}
+
+// rewriteCandidate — непринятая попытка переплавки с её вердиктом.
+type rewriteCandidate struct {
+	attempt             int
+	text                string
+	verdict             analyzer.Verdict
+	score               violationScore
+	reviewed            bool
+	review              *pipeline.EditReview
+	scope, verification string
+}
+
+// violationScore упорядочивает кандидатов по тяжести: сначала число
+// фактических нарушений, затем прочих, затем предупреждений.
+type violationScore struct{ factual, other, warnings int }
+
+func (a violationScore) less(b violationScore) bool {
+	if a.factual != b.factual {
+		return a.factual < b.factual
+	}
+	if a.other != b.other {
+		return a.other < b.other
+	}
+	return a.warnings < b.warnings
+}
+
+func scoreViolations(v *analyzer.Verdict) violationScore {
+	score := violationScore{warnings: len(v.Warnings)}
+	for _, violation := range v.Violations {
+		if formViolation(violation.Kind) {
+			score.other++
+		} else {
+			score.factual++
+		}
+	}
+	return score
+}
+
+// Нарушения формы и голоса затвора переплавки (rewrite_gate): структура,
+// подача, голос, ритм, лексика, явные терминологические нормы. Их можно
+// оставить человеку. Всё прочее — отрицания и числа (FACTUAL_SEMANTIC_DRIFT,
+// protected_lost), патч (STALE_EVIDENCE), уверенность, покрытие и контракт
+// утверждений, утечка закулисья, проверка фактов, ошибки роли терминов и
+// любые новые виды — считается фактическим.
+var formViolationPrefixes = []string{"voice_", "rhythm_", "markers_", "structure_", "form_", "elegance_", "lexicon_"}
+
+var formViolationKinds = map[string]bool{
+	"term_replace": true, "text_below_min_words": true, "matchups_incomplete": true, "opening_missing": true,
+	// Гейты текста (T2.1/T2.2): латиница и служебный язык отчёта чинятся
+	// переплавкой и не означают порчи фактов.
+	"latin_in_body": true, "report_leak": true,
+}
+
+func formViolation(kind string) bool {
+	if formViolationKinds[kind] {
+		return true
+	}
+	for _, prefix := range formViolationPrefixes {
+		if strings.HasPrefix(kind, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// finishWithBest решает, что отдать, когда попытки кончились. Лучший вариант
+// выдаётся вместо исходника, только если среди его нарушений нет
+// фактических и он прошёл независимую проверку фактов (если она ещё не
+// запускалась для этой попытки, она запускается здесь). Иначе — исходник.
+func (s *Service) finishWithBest(ctx context.Context, source string, claims []map[string]any,
+	req Request, best *rewriteCandidate, res *Result) {
+	verdict := best.verdict
+	verdict.Violations = append([]analyzer.Violation(nil), best.verdict.Violations...)
+	if best.score.factual == 0 {
+		if best.reviewed {
+			res.EditorialReview, res.ReviewScope, res.SourceVerification = best.review, best.scope, best.verification
+		} else {
+			s.runFactReview(ctx, source, best.text, claims, req, &verdict, res)
+		}
+	}
+	switch {
+	case verdict.Accepted:
+		// Проверка фактов доказала исправления исходника, и повторный затвор
+		// против исправленного исходника принял вариант.
+		res.Text, res.Accepted, res.Verdict = publishChecked(res, best.text, &verdict), true, &verdict
+		for _, warning := range verdict.Warnings {
+			res.Caveats = append(res.Caveats, "нужна редакторская проверка: "+warning.Message)
+		}
+	case best.score.factual == 0 && scoreViolations(&verdict).factual == 0:
+		res.Text, res.Accepted, res.Verdict = publishChecked(res, best.text, &verdict), false, &verdict
+		res.BestEffort = &BestEffort{Attempt: best.attempt, Unresolved: verdict.Violations}
+		messages := make([]string, 0, len(verdict.Violations))
+		for _, violation := range verdict.Violations {
+			messages = append(messages, violation.Message)
+		}
+		res.Caveats = append(res.Caveats, fmt.Sprintf(
+			"переплавка не прошла проверку за %s — возвращён лучший вариант (попытка %d): фактических нарушений в нём нет, "+
+				"нерешённые замечания: %s", plural(s.maxAttempts), best.attempt, strings.Join(messages, "; ")))
+	default:
+		res.Text, res.Accepted, res.Verdict = source, false, &verdict
+		res.Caveats = append(res.Caveats,
+			"переплавка не прошла проверку за "+plural(s.maxAttempts)+
+				" — возвращён исходный текст")
+	}
 }
 
 // planOutline получает план от модели и проверяет его сайдкаром. Провал плана
@@ -366,31 +489,28 @@ func writeMarkerLists(b *strings.Builder, rules *analyzer.Rules) {
 	if rules.Markers == nil {
 		return
 	}
-	join := func(entries []analyzer.MarkerEntry, withFix bool) []string {
-		out := make([]string, 0, len(entries))
-		for _, e := range entries {
-			if len(e.Examples) == 0 {
-				continue
-			}
-			item := "«" + strings.Join(e.Examples, "», «") + "»"
-			if withFix && e.Fix != "" {
-				item = e.Name + " (" + item + ") → " + e.Fix
-			}
-			out = append(out, item)
+	// Обороты из списков remove и review в промпт не идут: затвор переплавки
+	// (rewrite_gate) сам находит каждую фразу на удаление
+	// (markers_remove_present) и плотность всех оборотов (markers_above_norm).
+	// Для rewrite затвор считает только плотность, а способ исправления
+	// знает лишь этот список, поэтому он остаётся.
+	rewrite := make([]string, 0, len(rules.Markers.Rewrite))
+	for _, e := range rules.Markers.Rewrite {
+		if len(e.Examples) == 0 {
+			continue
 		}
-		return out
-	}
-	if remove := join(rules.Markers.Remove, false); len(remove) > 0 {
-		b.WriteString("КОНТЕКСТНАЯ ПРОВЕРКА УСТОЙЧИВЫХ ОБОРОТОВ (убирай только при доказанной пользе и без потери голоса): " + strings.Join(remove, ", ") + "\n")
-	}
-	if rewrite := join(rules.Markers.Rewrite, true); len(rewrite) > 0 {
-		b.WriteString("ВОЗМОЖНЫЕ МЕСТА ДЛЯ ЛОКАЛЬНОЙ ПРОВЕРКИ (сохрани факт, условие и степень уверенности; меняй только при конкретной пользе):\n")
-		for _, item := range rewrite {
-			b.WriteString("- " + item + "\n")
+		item := "«" + strings.Join(e.Examples, "», «") + "»"
+		if e.Fix != "" {
+			item = e.Name + " (" + item + ") → " + e.Fix
 		}
+		rewrite = append(rewrite, item)
 	}
-	if review := join(rules.Markers.Review, false); len(review) > 0 {
-		b.WriteString("ПРОВЕРЬ ПЛОТНОСТЬ И ФУНКЦИЮ В КОНТЕКСТЕ АБЗАЦА (не вводи механический лимит): " + strings.Join(review, ", ") + "\n")
+	if len(rewrite) == 0 {
+		return
+	}
+	b.WriteString("ВОЗМОЖНЫЕ МЕСТА ДЛЯ ЛОКАЛЬНОЙ ПРОВЕРКИ (сохрани факт, условие и степень уверенности; меняй только при конкретной пользе):\n")
+	for _, item := range rewrite {
+		b.WriteString("- " + item + "\n")
 	}
 	b.WriteString("\n")
 }

@@ -74,7 +74,9 @@ _MARKUP = [
     (re.compile(r"<[^>]+>"), ""),
     (re.compile(r"\*\*|__|`"), ""),
 ]
-_KEEP = frozenset({"NOUN", "ADJF", "ADJS", "VERB", "INFN", "PRTF", "PRTS", "GRND", "NUMR", "ADVB", "COMP"})
+_KEEP = frozenset(
+    {"NOUN", "ADJF", "ADJS", "VERB", "INFN", "PRTF", "PRTS", "GRND", "NUMR", "ADVB", "COMP"}
+)
 _STOP = frozenset(
     "быть это весь свой который мочь такой этот тот ваш наш один так уже ещё еще "
     "очень можно нужно надо стать сам самый другой каждый первый просто также тоже "
@@ -401,7 +403,7 @@ _OPEN_WORD = re.compile(r"[А-Яа-яЁёA-Za-z0-9]+(?:[-’'][А-Яа-яЁёA-Z
 
 def _opening(paragraph: str) -> tuple[str, str] | None:
     """(схема, ключ) начала абзаца или None. Схема: «title» либо «word»."""
-    head = paragraph.lstrip("«\"“ ")
+    head = paragraph.lstrip('«"“ ')
     if not head or not (head[0].isupper() or head[0].isdigit()):
         return None
     dash = _OPEN_DASH.search(head[:80])
@@ -473,7 +475,11 @@ def paragraph_openings(text: str) -> list[dict]:
         words.clear()
 
     for n, block in _paragraphs(text):
-        if _HEADING.match(block) or _LIST_ITEM.match(block) or block.lstrip().startswith((">", "|")):
+        if (
+            _HEADING.match(block)
+            or _LIST_ITEM.match(block)
+            or block.lstrip().startswith((">", "|"))
+        ):
             close_titles()
             close_words()
             gap = 0
@@ -579,8 +585,16 @@ def _line_of(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
 
 
-def _hit(code: str, severity: str, category: str, message: str, line: int,
-         evidence: str, suggestion: str, **meta) -> dict:
+def _hit(
+    code: str,
+    severity: str,
+    category: str,
+    message: str,
+    line: int,
+    evidence: str,
+    suggestion: str,
+    **meta,
+) -> dict:
     return {
         "id": code,
         "severity": severity,
@@ -624,11 +638,15 @@ def pronoun_mix(text: str) -> list[dict]:
     first = minor[0]
     return [
         _hit(
-            "owner.pronoun_mix", "error", "voice",
+            "owner.pronoun_mix",
+            "error",
+            "voice",
             f"смешаны обращения: «вы» {len(vy)} раз, «ты» {len(ty)} раз",
-            _line_of(text, first.start()), text[first.start():first.end()],
+            _line_of(text, first.start()),
+            text[first.start() : first.end()],
             f"одно обращение на весь текст: привести к «{major}»",
-            vy=len(vy), ty=len(ty),
+            vy=len(vy),
+            ty=len(ty),
         )
     ]
 
@@ -642,14 +660,50 @@ TITLE_CASE_MIN_WORDS = 3
 TITLE_CASE_MIN_SHARE = 0.6
 # Слова с заглавной по норме: классы, режимы, ранги, типы существ.
 _CLASS_STEMS = (
-    "маг", "жрец", "воин", "паладин", "охотник", "друид", "разбойник", "шаман",
-    "чернокнижник", "рыцар", "дк", "онд",
+    "маг",
+    "жрец",
+    "воин",
+    "паладин",
+    "охотник",
+    "друид",
+    "разбойник",
+    "шаман",
+    "чернокнижник",
+    "рыцар",
+    "дк",
+    "онд",
 )
 _PROPER_STEMS = _CLASS_STEMS + (
-    "демон", "поля", "поле", "сражени", "вольн", "стандарт", "арен", "потасовк",
-    "дуэл", "наемник", "легенд", "алмаз", "платин", "золот", "серебр", "бронз",
-    "свинобраз", "дракон", "пират", "мурлок", "звер", "элементал", "нежит",
-    "механизм", "наг", "аберрац", "манакост", "азерот", "альянс", "орд",
+    "демон",
+    "поля",
+    "поле",
+    "сражени",
+    "вольн",
+    "стандарт",
+    "арен",
+    "потасовк",
+    "дуэл",
+    "наемник",
+    "легенд",
+    "алмаз",
+    "платин",
+    "золот",
+    "серебр",
+    "бронз",
+    "свинобраз",
+    "дракон",
+    "пират",
+    "мурлок",
+    "звер",
+    "элементал",
+    "нежит",
+    "механизм",
+    "наг",
+    "аберрац",
+    "манакост",
+    "азерот",
+    "альянс",
+    "орд",
 )
 _HEADING_WORD = re.compile(rf"[{_CYR}A-Za-z0-9]+(?:[-’'][{_CYR}A-Za-z0-9]+)*")
 _LATIN = re.compile(r"[A-Za-z]")
@@ -748,30 +802,60 @@ def heading_issues(text: str) -> list[dict]:
         if not visible:
             continue
         if visible.endswith(".") and not visible.endswith(".."):
-            out.append(_hit(
-                "owner.heading_style", "error", "heading", "точка в конце заголовка",
-                n, visible, "убрать точку: заголовок не предложение", issue="trailing_dot",
-            ))
+            out.append(
+                _hit(
+                    "owner.heading_style",
+                    "error",
+                    "heading",
+                    "точка в конце заголовка",
+                    n,
+                    visible,
+                    "убрать точку: заголовок не предложение",
+                    issue="trailing_dot",
+                )
+            )
         caps, checked = _title_case(_HEADING_WORD.findall(prose.replace(SOFT_HYPHEN, "")))
         if len(caps) >= TITLE_CASE_MIN_WORDS and len(caps) >= TITLE_CASE_MIN_SHARE * checked:
-            out.append(_hit(
-                "owner.heading_style", "error", "heading",
-                f"английский Title Case в русском заголовке: {', '.join(caps[:4])}",
-                n, visible, "с заглавной — только первое слово и имена собственные",
-                issue="title_case", words=caps,
-            ))
+            out.append(
+                _hit(
+                    "owner.heading_style",
+                    "error",
+                    "heading",
+                    f"английский Title Case в русском заголовке: {', '.join(caps[:4])}",
+                    n,
+                    visible,
+                    "с заглавной — только первое слово и имена собственные",
+                    issue="title_case",
+                    words=caps,
+                )
+            )
         if SOFT_HYPHEN in raw:
-            out.append(_hit(
-                "owner.heading_style", "review", "heading", "мягкий перенос в заголовке",
-                n, visible, "убрать мягкие переносы", issue="soft_hyphen",
-            ))
+            out.append(
+                _hit(
+                    "owner.heading_style",
+                    "review",
+                    "heading",
+                    "мягкий перенос в заголовке",
+                    n,
+                    visible,
+                    "убрать мягкие переносы",
+                    issue="soft_hyphen",
+                )
+            )
         if len(visible) > HEADING_MAX_CHARS:
-            out.append(_hit(
-                "owner.heading_style", "review", "heading",
-                f"заголовок {len(visible)} знаков: длиннее {HEADING_MAX_CHARS} обрезается на мобильном",
-                n, visible, "сократить до главного: предмет и режим",
-                issue="too_long", chars=len(visible),
-            ))
+            out.append(
+                _hit(
+                    "owner.heading_style",
+                    "review",
+                    "heading",
+                    f"заголовок {len(visible)} знаков: длиннее {HEADING_MAX_CHARS} обрезается на мобильном",
+                    n,
+                    visible,
+                    "сократить до главного: предмет и режим",
+                    issue="too_long",
+                    chars=len(visible),
+                )
+            )
     return out
 
 
@@ -792,12 +876,17 @@ def guide_preposition(text: str) -> list[dict]:
     masked = _masked_voice(text)
     out = []
     for m in _GUIDE_NA.finditer(masked):
-        out.append(_hit(
-            "owner.guide_preposition", "error", "word-choice",
-            "«гайд на …» вместо «гайд по …»",
-            _line_of(text, m.start()), " ".join(text[m.start():m.end()].split()),
-            "«гайд по …» (по кому/чему); «гайд на» — только в поисковых ключах SEO",
-        ))
+        out.append(
+            _hit(
+                "owner.guide_preposition",
+                "error",
+                "word-choice",
+                "«гайд на …» вместо «гайд по …»",
+                _line_of(text, m.start()),
+                " ".join(text[m.start() : m.end()].split()),
+                "«гайд по …» (по кому/чему); «гайд на» — только в поисковых ключах SEO",
+            )
+        )
     return out
 
 
@@ -818,12 +907,17 @@ def wild_mode_case(text: str) -> list[dict]:
     out = []
     for m in _WILD.finditer(masked):
         word = m.group(1)
-        out.append(_hit(
-            "owner.wild_capitalization", "review", "spelling",
-            f"режим строчными: «{word}»",
-            _line_of(text, m.start()), " ".join(text[m.start():m.end()].split()),
-            f"«{word[:1].upper()}{word[1:]}» — название режима с заглавной",
-        ))
+        out.append(
+            _hit(
+                "owner.wild_capitalization",
+                "review",
+                "spelling",
+                f"режим строчными: «{word}»",
+                _line_of(text, m.start()),
+                " ".join(text[m.start() : m.end()].split()),
+                f"«{word[:1].upper()}{word[1:]}» — название режима с заглавной",
+            )
+        )
     return out
 
 
@@ -963,7 +1057,9 @@ def premature_card_alias(text: str) -> list[dict]:
     spans = [s for s in spans if not any(a <= s[0] < b for a, b in quoted)]
     if not names:
         return []
-    full = {key: [m.span() for m in _name_regex(name).finditer(plain)] for key, name in names.items()}
+    full = {
+        key: [m.span() for m in _name_regex(name).finditer(plain)] for key, name in names.items()
+    }
     short_codes: list[tuple[int, int, str, str]] = []
     for start, end, key in spans:
         if key not in names:
@@ -1014,13 +1110,19 @@ def premature_card_alias(text: str) -> list[dict]:
     out = []
     for key, (pos, surface) in sorted(early.items(), key=lambda kv: kv[1][0]):
         name, full_line = names[key], _line_of(text, first_full[key])
-        out.append(_hit(
-            "owner.premature_card_alias", "review", "card-name",
-            f"«{surface}» раньше полного названия «{name}» (стр.{full_line})",
-            _line_of(text, pos), surface,
-            "при первом упоминании — полное официальное название, дальше можно короче",
-            card=name, first_full_line=full_line,
-        ))
+        out.append(
+            _hit(
+                "owner.premature_card_alias",
+                "review",
+                "card-name",
+                f"«{surface}» раньше полного названия «{name}» (стр.{full_line})",
+                _line_of(text, pos),
+                surface,
+                "при первом упоминании — полное официальное название, дальше можно короче",
+                card=name,
+                first_full_line=full_line,
+            )
+        )
     return out
 
 

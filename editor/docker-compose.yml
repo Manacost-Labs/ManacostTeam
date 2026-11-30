@@ -47,7 +47,13 @@ services:
       # ChatGPT authentication. Other providers still validate EDITOR_API_KEY at startup.
       EDITOR_PROVIDER: ${EDITOR_PROVIDER:-none}
       EDITOR_PROMPT_VARIANT: ${EDITOR_PROMPT_VARIANT:-candidate}
-      EDITOR_MODEL: ${EDITOR_MODEL:-gpt-4o-mini}
+      # Модель задаётся явно: без EDITOR_MODEL Compose останавливается с ошибкой
+      # и не подставляет молчаливую модель. Для EDITOR_PROVIDER=none подойдёт
+      # любое непустое значение, например EDITOR_MODEL=disabled.
+      EDITOR_MODEL: ${EDITOR_MODEL:?задайте EDITOR_MODEL в .env или окружении (см. .env.example)}
+      # Ревью, критик и факт-чек всегда идут с температурой 0.2.
+      EDITOR_TEMPERATURE_EDIT: ${EDITOR_TEMPERATURE_EDIT:-0.2}
+      EDITOR_TEMPERATURE_REWRITE: ${EDITOR_TEMPERATURE_REWRITE:-0.7}
       EDITOR_API_KEY: ${EDITOR_API_KEY:-}
       EDITOR_AGUI_URL: ${EDITOR_AGUI_URL:-}
       EDITOR_AGUI_TOKEN: ${EDITOR_AGUI_TOKEN:-}

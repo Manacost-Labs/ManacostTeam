@@ -165,7 +165,7 @@ def audit(
     }
     write_json(output / "owner-source-results.json", summary)
     if set(expected) == {r["id"] for r in required_sources()}:
-        plan = checklist()
+        plan = checklist(depth="exhaustive")  # the access audit probes all 39
         by_id = {r["id"]: r for r in results}
         for row in plan["sources"]:
             found = by_id[row["id"]]

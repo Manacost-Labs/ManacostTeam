@@ -20,16 +20,25 @@ def structure_assessment(text):
     packet = inventory(text)
     return {
         "article_sha256": packet["article_sha256"],
-        "reader_question": "Synthetic question.", "main_answer": "Synthetic answer.",
+        "reader_question": "Synthetic question.",
+        "main_answer": "Synthetic answer.",
         "order_reason": "Synthetic explanation order checked.",
         "ending_reason": "Synthetic ending answers the stated question.",
-        "blocks": [{
-            "id": b["id"], "quote": b["quote"], "function": "Synthetic explanatory block.",
-            "new_information": "Synthetic contribution or intentional reprise.",
-            "link_to_previous": "Synthetic progression checked, first block opens the question.",
-            "depends_on": [], "repeat_of": [], "repeat_reason": "",
-            "status": "clear", "reason": "Synthetic fixture only.",
-        } for b in packet["blocks"]],
+        "blocks": [
+            {
+                "id": b["id"],
+                "quote": b["quote"],
+                "function": "Synthetic explanatory block.",
+                "new_information": "Synthetic contribution or intentional reprise.",
+                "link_to_previous": "Synthetic progression checked, first block opens the question.",
+                "depends_on": [],
+                "repeat_of": [],
+                "repeat_reason": "",
+                "status": "clear",
+                "reason": "Synthetic fixture only.",
+            }
+            for b in packet["blocks"]
+        ],
     }
 
 
@@ -37,13 +46,25 @@ def article_plan():
     return {
         "reader_question": "Когда сохранять ресурс?",
         "main_answer": "При слабой позиции, кроме угрозы поражения.",
-        "sections": [{"id": "decision", "question": "Как выбрать действие?",
-                      "contribution": "Совет вместе с условием и исключением.",
-                      "depends_on": [], "claim_ids": ["CLM-1"]}],
+        "sections": [
+            {
+                "id": "decision",
+                "question": "Как выбрать действие?",
+                "contribution": "Совет вместе с условием и исключением.",
+                "depends_on": [],
+                "claim_ids": ["CLM-1"],
+            }
+        ],
     }
 
 
-@pytest.mark.parametrize("case", json.loads((Path(__file__).parent / "fixtures/article-structure.json").read_text(encoding="utf-8")), ids=lambda c: c["name"])
+@pytest.mark.parametrize(
+    "case",
+    json.loads(
+        (Path(__file__).parent / "fixtures/article-structure.json").read_text(encoding="utf-8")
+    ),
+    ids=lambda c: c["name"],
+)
 def test_shared_go_python_inventory_fixture(case):
     assert inventory(case["text"])["blocks"] == case["blocks"]
 
@@ -51,7 +72,15 @@ def test_shared_go_python_inventory_fixture(case):
 def test_inventory_keeps_headings_paragraphs_lists_fences_and_html():
     text = "# Выбор\nПервый абзац\r\nпродолжение.\n\n- Пункт\n  пояснение.\n- Другой\n\n```md\n# не заголовок\n\n- не пункт\n```\n<p>Один.</p><p>Два.</p>"
     blocks = inventory(text)["blocks"]
-    assert [b["kind"] for b in blocks] == ["heading", "text", "list", "list", "code", "text", "text"]
+    assert [b["kind"] for b in blocks] == [
+        "heading",
+        "text",
+        "list",
+        "list",
+        "code",
+        "text",
+        "text",
+    ]
     assert blocks[1]["quote"] == "Первый абзац\r\nпродолжение."
     assert blocks[2]["quote"] == "- Пункт\n  пояснение."
     assert blocks[4]["quote"] == "```md\n# не заголовок\n\n- не пункт\n```"
@@ -64,7 +93,19 @@ def test_inventory_rejects_excess_instead_of_silently_truncating():
         inventory("\n\n".join(f"Block {n}" for n in range(257)))
 
 
-@pytest.mark.parametrize("change", ["missing", "duplicate", "reordered", "stale", "wrong_quote", "future", "issue", "empty_reason"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "missing",
+        "duplicate",
+        "reordered",
+        "stale",
+        "wrong_quote",
+        "future",
+        "issue",
+        "empty_reason",
+    ],
+)
 def test_structure_cannot_be_approved_from_one_quoted_opening(change):
     text = "Вступление.\n\nСовет с условием.\n\nПротивоположный совет."
     report = structure_assessment(text)
@@ -91,7 +132,9 @@ def test_deliberate_reprise_is_allowed_with_specific_function():
     text = "Условие.\n\nПрименение.\n\nУсловие."
     report = structure_assessment(text)
     report["blocks"][1]["depends_on"] = ["b001"]
-    report["blocks"][2].update(repeat_of=["b001"], repeat_reason="Краткое напоминание после применения.")
+    report["blocks"][2].update(
+        repeat_of=["b001"], repeat_reason="Краткое напоминание после применения."
+    )
     assert validate_review(text, report) == []
     report["blocks"][2]["repeat_reason"] = ""
     assert validate_review(text, report)
@@ -99,7 +142,9 @@ def test_deliberate_reprise_is_allowed_with_specific_function():
 
 def test_plan_requires_prerequisites_before_dependent_section():
     plan = article_plan()
-    plan["sections"].append({**plan["sections"][0], "id": "application", "depends_on": ["decision"]})
+    plan["sections"].append(
+        {**plan["sections"][0], "id": "application", "depends_on": ["decision"]}
+    )
     validate_plan(plan)
     plan["sections"].reverse()
     with pytest.raises(ValueError, match="earlier"):
@@ -119,10 +164,17 @@ def test_plan_binds_claims_without_inventing_new_evidence():
 
 def test_plan_review_detects_actual_order_that_violates_a_prerequisite():
     plan = article_plan()
-    plan["sections"].append({**plan["sections"][0], "id": "application", "depends_on": ["decision"]})
+    plan["sections"].append(
+        {**plan["sections"][0], "id": "application", "depends_on": ["decision"]}
+    )
     rows = [
         {"id": "decision", "block_ids": ["b002"], "status": "clear", "reason": "Premise here."},
-        {"id": "application", "block_ids": ["b001"], "status": "clear", "reason": "Application here."},
+        {
+            "id": "application",
+            "block_ids": ["b001"],
+            "status": "clear",
+            "reason": "Application here.",
+        },
     ]
     assert validate_plan_review(plan, "Совет.\n\nЕго предпосылка.", rows)
     rows[0]["block_ids"], rows[1]["block_ids"] = ["b001"], ["b002"]
@@ -139,7 +191,10 @@ def test_old_opening_only_review_cannot_cover_appended_contradictions(tmp_path):
 
     run = prepared(tmp_path)
     _, report = reviews(run)
-    text = TEXT + "\n\n## Решение\nУлучшайте таверну только после появления источника усилений.\n\n## До старта\nСначала улучшайте таверну. Источник усилений не нужен.\n\n## Решение\nУлучшайте таверну только после появления источника усилений."
+    text = (
+        TEXT
+        + "\n\n## Решение\nУлучшайте таверну только после появления источника усилений.\n\n## До старта\nСначала улучшайте таверну. Источник усилений не нужен.\n\n## Решение\nУлучшайте таверну только после появления источника усилений."
+    )
     report["article_sha256"] = article_hash(text)
     report["structure_review"]["article_sha256"] = article_hash(text)
     assert len(report["paragraph_functions"]) == 1
@@ -148,7 +203,14 @@ def test_old_opening_only_review_cannot_cover_appended_contradictions(tmp_path):
     from pathlib import Path
 
     snapshots = json.loads(Path(next_task(run)["inputs"]["sources"]).read_text(encoding="utf-8"))
-    errors = validate_literary(text, report, require_extended=True, require_practices=True, handoff=handoff(), snapshots=snapshots)
+    errors = validate_literary(
+        text,
+        report,
+        require_extended=True,
+        require_practices=True,
+        handoff=handoff(),
+        snapshots=snapshots,
+    )
     assert any("every block must be covered" in e for e in errors)
 
 
@@ -180,7 +242,13 @@ def test_plan_density_blocks_empty_sections_full_without_evidence_and_bloated_wa
     # 1. Empty content section with 0 claims/cards
     hollow = article_plan()
     hollow["sections"].append(
-        {"id": "water", "question": "Вода?", "contribution": "Пересказ.", "depends_on": ["decision"], "claim_ids": []}
+        {
+            "id": "water",
+            "question": "Вода?",
+            "contribution": "Пересказ.",
+            "depends_on": ["decision"],
+            "claim_ids": [],
+        }
     )
     hollow_diag = plan_density_diagnostics(hollow, handoff())
     assert hollow_diag["status"] == "blocked"
@@ -201,10 +269,19 @@ def test_plan_density_blocks_empty_sections_full_without_evidence_and_bloated_wa
 
     # 4. Anchorless long non-framing section (>= 120 words, even if total <= 260)
     empty_heading = "## Основной совет\n\n## Детали\n\nХороший короткий совет на 1 ходу."
-    assert any("empty heading" in err for err in plan_density_diagnostics(good, handoff(), text=empty_heading)["errors"])
+    assert any(
+        "empty heading" in err
+        for err in plan_density_diagnostics(good, handoff(), text=empty_heading)["errors"]
+    )
 
-    anchorless = "## Основной блок\n\n" + ("Просто красивый абстрактный текст о важности правильного настроя перед партией без конкретики и советов. " * 11)
-    assert any("no decision/number anchors" in err for err in plan_density_diagnostics(good, handoff(), text=anchorless)["errors"])
+    anchorless = "## Основной блок\n\n" + (
+        "Просто красивый абстрактный текст о важности правильного настроя перед партией без конкретики и советов. "
+        * 11
+    )
+    assert any(
+        "no decision/number anchors" in err
+        for err in plan_density_diagnostics(good, handoff(), text=anchorless)["errors"]
+    )
 
     # Короткий раздел законен: строка «данных нет» или только код колоды под заголовком.
     gap_note = "## Жрец\n\nДанных нет.\n\n## Колода\n\nAAECAa0GHo0E\n\n## Решение\n\nПокупайте существо на 1 ходу."
@@ -212,6 +289,14 @@ def test_plan_density_blocks_empty_sections_full_without_evidence_and_bloated_wa
 
     # 5. Зацикленная вода блокируется, длинный живой текст — нет (окно 100 слов, а не весь текст).
     loop = "## Решение\n\n" + ("Это важно. Стол сильный и это важно для игры. " * 30)
-    assert any("repetitive filler" in err for err in plan_density_diagnostics(good, handoff(), text=loop)["errors"])
-    varied = " ".join(f"ход{i} монета{i % 7} стол{i % 13} герой{i % 17} существо{i % 5}" for i in range(40))
-    assert not any("repetitive filler" in err for err in plan_density_diagnostics(good, handoff(), text=varied)["errors"])
+    assert any(
+        "repetitive filler" in err
+        for err in plan_density_diagnostics(good, handoff(), text=loop)["errors"]
+    )
+    varied = " ".join(
+        f"ход{i} монета{i % 7} стол{i % 13} герой{i % 17} существо{i % 5}" for i in range(40)
+    )
+    assert not any(
+        "repetitive filler" in err
+        for err in plan_density_diagnostics(good, handoff(), text=varied)["errors"]
+    )

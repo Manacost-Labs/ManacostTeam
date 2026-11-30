@@ -7,6 +7,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -54,6 +55,10 @@ type Config struct {
 	RetrievalMode       string        // EDITOR_RETRIEVAL=auto|on|off: примеры авторского стиля из корпуса
 	RetrievalTimeout    time.Duration // EDITOR_RETRIEVAL_TIMEOUT_SEC; недоступный корпус не останавливает правку
 	CriticRetries       int           // EDITOR_CRITIC_RETRIES: повторы critic после ответа не по схеме
+	// Температура генерации по этапам. Ревью, критик и факт-чек сюда не
+	// входят: они всегда идут с llm.ReviewTemperature (0.2).
+	TemperatureEdit    float64 // EDITOR_TEMPERATURE_EDIT: правка авторского текста
+	TemperatureRewrite float64 // EDITOR_TEMPERATURE_REWRITE: проза переплавки
 }
 
 func env(key, def string) string {
@@ -68,6 +73,20 @@ func envInt(key string, def int) int {
 		return v
 	}
 	return def
+}
+
+// envTemperature читает температуру этапа: пустое значение — значение по
+// умолчанию, нечисло или выход за 0…2 — ошибка старта, а не тихая подмена.
+func envTemperature(key string, def float64) (float64, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return def, nil
+	}
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(value) || value < 0 || value > 2 {
+		return 0, fmt.Errorf("неверный %s %q: число от 0 до 2", key, raw)
+	}
+	return value, nil
 }
 
 func Load() (*Config, error) {
@@ -116,6 +135,16 @@ func Load() (*Config, error) {
 		// Живые отказы critic были ошибками учёта цитат; второй повтор
 		// дешевле, чем потеря всей правки.
 		CriticRetries: envInt("EDITOR_CRITIC_RETRIES", 2),
+	}
+
+	var err error
+	if c.TemperatureEdit, err = envTemperature("EDITOR_TEMPERATURE_EDIT", 0.2); err != nil {
+		return nil, err
+	}
+	// Переплавка пишет прозу заново по плану: при 0.2 она выходит ровной и
+	// однообразной, а факты и так стережёт затвор после модели.
+	if c.TemperatureRewrite, err = envTemperature("EDITOR_TEMPERATURE_REWRITE", 0.7); err != nil {
+		return nil, err
 	}
 
 	switch c.RetrievalMode {
@@ -184,6 +213,8 @@ func (c *Config) Redacted() map[string]any {
 		"provider":             c.Provider,
 		"model":                c.Model,
 		"review_model":         c.ReviewModel,
+		"temperature_edit":     c.TemperatureEdit,
+		"temperature_rewrite":  c.TemperatureRewrite,
 		"reasoning_effort":     c.ReasoningEffort,
 		"base_url":             c.BaseURL,
 		"max_attempts":         c.MaxAttempts,

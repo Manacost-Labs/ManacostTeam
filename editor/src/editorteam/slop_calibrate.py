@@ -335,7 +335,10 @@ def collect_human_docs(repo_root: Path) -> list[tuple[str, str]]:
         for row in data.get("guides", []):
             pub = str(row.get("published_at", ""))
             is_pre = pub < "2023-01-01"
-            is_verified_author = pub[:4] in {"2024", "2025"} and row.get("author") in {"Alexey", "Zulutan"}
+            is_verified_author = pub[:4] in {"2024", "2025"} and row.get("author") in {
+                "Alexey",
+                "Zulutan",
+            }
             if is_pre or is_verified_author:
                 path = editor / row["path"]
                 if path.is_file():
@@ -453,7 +456,9 @@ def collect_ai_docs(repo_root: Path, *, max_per_family: int = 3) -> list[tuple[s
         for md in sorted(sub.glob("*.md")):
             if _is_non_article_name(md.name):
                 continue
-            add_doc(f"{sub.name}/{md.name}", family, md.read_text(encoding="utf-8", errors="ignore"))
+            add_doc(
+                f"{sub.name}/{md.name}", family, md.read_text(encoding="utf-8", errors="ignore")
+            )
         for sub_md in sorted(sub.glob("*/*.md")):
             parent_low = sub_md.parent.name.lower()
             if (

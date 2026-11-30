@@ -34,6 +34,12 @@ QUERY_FAMILIES: frozenset[str] = frozenset(
         "counterargument",
         "freshness",
         "localized",
+        "background",
+        "archetype",
+        "decklist",
+        "matchup",
+        "mulligan",
+        "ru_community",
     }
 )
 
@@ -147,6 +153,88 @@ def canonical_url(url: str) -> str:
 
 def url_host(url: str) -> str:
     return (urlsplit(canonical_url(url)).hostname or "").lower()
+
+
+# Blizzard serves one article under several hosts and slugs; the numeric
+# article id is the identity (registry note: news.blizzard.com mirrors it).
+BLIZZARD_ARTICLE_HOSTS = frozenset(
+    {"hearthstone.blizzard.com", "playhearthstone.com", "news.blizzard.com", "hs.blizzard.cn"}
+)
+BLIZZARD_ARTICLE_RE = re.compile(r"/(?:[a-z]{2}-[a-z]{2}/)?(?:news|blog|article)/(?:[a-z]+/)?(\d{7,9})(?:/|$)")
+
+
+def page_identity(url: str) -> str:
+    """One identity for every mirror of a page: a Blizzard article id per region, else the canonical URL.
+
+    A Telegram post and its public preview (``t.me/s/<channel>/<id>``) are one page.
+    """
+    canonical = canonical_url(url)
+    host = url_host(url)
+    if host in BLIZZARD_ARTICLE_HOSTS:
+        match = BLIZZARD_ARTICLE_RE.search(urlsplit(canonical).path)
+        if match:
+            region = "cn" if host == "hs.blizzard.cn" else "global"
+            return f"blizzard-article:{region}:{match.group(1)}"
+    if host in TELEGRAM_HOSTS:
+        parts = urlsplit(canonical)
+        return urlunsplit((parts.scheme, "t.me", telegram_channel_path(parts.path), parts.query, ""))
+    return canonical
+
+
+# Telegram serves a channel's posts without a login only as the public web
+# preview ``t.me/s/<channel>[/<post>]``; ``t.me/<channel>[/<post>]`` is an
+# almost empty "open in Telegram" page.
+TELEGRAM_HOSTS = frozenset({"t.me", "telegram.me"})
+TELEGRAM_CHANNEL_RE = re.compile(r"^/([A-Za-z][A-Za-z0-9_]{3,})(/\d+)?/?$")
+TELEGRAM_RESERVED = frozenset({"s", "joinchat", "share", "addstickers", "addemoji", "addlist", "iv", "proxy", "socks",
+                               "login", "contact", "setlanguage", "boost", "invoice"})
+
+
+def telegram_channel_path(path: str) -> str:
+    """``/s/<channel>…`` (the public preview) as the channel's own path ``/<channel>…``."""
+    return path[2:] if path.lower().startswith("/s/") else path
+
+
+def telegram_preview_url(url: str) -> str:
+    """The public preview of a Telegram channel or post; any other URL unchanged."""
+    parts = urlsplit(url)
+    if (parts.hostname or "").lower().removeprefix("www.") not in TELEGRAM_HOSTS:
+        return url
+    match = TELEGRAM_CHANNEL_RE.match(parts.path)
+    if not match or match.group(1).lower() in TELEGRAM_RESERVED:
+        return url
+    return urlunsplit(("https", "t.me", f"/s/{match.group(1)}{match.group(2) or ''}", parts.query, ""))
+
+
+SITE_SCOPE_RE = re.compile(r"(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(/[^\s?#]*)?")
+
+
+def site_scope(value: str) -> tuple[str, str]:
+    """``(host, path prefix)`` of a ``site:`` scope; the prefix is ``""`` for a whole host.
+
+    Search engines get ``site:<host>``; results are then kept only under the
+    path prefix, so ``eu.forums.blizzard.com/ru/hearthstone`` keeps the Russian
+    Hearthstone forum and drops the other forums on that host.
+    """
+    match = SITE_SCOPE_RE.fullmatch(value.strip().lower())
+    if not match:
+        raise ValueError(f"site scope must be a hostname with an optional path: {value!r}")
+    path = (match.group(2) or "").rstrip("/")
+    return match.group(1), path
+
+
+def in_site_scope(url: str, scope: str) -> bool:
+    """Whether ``url`` lies on the scope's host (or a subdomain) and under its path prefix."""
+    host, prefix = site_scope(scope)
+    try:
+        parts = urlsplit(url)
+        page_host = (parts.hostname or "").lower().removeprefix("www.")
+    except ValueError:
+        return False
+    if page_host != host and not page_host.endswith("." + host):
+        return False
+    path = (parts.path or "/").lower()
+    return not prefix or path == prefix or path.startswith(prefix + "/")
 
 
 def lineage_hint(url: str) -> str:

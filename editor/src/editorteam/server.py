@@ -12,7 +12,7 @@ Go-сервис оркеструет и говорит с моделью, но �
     POST /validate {before, after, depth, claims_before, ...}  -> вердикт по правке
     POST /rules    {game, profile, mode, depth, text}   -> правила и образцы для модели
     POST /outline/validate {outline, source, game, profile} -> проверка плана переплавки
-    GET  /health
+    GET  /health                                        -> games, profiles, corpus (warnings)
 
 Глубина правки `depth` (лёгкая | обычная | глубокая | переплавка) меняет
 точку отсчёта затвора: в переплавке результат сравнивается с нормой автора
@@ -32,7 +32,7 @@ from pathlib import Path
 
 from editorteam import games as G
 from editorteam import profiles as P
-from editorteam import rules
+from editorteam import rules, text_gates
 from editorteam.corpus_learning import CorpusError, CorpusStore
 from editorteam.finding import Finding, Report
 from editorteam.integrity import arithmetic_issues, diagnostic_scope
@@ -110,7 +110,9 @@ def analyze(
 
     if prof.enabled("markers"):
         markers = C.sibling("markers")
-        for hit in rules.filter_marker_hits(markers.scan(text, markers.load_patterns()), text, prof):
+        for hit in rules.filter_marker_hits(
+            markers.scan(text, markers.load_patterns()), text, prof
+        ):
             sev = "review"
             report.add(
                 Finding(
@@ -252,7 +254,9 @@ def analyze(
 
         # Go uses /analyze through PythonAnalyzerAdapter; reuse the same NLP
         # diagnostics rather than reimplementing their morphology in Go.
-        report.findings.extend(Finding(**row) for row in owner_findings(text, prof.id, author_context))
+        report.findings.extend(
+            Finding(**row) for row in owner_findings(text, prof.id, author_context)
+        )
     report.metrics.update(measure(text, g, prof))
     d = report.to_dict()
     d["game"] = g.id
@@ -311,6 +315,11 @@ def validate(
     C = _scripts()
     g = G.load(game)
     prof = P.load(profile or (g.profiles[0] if g.profiles else P.DEFAULT))
+    # Гейты текста (editorteam.text_gates) регистрируются только здесь:
+    # автозамена однозначных английских названий до всех проверок, затем
+    # их нарушения и предупреждения открывают общие списки ниже.
+    text_gate = text_gates.run(after, game=g.id, profile=prof)
+    after = text_gate.text
     soul = C.sibling("soul")
     rhythm = C.sibling("rhythm")
     report_mod = C.sibling("report")
@@ -333,8 +342,8 @@ def validate(
         before, after, game=g.id, protected=g.protected, preserve_repetitions=not rewrite
     )
 
-    violations = []
-    warnings = []
+    violations = list(text_gate.violations)
+    warnings = list(text_gate.warnings)
     if author_context is not None:
         from .publication_context import validate as validate_author_context
 
@@ -343,8 +352,14 @@ def validate(
         from .cli import owner_findings
 
         for hit in owner_findings(after, prof.id, author_context):
-            item = {"kind": hit["id"], "severity": hit["severity"], "message": hit["message"],
-                    "context": hit["evidence"], "suggestion": hit["suggestion"], "line": hit["line"]}
+            item = {
+                "kind": hit["id"],
+                "severity": hit["severity"],
+                "message": hit["message"],
+                "context": hit["evidence"],
+                "suggestion": hit["suggestion"],
+                "line": hit["line"],
+            }
             (violations if hit["severity"] == "error" else warnings).append(item)
     voice_before = round(sum(v["per1k"] for v in sa.values()), 1) if sa else None
     voice_after = round(sum(v["per1k"] for v in sb.values()), 1) if sb else None
@@ -582,6 +597,7 @@ def validate(
             "voice_after": voice_after,
             **{f"clarity_{key}": value for key, value in clarity_metrics.items()},
             **rewrite_metrics,
+            **text_gate.metrics,
         },
         "norms_provisional": g.norms.provisional,
         "editorial_mode": mode,
@@ -643,6 +659,9 @@ def validate(
         if not errors and source_handoff is not None:
             result["source_verification"] = "supplied_sources_checked"
         result["accepted"] = result["accepted"] and not errors
+    if text_gate.replacements:
+        # проверен текст после автозамены: его и нужно публиковать
+        result["text_autofix"] = {"text": after, "replacements": text_gate.replacements}
     return result
 
 
@@ -803,10 +822,123 @@ def _archive(corpus_version: str):
     return C.sibling("echo").Archive()
 
 
+# Поля сражений: образцы только из одобренного corpus-bg, а не гайды по колодам
+# общего корпуса (docs/PUBLICATION_CONTEXT.md).
+BG_CORPUS = "corpus-bg"
+
+
+def _bg_profile(profile: str | None) -> bool:
+    return str(profile or "").strip().lower().startswith("battlegrounds-")
+
+
+def _bg_manifest() -> dict:
+    path = ROOT / BG_CORPUS / "manifest.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def corpus_health(root: Path | None = None) -> dict:
+    """Корпуса образцов: версия, одобренные записи, отсутствующие файлы, предупреждения.
+
+    Без манифеста или файлов образцы пропадают из промпта молча (образ без
+    corpus-bg), поэтому /health и запуск сервера показывают предупреждение.
+    """
+    root = ROOT if root is None else root
+    out: dict = {"warnings": []}
+    for name in ("corpus", BG_CORPUS):
+        manifest_path = f"{name}/manifest.json"
+        try:
+            manifest = json.loads((root / manifest_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            out[name] = {"version": None, "approved": 0, "missing": []}
+            out["warnings"].append(
+                f"{manifest_path} не прочитан ({type(exc).__name__}): нет образцов"
+            )
+            continue
+        approved = [g for g in manifest.get("guides", []) if g.get("status") == "approved"]
+        missing = [g["path"] for g in approved if not (root / g["path"]).is_file()]
+        out[name] = {
+            "version": manifest.get("current_version"),
+            "approved": len(approved),
+            "missing": missing,
+        }
+        if missing:
+            out["warnings"].append(
+                f"{name}: нет {len(missing)} из {len(approved)} одобренных файлов: "
+                + ", ".join(missing)
+            )
+    return out
+
+
+def _bg_version() -> str:
+    return f"{BG_CORPUS}/{_bg_manifest().get('current_version', 'none')}"
+
+
+def _bg_authors() -> frozenset[str]:
+    """Авторы Manacost из манифеста corpus-bg (строчными), без «unknown»."""
+    names = {str(item.get("author") or "").strip() for item in _bg_manifest().get("guides", [])}
+    return frozenset(n.lower() for n in names if n and n.lower() != "unknown")
+
+
+@lru_cache(maxsize=2)
+def _bg_records(version: str) -> tuple:
+    """Одобренные документы corpus-bg: (путь, метаданные, тело)."""
+    C = _scripts()
+    records = []
+    for item in _bg_manifest().get("guides", []):
+        if item.get("status") != "approved":
+            continue
+        path = ROOT / item["path"]
+        if not path.exists():
+            continue
+        meta, text = C.read_document(path)
+        records.append((path, {**meta, **item, "corpus_status": "approved"}, text))
+    return tuple(records)
+
+
+@lru_cache(maxsize=2)
+def _bg_archive(version: str):
+    records = _bg_records(version)
+    return _scripts().sibling("echo").Archive(records) if records else None
+
+
+@lru_cache(maxsize=2)
+def _bg_document_hashes(version: str) -> dict[str, str]:
+    return {
+        str(meta.get("id", path.stem)): _content_hash(body)
+        for path, meta, body in _bg_records(version)
+    }
+
+
+_URL_OR_DOMAIN = re.compile(
+    r"(?:https?://|www\.)\S+|\b[\w-]+\.(?:com|net|org|ru|gg|io|tv|me|info|app|dev)\b", re.I
+)
+
+
+@lru_cache(maxsize=1)
+def _platform_pattern() -> re.Pattern | None:
+    names = [str(n) for n in text_gates.TM.latin_config().get("platforms") or []]
+    if not names:
+        return None
+    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)", re.I)
+
+
+def _platform_or_url(text: str) -> bool:
+    """Абзац называет площадку статистики (latin.platforms) или содержит URL."""
+    pattern = _platform_pattern()
+    return bool(_URL_OR_DOMAIN.search(text) or (pattern and pattern.search(text)))
+
+
 def _good_example(text: str) -> bool:
     C = _scripts()
     words = len(text.split())
     if not EXAMPLE_MIN_WORDS <= words <= EXAMPLE_MAX_WORDS:
+        return False
+    if _platform_or_url(text):
+        # образец голоса не должен учить называть площадки в теле статьи
         return False
     if text.rstrip().endswith(":") or re.search(r"наверх|нажмите на изображение", text, re.I):
         return False
@@ -895,24 +1027,30 @@ def corpus_examples(
     если он задан. Сам редактируемый текст исключается по хешу документа,
     по хешу абзаца и по вложенности. Возвращаются только выдержки: полный
     текст статьи наружу не уходит.
+
+    Профили battlegrounds-* ищут только в одобренных документах corpus-bg;
+    автор «manacost» там — любой автор Manacost из манифеста corpus-bg.
     """
     C = _scripts()
-    version = _corpus_version()
+    want_profile = str(profile or "").lower()
+    bg = _bg_profile(want_profile)
+    version = _bg_version() if bg else _corpus_version()
     out = {"status": "ok", "examples": [], "corpus_version": version}
     if not text or not str(text).strip():
         return out
     want_game = str(game or G.DEFAULT).lower()
-    want_profile = str(profile or "").lower()
     want_family = GENRE_FAMILIES.get(want_profile, want_profile) or GENRE_FAMILIES.get(
         str(genre or "").lower(), str(genre or "").lower()
     )
-    archive = _archive(version)
+    archive = _bg_archive(version) if bg else _archive(version)
     if archive is None:
         return out
+    want_author = str(author or "").strip().lower()
+    authors = _bg_authors() if bg and want_author == "manacost" else frozenset({want_author})
     limit = max(1, min(int(limit or RETRIEVAL_MAX), RETRIEVAL_MAX))
     query_hash = _content_hash(text)
     query_norm = _content_norm(text)
-    doc_hashes = _document_hashes(version)
+    doc_hashes = _bg_document_hashes(version) if bg else _document_hashes(version)
     echo = C.sibling("echo")
     queries = list(dict.fromkeys(C.paragraphs(text, min_words=25))) or [str(text)[:1500]]
     best: dict[str, dict] = {}
@@ -942,7 +1080,7 @@ def corpus_examples(
                 if GENRE_FAMILIES.get(doc_profile, doc_profile) != want_family:
                     continue
             doc_author = str(meta.get("author") or "manacost")
-            if author and doc_author.lower() != str(author).strip().lower():
+            if author and doc_author.lower() not in authors:
                 continue
             level = str(meta.get("reader_level") or "").strip().lower()
             if reader_level and level and level != reader_level.strip().lower():
@@ -1044,7 +1182,12 @@ def style_examples(
                 profile_id, profile_id
             ):
                 continue
+            if _bg_profile(profile_id) and not _bg_profile(item_profile):
+                # гайд по колоде не образец для Полей сражений
+                continue
             if reader_level and item.get("reader_level") and item["reader_level"] != reader_level:
+                continue
+            if _platform_or_url(item["text"]):
                 continue
             if text and _document_hashes(_corpus_version()).get(
                 item.get("guide_id")
@@ -1249,7 +1392,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.resolved_task_context = None
         if self.path == "/health":
-            self._send(200, {"ok": True, "games": G.available(), "profiles": P.available()})
+            self._send(
+                200,
+                {
+                    "ok": True,
+                    "games": G.available(),
+                    "profiles": P.available(),
+                    "corpus": corpus_health(),
+                },
+            )
         else:
             self._send(404, {"error": "нет такого пути"})
 
@@ -1408,6 +1559,8 @@ def main() -> int:
     args = ap.parse_args()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"сайдкар слушает http://{args.host}:{args.port}", file=sys.stderr)
+    for warning in corpus_health()["warnings"]:
+        print(f"ВНИМАНИЕ: корпус образцов: {warning}", file=sys.stderr)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

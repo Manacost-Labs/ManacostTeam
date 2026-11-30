@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/Manacost-Labs/EditorTeam/go/internal/analyzer"
+	"github.com/Manacost-Labs/EditorTeam/go/internal/claimfilter"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/editorialreview"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/llm"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/pipeline"
@@ -32,6 +33,10 @@ const (
 	DepthDefault = "обычная"
 	DepthRewrite = "переплавка"
 )
+
+// ClaimContractNotPerformed — затвор не получил снимок утверждений кандидата
+// и дрейф контракта (claim_contract_drift) не проверял.
+const ClaimContractNotPerformed = "not_performed"
 
 // NormalizeDepth принимает «Переплавка», «легкая:» или «ЛЁГКАЯ» и возвращает
 // каноническое слово. Второе значение false — глубина неизвестна.
@@ -93,6 +98,13 @@ type Result struct {
 	ReviewScope        string               `json:"review_scope"`
 	SourceVerification string               `json:"source_verification"`
 	EditorialReview    *pipeline.EditReview `json:"editorial_review,omitempty"`
+	// Сверка контракта утверждений (действие, условие, исключение) после
+	// правки. Шлюз не извлекает утверждения из кандидата, поэтому при
+	// переданных claims здесь честное not_performed, а не «пройдено».
+	ClaimContract string `json:"claim_contract,omitempty"`
+	// Автозамена английских названий затвором: text — уже заменённый
+	// проверенный текст, здесь лог замен или причина пропуска.
+	TextAutofix *analyzer.AutofixReport `json:"text_autofix,omitempty"`
 	// Безопасная корректура из последней отклонённой попытки; Text остаётся исходником.
 	ProofreadSalvage *pipeline.ProofreadSalvage `json:"proofread_salvage,omitempty"`
 
@@ -102,6 +114,15 @@ type Result struct {
 	Outline         *analyzer.Outline `json:"outline,omitempty"`
 	MissingSections []string          `json:"missing_sections,omitempty"`
 	MissingTitles   []string          `json:"missing_titles,omitempty"`
+	// Переплавка не прошла затвор, но лучший вариант не нарушил ни одной
+	// фактической проверки: он возвращён вместо исходника с перечнем
+	// нерешённых замечаний. Accepted при этом остаётся false.
+	BestEffort *BestEffort `json:"best_effort,omitempty"`
+}
+
+type BestEffort struct {
+	Attempt    int                  `json:"attempt"`
+	Unresolved []analyzer.Violation `json:"unresolved"`
 }
 
 type Service struct {
@@ -109,6 +130,9 @@ type Service struct {
 	an          *analyzer.Client
 	maxAttempts int
 	Reviewer    llm.Completer // Optional separate model; defaults to llm in a fresh context.
+	// Rewriter пишет прозу переплавки (своя температура генерации); план и
+	// чтение исходника остаются на llm. Не задан — переплавку пишет llm.
+	Rewriter llm.Completer
 }
 
 func New(l llm.Completer, a *analyzer.Client, maxAttempts int) *Service {
@@ -155,7 +179,15 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 			"нормы для этой игры заимствованы: оценки голоса и ритма — ориентир, не эталон")
 	}
 
-	claims := safeClaims(req.Claims)
+	claims := claimfilter.ForPrompt(req.Claims)
+	if len(claims) > 0 {
+		// Снимка утверждений кандидата нет: claims_after не передаётся, и
+		// затвор не выдаёт сравнение claims_before с самим собой за проверку.
+		res.ClaimContract = ClaimContractNotPerformed
+		res.Caveats = append(res.Caveats,
+			"контракт утверждений после правки не сверялся: шлюз не извлекает утверждения из текста модели — "+
+				"действие, условие и исключение каждого утверждения проверьте вручную")
+	}
 	if req.Mode == DepthRewrite {
 		return s.rewrite(ctx, req, rules, claims, res)
 	}
@@ -201,7 +233,7 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 		verdict, err := s.an.ValidateWithContext(ctx, validationText, candidate, req.Game, req.Profile,
 			analyzer.ValidationContext{
 				Mode: req.EditorialMode, EvidenceRequested: req.EvidenceRequested,
-				ClaimsBefore: claims, ClaimsAfter: claims,
+				ClaimsBefore: claims,
 				CurrentPatch: req.CurrentPatch, CurrentMetaEpoch: req.CurrentMetaEpoch,
 			})
 		if err != nil {
@@ -215,7 +247,7 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 		})
 
 		if verdict.Accepted {
-			res.Text, res.Accepted, res.Verdict = candidate, true, verdict
+			res.Text, res.Accepted, res.Verdict = publishChecked(res, candidate, verdict), true, verdict
 			for _, warning := range verdict.Warnings {
 				res.Caveats = append(res.Caveats, "нужна редакторская проверка: "+warning.Message)
 			}
@@ -263,10 +295,31 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 	return res, nil
 }
 
-func (s *Service) reviewFacts(ctx context.Context, source, candidate string, claims []map[string]any, req Request, verdict *analyzer.Verdict, res *Result) {
-	if !verdict.Accepted && len(req.SourceSnapshots) == 0 {
-		return
+// publishChecked возвращает текст для публикации: кандидат с автозаменой
+// затвора, если затвор проверял именно его (analyzer.ApplyAutofix). Лог замен
+// уходит в res.TextAutofix, пропуск — ещё и в caveats; из verdict автозамена
+// убирается, чтобы текст не дублировался в ответе.
+func publishChecked(res *Result, candidate string, verdict *analyzer.Verdict) string {
+	text, report := analyzer.ApplyAutofix(candidate, verdict.TextAutofix)
+	verdict.TextAutofix = nil
+	res.TextAutofix = report
+	if report != nil && !report.Applied {
+		res.Caveats = append(res.Caveats, report.Skipped)
 	}
+	return text
+}
+
+// reviewFacts запускает независимую проверку фактов для принятого затвором
+// кандидата или при переданных источниках. Возвращает, была ли проверка.
+func (s *Service) reviewFacts(ctx context.Context, source, candidate string, claims []map[string]any, req Request, verdict *analyzer.Verdict, res *Result) bool {
+	if !verdict.Accepted && len(req.SourceSnapshots) == 0 {
+		return false
+	}
+	s.runFactReview(ctx, source, candidate, claims, req, verdict, res)
+	return true
+}
+
+func (s *Service) runFactReview(ctx context.Context, source, candidate string, claims []map[string]any, req Request, verdict *analyzer.Verdict, res *Result) {
 	model := s.Reviewer
 	if model == nil {
 		model = s.llm
@@ -280,7 +333,7 @@ func (s *Service) reviewFacts(ctx context.Context, source, candidate string, cla
 		var corrected *analyzer.Verdict
 		corrected, err = s.an.ValidateWithContext(ctx, report.PreservationSource(source), candidate, req.Game, req.Profile,
 			analyzer.ValidationContext{Mode: req.EditorialMode, Depth: res.Depth, DeclaredMissing: res.MissingSections,
-				EvidenceRequested: req.EvidenceRequested, ClaimsBefore: claims, ClaimsAfter: claims,
+				EvidenceRequested: req.EvidenceRequested, ClaimsBefore: claims,
 				CurrentPatch: req.CurrentPatch, CurrentMetaEpoch: req.CurrentMetaEpoch})
 		if err == nil {
 			*verdict = *corrected
@@ -298,11 +351,15 @@ type completionResult struct {
 }
 
 func (s *Service) complete(ctx context.Context, messages []llm.Message, request llm.RequestContext) (completionResult, error) {
-	if contextual, ok := s.llm.(llm.ContextCompleter); ok {
+	return completeWith(ctx, s.llm, messages, request)
+}
+
+func completeWith(ctx context.Context, model llm.Completer, messages []llm.Message, request llm.RequestContext) (completionResult, error) {
+	if contextual, ok := model.(llm.ContextCompleter); ok {
 		result, err := contextual.CompleteWithContext(ctx, messages, 0, request)
 		return completionResult{Text: result.Text, SourceText: result.SourceText}, err
 	}
-	text, err := s.llm.Complete(ctx, messages, 0)
+	text, err := model.Complete(ctx, messages, 0)
 	return completionResult{Text: text}, err
 }
 
@@ -439,14 +496,65 @@ func writeEditorialMode(b *strings.Builder, r *analyzer.Rules) {
 	b.WriteString("Style memory нужна только для голоса, ритма, терминов и структуры; старые советы не являются game knowledge.\n\n")
 }
 
+// Неизменяемые поля контракта в порядке, в котором их называет промпт.
+var claimContractTerms = []struct{ key, label string }{
+	{"meaning", "смысл (meaning; у объекта — каждое его поле)"},
+	{"action", "действие (action)"},
+	{"condition", "условие (condition)"},
+	{"exception", "исключение (exception)"},
+	{"reason", "причину (reason)"},
+	{"confidence", "уверенность (confidence)"},
+	{"patch", "патч (patch)"},
+	{"meta_epoch", "период меты (meta_epoch)"},
+}
+
+// Материал исследования, который поясняет границы утверждения.
+var claimContextTerms = []struct{ key, label string }{
+	{"example", "пример (example)"},
+	{"counterexample", "контрпример (counterexample)"},
+	{"tradeoff", "цена решения (tradeoff)"},
+}
+
 func writeClaimContract(b *strings.Builder, claims []map[string]any) {
 	if len(claims) == 0 {
 		return
 	}
+	present := func(key string) bool {
+		for _, claim := range claims {
+			if _, ok := claim[key]; ok {
+				return true
+			}
+		}
+		return false
+	}
 	raw, _ := json.Marshal(claims)
 	b.WriteString("GUIDE CLAIM CONTRACT (скрытая метаинформация, не цитировать):\n")
 	b.Write(raw)
-	b.WriteString("\nМожно менять форму, порядок слов и ритм; нельзя менять action, card, context и confidence.\n\n")
+	fixed := []string{}
+	for _, term := range claimContractTerms {
+		if present(term.key) {
+			fixed = append(fixed, term.label)
+		}
+	}
+	b.WriteString("\nМожно менять форму, порядок слов и ритм.")
+	if len(fixed) > 0 {
+		b.WriteString(" Нельзя менять " + strings.Join(fixed, ", ") + ".")
+	}
+	if present("condition") || present("exception") {
+		b.WriteString(" Условие и исключение не выбрасывай и не обобщай: без них совет становится неверным.")
+	}
+	notes := []string{}
+	for _, term := range claimContextTerms {
+		if present(term.key) {
+			notes = append(notes, term.label)
+		}
+	}
+	if len(notes) > 0 {
+		b.WriteString("\nГраницы утверждения: " + strings.Join(notes, ", ") +
+			". Они показывают, где совет верен и где нет; опирайся на них, чтобы не размыть совет, " +
+			"но не переноси из них в текст карты и числа, которых нет в исходнике.")
+	}
+	b.WriteString("\n\n")
 }
 
 func writeReplaceKeep(b *strings.Builder, r *analyzer.Rules) {
@@ -482,22 +590,6 @@ func writeTypography(b *strings.Builder, r *analyzer.Rules) {
 func writeForbiddenPhrases(b *strings.Builder) {
 	b.WriteString("ПРОВЕРЯЙ КОНТЕКСТНЫЕ РИСКИ\n")
 	b.WriteString("Шаблонное вступление, рекламная рамка, повтор вывода или связка без новой информации требуют локальной проверки читательской пользы; отдельное слово или конструкция сами по себе не запрещены. Новые факты, числа и выводы без источника добавлять нельзя.\n")
-}
-
-// safeClaims не передаёт модели backstage sources и replay analytics.
-// Она видит только неизменяемый смысловой контракт.
-func safeClaims(claims []map[string]any) []map[string]any {
-	out := make([]map[string]any, 0, len(claims))
-	for _, claim := range claims {
-		clean := map[string]any{}
-		for _, key := range []string{"claim_id", "meaning", "confidence", "patch", "meta_epoch"} {
-			if value, ok := claim[key]; ok {
-				clean[key] = value
-			}
-		}
-		out = append(out, clean)
-	}
-	return out
 }
 
 func retryPrompt(vs []analyzer.Violation) string {

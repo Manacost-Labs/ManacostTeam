@@ -59,6 +59,9 @@ type Result struct {
 	Metrics  map[string]any `json:"metrics,omitempty"`
 	Skipped  bool           `json:"skipped,omitempty"`
 	Error    string         `json:"error,omitempty"`
+	// TextAutofix — автозамена затвора /validate для In.After; публиковать
+	// нужно её текст (analyzer.ApplyAutofix).
+	TextAutofix *analyzer.TextAutofix `json:"-"`
 }
 
 type AnalyzerResult = Result
@@ -204,6 +207,7 @@ func verdictResult(v *analyzer.Verdict) Result {
 	}
 	appendItems(v.Violations, "error")
 	appendItems(v.Warnings, "warning")
+	r.TextAutofix = v.TextAutofix
 	return r
 }
 

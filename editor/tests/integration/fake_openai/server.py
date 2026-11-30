@@ -105,15 +105,32 @@ def _review(payload: dict[str, Any], system: str, repair: bool) -> dict[str, Any
         "practice_checks": [check(identifier) for identifier in practices],
         "structure_review": {
             "article_sha256": payload["structure_assignment"]["article_sha256"],
-            "reader_question": "Fixture question.", "main_answer": "Fixture answer.",
-            "order_reason": "Fixture order.", "ending_reason": "Fixture ending.",
-            "blocks": [{
-                "id": b["id"], "quote": b["quote"], "function": "Fixture function.",
-                "new_information": "Fixture contribution.", "link_to_previous": "Fixture connection.",
-                "depends_on": [], "repeat_of": [], "repeat_reason": "",
-                "status": "clear", "reason": "Synthetic test only.",
-            } for b in payload["structure_assignment"]["blocks"]],
+            "reader_question": "Fixture question.",
+            "main_answer": "Fixture answer.",
+            "order_reason": "Fixture order.",
+            "ending_reason": "Fixture ending.",
+            "blocks": [
+                {
+                    "id": b["id"],
+                    "quote": b["quote"],
+                    "function": "Fixture function.",
+                    "new_information": "Fixture contribution.",
+                    "link_to_previous": "Fixture connection.",
+                    "depends_on": [],
+                    "repeat_of": [],
+                    "repeat_reason": "",
+                    "status": "clear",
+                    "reason": "Synthetic test only.",
+                }
+                for b in payload["structure_assignment"]["blocks"]
+            ],
         },
+        # The gateway assigns the owner rubric in the payload; mirror the Go
+        # reviewfixture and clear every assigned owner category.
+        "owner_checks": [
+            {**check(identifier), "reason": "Synthetic owner rubric for unrelated gates."}
+            for identifier in payload.get("owner_review_assignment") or []
+        ],
         "logic_checks": [
             check(identifier)
             for identifier in (

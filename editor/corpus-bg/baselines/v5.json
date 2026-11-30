@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "corpus_version": "v5",
+  "generated_at": "2026-11-30T11:20:30+00:00",
+  "global": {
+    "guides": 2,
+    "words": 974,
+    "sentences": 65,
+    "metrics": {
+      "sentence_length": {
+        "n": 2,
+        "mean": 15.054,
+        "median": 15.054,
+        "q1": 14.803,
+        "q3": 15.305,
+        "mad": 0.501,
+        "trimmed_mean": 15.054
+      },
+      "sentence_length_variance": {
+        "n": 2,
+        "mean": 70.434,
+        "median": 70.434,
+        "q1": 51.972,
+        "q3": 88.896,
+        "mad": 36.924,
+        "trimmed_mean": 70.434
+      },
+      "paragraph_length": {
+        "n": 2,
+        "mean": 20.664,
+        "median": 20.664,
+        "q1": 18.428,
+        "q3": 22.9,
+        "mad": 4.472,
+        "trimmed_mean": 20.664
+      },
+      "reader_address_rate_per_1k": {
+        "n": 2,
+        "mean": 13.455,
+        "median": 13.455,
+        "q1": 13.057,
+        "q3": 13.853,
+        "mad": 0.797,
+        "trimmed_mean": 13.455
+      },
+      "imperative_rate_per_1k": {
+        "n": 2,
+        "mean": 11.984,
+        "median": 11.984,
+        "q1": 10.743,
+        "q3": 13.225,
+        "mad": 2.483,
+        "trimmed_mean": 11.984
+      },
+      "contrast_rate_per_1k": {
+        "n": 2,
+        "mean": 13.118,
+        "median": 13.118,
+        "q1": 10.176,
+        "q3": 16.06,
+        "mad": 5.885,
+        "trimmed_mean": 13.118
+      },
+      "short_sentence_rate_per_1k": {
+        "n": 2,
+        "mean": 8.651,
+        "median": 8.651,
+        "q1": 7.038,
+        "q3": 10.264,
+        "mad": 3.226,
+        "trimmed_mean": 8.651
+      },
+      "parenthetical_rate_per_1k": {
+        "n": 2,
+        "mean": 0.0,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0,
+        "mad": 0.0,
+        "trimmed_mean": 0.0
+      },
+      "ai_marker_rate_per_1k": {
+        "n": 2,
+        "mean": 0.0,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0,
+        "mad": 0.0,
+        "trimmed_mean": 0.0
+      }
+    },
+    "terminology_frequency": {
+      "винрейт": 0,
+      "процент побед": 0,
+      "муллиган": 0,
+      "матч-ап": 0,
+      "ладдер": 0
+    },
+    "section_frequency": {
+      "гайд по нечетной стратегии &#8212; самый сильный стол полей сражений": 1,
+      "когда обращаться к нечетной стратегии": 1,
+      "чтобы начать играть стратегией, нужно выполнить два условия": 1,
+      "вспомогательные карты": 1,
+      "как играть нечетной стратегией": 1,
+      "комбинация, которая тащит стратегию зверей на полях сражений": 1
+    }
+  },
+  "genres": {
+    "battlegrounds-guide": {
+      "fallback": true,
+      "reason": "sample 2 < 3",
+      "uses": "global",
+      "guides": 2
+    }
+  }
+}

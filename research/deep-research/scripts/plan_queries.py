@@ -45,6 +45,8 @@ DEFAULT_FAMILIES_BY_DEPTH: dict[str, tuple[str, ...]] = {
         "mistakes",
         "counterargument",
         "freshness",
+        "background",
+        "ru_community",
     ),
     "exhaustive": (
         "general",
@@ -58,8 +60,20 @@ DEFAULT_FAMILIES_BY_DEPTH: dict[str, tuple[str, ...]] = {
         "synergies",
         "counterargument",
         "freshness",
+        "background",
+        "ru_community",
     ),
 }
+
+# Player-facing families a genre switches on, placed first so they run first.
+GENRE_FAMILIES: dict[str, tuple[str, ...]] = {
+    "deck_guide": ("decklist", "mulligan", "matchup", "archetype"),
+    "meta_report": ("decklist", "archetype", "matchup"),
+}
+# Developer interviews and sampling methodology rarely answer a deck guide or a
+# meta report; those genres leave the ``background`` family out by default.
+NO_BACKGROUND_GENRES = frozenset({"deck_guide", "meta_report"})
+GENRES = ("meta_report", "deck_guide", "battlegrounds", "patch", "news", "arena", "esports")
 
 FAMILY_PASS: dict[str, str] = {
     "counterargument": "contradiction",
@@ -67,8 +81,10 @@ FAMILY_PASS: dict[str, str] = {
     "localized": "collection",
 }
 
-# Placeholders: {topic}, {version}, {year}, {entity}. A template that needs
-# {version} or {entity} is skipped when no value is available.
+# Placeholders: {topic}, {version}, {year}, {entity}, {opponent}. A template
+# that needs {version}, {entity} or {opponent} is skipped when no value is
+# available. For a deck guide the entity is the archetype and the opponent a
+# matchup deck (``query_localization.opponents`` or ``--opponent``).
 TEMPLATES: dict[str, dict[str, tuple[str, ...]]] = {
     "en": {
         "general": (
@@ -77,7 +93,6 @@ TEMPLATES: dict[str, dict[str, tuple[str, ...]]] = {
             "{topic} guide",
             "{topic} forum discussion {version}",
             "{topic} tournament report {version}",
-            "{topic} developer interview {year}",
             "{topic} specialist wiki mechanics",
         ),
         "primary": (
@@ -89,9 +104,12 @@ TEMPLATES: dict[str, dict[str, tuple[str, ...]]] = {
         "statistics": (
             "{topic} statistics",
             "{topic} data {version}",
-            "{topic} methodology sample size",
             "{entity} win rate {version}",
         ),
+        "background": ("{topic} developer interview {year}", "{topic} methodology sample size"),
+        "decklist": ("{entity} list", "{entity} deck code"),
+        "mulligan": ("{entity} mulligan",),
+        "matchup": ("{entity} vs {opponent}",),
         "experts": (
             "{topic} expert analysis",
             "{topic} high rank guide {version}",
@@ -143,12 +161,20 @@ TEMPLATES: dict[str, dict[str, tuple[str, ...]]] = {
             "{entity} статистика {version}",
         ),
         "experts": ("{topic} разбор", "{topic} гайд легенда {version}"),
-        "reddit": (
-            "site:reddit.com {topic} обсуждение",
-            "site:reddit.com {topic} {version}",
-            "site:reddit.com {topic} ошибки",
-            "site:reddit.com {entity} {topic}",
-            "site:reddit.com {topic} советы {version}",
+        "archetype": ("{entity} гайд колода",),
+        "mulligan": ("{entity} муллиган",),
+        "matchup": ("{entity} против {opponent}",),
+        # Reddit is an English venue: Russian queries there return noise.
+        "reddit": (),
+        # Russian community line: Telegram channels, the Russian Blizzard forum, Russian media.
+        # The Russian Hearthstone forum leads: a Telegram site search spans every channel and in the
+        # recorded Brave runs surfaced mostly Manacost's own channel and other games.
+        "ru_community": (
+            "site:eu.forums.blizzard.com/ru/hearthstone {topic}",
+            "site:t.me {topic}",
+            "site:t.me {topic} {version}",
+            "site:cybersport.ru {topic}",
+            "site:t.me {entity}",
         ),
         "x": (
             "site:x.com {topic} {version}",
@@ -242,6 +268,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="append",
         default=[],
         help="Named entity to expand; repeatable",
+    )
+    parser.add_argument(
+        "--opponent",
+        action="append",
+        default=[],
+        help="Matchup opponent for {opponent} templates; repeatable (or plan.query_localization.opponents)",
+    )
+    parser.add_argument(
+        "--genre",
+        choices=GENRES,
+        help="Material genre; deck_guide and meta_report add player families and drop background; default plan.json genre",
     )
     parser.add_argument(
         "--version-marker",
@@ -364,16 +401,41 @@ def version_markers(manifest: dict[str, Any], explicit: list[str]) -> list[str]:
     return list(dict.fromkeys(markers))
 
 
+def default_families(depth: str, genre: str | None = None) -> list[str]:
+    """Families for a depth, adjusted for the material's genre."""
+    families = [*GENRE_FAMILIES.get(genre or "", ()), *DEFAULT_FAMILIES_BY_DEPTH[depth]]
+    if genre in NO_BACKGROUND_GENRES:
+        families = [family for family in families if family != "background"]
+    return list(dict.fromkeys(families))
+
+
+SITE_RE = re.compile(r"(?:^|\s)site:(\S+)", re.IGNORECASE)
+
+
+def site_operators(query: str) -> list[str]:
+    return [value.lower() for value in SITE_RE.findall(query)]
+
+
+def check_query(query: str) -> str:
+    """One venue per query: two site: operators make engines drop one or return nothing."""
+    sites = site_operators(query)
+    if len(sites) > 1:
+        raise ValueError(f"query has {len(sites)} site: operators ({', '.join(sites)}); use one site: operator per query: {query}")
+    return query
+
+
 def render(
-    template: str, *, topic: str, year: str, version: str | None, entity: str | None
+    template: str, *, topic: str, year: str, version: str | None, entity: str | None, opponent: str | None = None
 ) -> str | None:
     if "{version}" in template and not version:
         return None
     if "{entity}" in template and not entity:
         return None
+    if "{opponent}" in template and not opponent:
+        return None
     text = template.replace("{topic}", topic).replace("{year}", year)
-    text = text.replace("{version}", version or "").replace("{entity}", entity or "")
-    return " ".join(text.split())
+    text = text.replace("{version}", version or "").replace("{entity}", entity or "").replace("{opponent}", opponent or "")
+    return check_query(" ".join(text.split()))
 
 
 def localized_phrase(phrases: dict[str, Any], language: str, fallback: str = "") -> str:
@@ -424,6 +486,7 @@ def build_plan(
     existing_ids: set[str],
     coverage_enabled: bool,
     localization: dict[str, Any] | None = None,
+    opponents: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     seen = {normalize_query(query) for query in existing_queries}
     ids = set(existing_ids)
@@ -432,6 +495,8 @@ def build_plan(
     localization = localization or {}
     if not isinstance(localization.get("topics", {}), dict) or not isinstance(localization.get("entities", []), list):
         raise ValueError("query_localization requires topics object and entities list")
+    if not isinstance(localization.get("opponents", []), list):
+        raise ValueError("query_localization.opponents must be a list")
     for section_id, topic in branches:
         for language in languages:
             phrases = localization.get("topics", {}).get(section_id or "__all__", {})
@@ -443,6 +508,10 @@ def build_plan(
                 raise ValueError("English entity name required: use query_localization.entities for localized aliases instead of Cyrillic --entity")
             named_entities += [("", entity) for entity in entities]
             entity_ids = {name: entity_id for entity_id, name in named_entities}
+            if language == "en" and any(re.search(r"[А-Яа-яЁё]", name) for name in opponents or []):
+                raise ValueError("English opponent name required: use query_localization.opponents for localized names")
+            opponent_names = [name for _, name in localized_entities(localization.get("opponents", []), language)]
+            opponent_names += list(opponents or [])
             table = TEMPLATES[language]
             for family in families:
                 for template in table.get(family, ()):
@@ -452,14 +521,18 @@ def build_plan(
                     entity_values: list[str | None] = (
                         [name for _, name in named_entities] if "{entity}" in template else [None]
                     )
+                    opponent_values: list[str | None] = (
+                        list(dict.fromkeys(opponent_names)) if "{opponent}" in template else [None]
+                    )
                     for version in version_values:
-                        for entity in entity_values:
+                        for entity, opponent in ((name, rival) for name in entity_values for rival in opponent_values):
                             query = render(
                                 template,
                                 topic=localized_topic,
                                 year=year,
                                 version=version,
                                 entity=entity,
+                                opponent=opponent,
                             )
                             if not query:
                                 continue
@@ -486,6 +559,8 @@ def build_plan(
                                 record["entity"] = entity
                                 if entity_ids[entity]:
                                     record["entity_id"] = entity_ids[entity]
+                            if opponent:
+                                record["opponent"] = opponent
                             if version:
                                 record["version_marker"] = version
                             if coverage_enabled and section_id:
@@ -521,7 +596,7 @@ def question_queue(plan: dict[str, Any], executed: list[dict[str, Any]], sources
             continue
         seen_questions.add(question_key)
         for language in languages:
-            query = localized_phrase(candidate.get("search_phrases", {}), language)
+            query = check_query(localized_phrase(candidate.get("search_phrases", {}), language))
             key = request_key({"query": query, "target_platform": candidate.get("target_platform", "web")})
             if key in seen_queries:
                 # One search may answer several reader questions. Deduplicate
@@ -673,9 +748,11 @@ def main(argv: list[str] | None = None) -> int:
     if depth not in DEFAULT_FAMILIES_BY_DEPTH:
         print(f"error: manifest depth is invalid: {depth}", file=sys.stderr)
         return 2
-    families = list(dict.fromkeys(args.family)) or list(
-        DEFAULT_FAMILIES_BY_DEPTH[depth]
-    )
+    genre = args.genre or (plan or {}).get("genre")
+    if genre is not None and genre not in GENRES:
+        print(f"error: plan.json genre must be one of {', '.join(GENRES)}", file=sys.stderr)
+        return 2
+    families = list(dict.fromkeys(args.family)) or default_families(depth, genre)
     unknown = [family for family in families if family not in QUERY_FAMILIES]
     if unknown:
         print(f"error: unknown query family: {', '.join(unknown)}", file=sys.stderr)
@@ -735,6 +812,7 @@ def main(argv: list[str] | None = None) -> int:
                 markers=markers, year=year, existing_queries=existing_queries,
                 existing_ids=existing_ids, coverage_enabled="coverage_contract_version" in manifest,
                 localization=localization,
+                opponents=list(dict.fromkeys(name.strip() for name in args.opponent if name.strip())),
             )
         fresh_ids = {record["query_id"] for record in records if record["query_id"] not in existing_ids}
         targets = inspection_targets(args.min_inspected)

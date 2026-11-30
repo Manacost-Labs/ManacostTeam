@@ -175,3 +175,58 @@ def test_explicit_url_punctuation_is_part_of_the_destination(tail):
     assert semantic_diff.link_drift(before, f"*[Источник]({url}).*") == []
     assert semantic_diff.link_drift(before, f'<a href="{url}">Источник</a>.') == []
     assert semantic_diff.link_drift(before, f"<{url}>") == []
+
+
+_CONTRACT_CLAIM = {
+    "claim_id": "m1",
+    "meaning": {"action": "KEEP", "card": "X", "context": "VS_AGGRO"},
+    "condition": "против агро",
+    "confidence": "MEDIUM",
+}
+
+
+def test_missing_post_edit_claims_is_not_a_contract_check():
+    # Шлюз не извлекает утверждения из кандидата и не передаёт claims_after:
+    # это «не проверялось», а не «каждое утверждение исчезло».
+    assert semantic_diff.claim_contract_drift([_CONTRACT_CLAIM], None) == []
+    result = validate(
+        "Против агро X оставляйте.",
+        "Против агро X оставляйте.",
+        "hearthstone",
+        "constructed-guide",
+        claims_before=[_CONTRACT_CLAIM],
+    )
+    assert not any(item.get("field") == "claim" for item in result["violations"])
+
+
+def test_supplied_post_edit_claims_still_enforce_the_contract():
+    changed = {**_CONTRACT_CLAIM, "meaning": {**_CONTRACT_CLAIM["meaning"], "action": "DROP"}}
+    assert any(
+        item["field"] == "action"
+        for item in semantic_diff.claim_contract_drift([_CONTRACT_CLAIM], [changed])
+    )
+    assert any(
+        item["field"] == "claim"
+        for item in semantic_diff.claim_contract_drift([_CONTRACT_CLAIM], [])
+    )
+
+
+@pytest.mark.parametrize(
+    "with_after,status",
+    [(False, "not_performed"), (True, "checked")],
+)
+def test_cli_reports_whether_the_claim_contract_was_checked(
+    tmp_path, monkeypatch, capsys, with_after, status
+):
+    import json
+
+    before, after, claims = tmp_path / "b.md", tmp_path / "a.md", tmp_path / "c.json"
+    before.write_text("Против агро X оставляйте.", encoding="utf-8")
+    after.write_text("Против агро X оставляйте.", encoding="utf-8")
+    claims.write_text(json.dumps([_CONTRACT_CLAIM]), encoding="utf-8")
+    argv = ["semantic_diff.py", str(before), str(after), "--claims-before", str(claims)]
+    if with_after:
+        argv += ["--claims-after", str(claims)]
+    monkeypatch.setattr("sys.argv", argv)
+    assert semantic_diff.main() == 0
+    assert json.loads(capsys.readouterr().out)["claim_contract"] == status

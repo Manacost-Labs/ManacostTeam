@@ -23,14 +23,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from search_support import canonical_url, url_host
+from search_support import TELEGRAM_HOSTS, canonical_url, page_identity, telegram_channel_path, url_host
 from source_classes import SOURCE_CLASSES, source_class
 
 ORACLE_VERSION = "1.1"
@@ -43,12 +42,6 @@ SNIPPET_INTEGRITY_VALUES = frozenset({"snippet", "search_snippet", "snippet_only
 AUTHORITATIVE_TYPES = frozenset(
     {"official", "official_law", "official_social", "statistics", "dataset", "structured_data"}
 )
-# Blizzard serves one article under several hosts and slugs; the numeric
-# article id is the identity (registry note: news.blizzard.com mirrors it).
-BLIZZARD_ARTICLE_HOSTS = frozenset(
-    {"hearthstone.blizzard.com", "playhearthstone.com", "news.blizzard.com", "hs.blizzard.cn"}
-)
-BLIZZARD_ARTICLE_RE = re.compile(r"/(?:[a-z]{2}-[a-z]{2}/)?(?:news|blog|article)/(?:[a-z]+/)?(\d{7,9})(?:/|$)")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -177,17 +170,6 @@ def gold_class(item: dict[str, Any]) -> str:
     return value if value in SOURCE_CLASSES else source_class(gold_target(item))
 
 
-def page_identity(url: str) -> str:
-    canonical = canonical_url(url)
-    host = url_host(url)
-    if host in BLIZZARD_ARTICLE_HOSTS:
-        match = BLIZZARD_ARTICLE_RE.search(urlsplit(canonical).path)
-        if match:
-            region = "cn" if host == "hs.blizzard.cn" else "global"
-            return f"blizzard-article:{region}:{match.group(1)}"
-    return canonical
-
-
 def gold_matches(item: dict[str, Any], url: str) -> bool:
     if not url:
         return False
@@ -197,6 +179,9 @@ def gold_matches(item: dict[str, Any], url: str) -> bool:
     host = url_host(url)
     wanted = url_host(f"https://{item['host']}")
     path = urlsplit(canonical_url(url)).path
+    if host in TELEGRAM_HOSTS:
+        # The public preview t.me/s/<channel> is the channel's own venue.
+        path = telegram_channel_path(path)
     return host == wanted and path.lower().startswith(item["path_prefix"].lower())
 
 
@@ -279,7 +264,19 @@ def score_bundle(case: dict[str, Any], bundle: Path) -> dict[str, Any]:
         "snippet_only": snippet_only,
         "queries_total": len(queries),
         "queries_to_first_authoritative": first_authoritative,
+        "opened_by_class": opened_by_class(sources),
     }
+
+
+def opened_by_class(sources: list[dict[str, Any]]) -> dict[str, int]:
+    """Every opened source per lane, gold or not: whether a lane read anything at all."""
+    counts: dict[str, int] = {}
+    for record in sources:
+        url = record_url(record)
+        if url:
+            lane = source_class(url, record.get("source_type"))
+            counts[lane] = counts.get(lane, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def aggregate_by_class(reports: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

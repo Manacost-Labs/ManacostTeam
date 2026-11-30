@@ -28,6 +28,22 @@ def test_gateway_compose_uses_installed_dictionary_and_vale_config() -> None:
     assert "language=ru-RU" in compose
 
 
+def test_gateway_compose_requires_an_explicit_model() -> None:
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "gpt-4o-mini" not in compose
+    assert "EDITOR_MODEL: ${EDITOR_MODEL:?" in compose
+    assert "EDITOR_TEMPERATURE_EDIT: ${EDITOR_TEMPERATURE_EDIT:-0.2}" in compose
+    assert "EDITOR_TEMPERATURE_REWRITE: ${EDITOR_TEMPERATURE_REWRITE:-0.7}" in compose
+    # Every CI job that renders this Compose file must supply the model.
+    for workflow in (
+        ROOT / ".github/workflows/ci.yml",
+        ROOT.parent / ".github/workflows/editor-ci.yml",
+    ):
+        text = workflow.read_text(encoding="utf-8")
+        job = text[text.index("  docker-toolchain:") :]
+        assert "EDITOR_MODEL: fake-editor" in job.split("steps:", 1)[0], workflow
+
+
 def test_nlp_container_allows_natasha_models_to_initialize() -> None:
     dockerfile = (ROOT / "sidecars/nlp/Dockerfile").read_text(encoding="utf-8")
     requirements = (ROOT / "sidecars/nlp/requirements.txt").read_text(encoding="utf-8")
@@ -77,3 +93,37 @@ def test_vale_style_rules_are_soft_and_profile_aware() -> None:
     assert "EditorTeam.Overcertainty = NO" in ini
     for rule in (ROOT / ".vale/styles/EditorTeam").glob("*.yml"):
         assert "level: suggestion" in rule.read_text(encoding="utf-8"), rule.name
+
+
+def _analyzer_copies() -> list[tuple[str, str]]:
+    """(источник, цель) инструкций COPY стадии analyzer."""
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    stage = dockerfile.split("FROM python:3.12-slim AS analyzer", 1)[1].split("\nFROM ", 1)[0]
+    copies = []
+    for line in stage.splitlines():
+        parts = line.split()
+        if parts[:1] == ["COPY"] and not any(p.startswith("--") for p in parts[1:2]):
+            *sources, target = parts[1:]
+            copies.extend((source, target) for source in sources)
+    return copies
+
+
+def test_analyzer_image_contains_every_approved_corpus_document() -> None:
+    # без corpus-bg и corpus/guides BG-профили и гайд Раза в проде без образцов
+    import json
+
+    copies = [source for source, _ in _analyzer_copies()]
+    ignored = [
+        line.strip().rstrip("/")
+        for line in (ROOT.parent / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    for corpus in ("corpus", "corpus-bg"):
+        assert f"editor/{corpus}/manifest.json" in copies, corpus
+        manifest = json.loads((ROOT / corpus / "manifest.json").read_text(encoding="utf-8"))
+        approved = [g["path"] for g in manifest["guides"] if g["status"] == "approved"]
+        assert approved, corpus
+        for path in approved:
+            source = f"editor/{path}"
+            assert any(source == c or source.startswith(c.rstrip("/") + "/") for c in copies), path
+            assert not any(source.startswith(pattern + "/") for pattern in ignored), path

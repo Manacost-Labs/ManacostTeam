@@ -27,6 +27,7 @@ import (
 
 	"github.com/Manacost-Labs/EditorTeam/go/internal/analyzer"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/analyzers"
+	"github.com/Manacost-Labs/EditorTeam/go/internal/claimfilter"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/editorialreview"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/guards"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/llm"
@@ -55,6 +56,10 @@ const (
 	ReasonRepairExhausted        = "repair_exhausted"
 	ReasonNoImprovement          = "no_measurable_improvement"
 )
+
+// ClaimContractNotPerformed — затвор не получил снимок утверждений кандидата
+// и дрейф контракта (claim_contract_drift) не проверял.
+const ClaimContractNotPerformed = "not_performed"
 
 // Status описывает исход запроса независимо от причин отклонения.
 const (
@@ -206,6 +211,25 @@ type Result struct {
 	ReviewerModel            string                             `json:"reviewer_model,omitempty"`
 	RevisionFallback         *RevisionFallback                  `json:"revision_fallback,omitempty"`
 	ProofreadSalvage         *ProofreadSalvage                  `json:"proofread_salvage,omitempty"`
+	// Сверка контракта утверждений (действие, условие, исключение) после
+	// правки. Pipeline не извлекает утверждения из кандидата и не передаёт
+	// затвору claims_after, поэтому при утверждениях здесь not_performed.
+	ClaimContract string `json:"claim_contract,omitempty"`
+	// Автозамена английских названий затвором: text — уже заменённый
+	// проверенный текст, здесь лог замен или причина пропуска.
+	TextAutofix *analyzer.AutofixReport `json:"text_autofix,omitempty"`
+	// autofixSource — кандидат, который проверяли critic и затвор, до
+	// автозамены; пусто, если она не применялась.
+	autofixSource string
+}
+
+// reviewedText — текст, который проверяли critic и затвор: до автозамены
+// английских названий, если она применена.
+func (r *Result) reviewedText() string {
+	if r.autofixSource != "" {
+		return r.autofixSource
+	}
+	return r.Text
 }
 
 type RevisionFallback struct {
@@ -224,6 +248,7 @@ type Change struct {
 type Service struct {
 	LLM              llm.Completer
 	Reviewer         llm.Completer // optional separate model for blind evidence and literary review
+	Rewriter         llm.Completer // черновик режима rewrite со своей температурой; nil — LLM
 	RulesClient      *analyzer.Client
 	Analyzers        []analyzers.Analyzer
 	Provider         string
@@ -402,6 +427,9 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 		bundle.ProtectedEntities = append(bundle.ProtectedEntities, entity.Kind+": "+entity.Value)
 	}
 	base := analyzers.Input{Game: req.Game, Profile: req.Profile, Mode: req.EditorialMode, Depth: depthFor(mode), Language: req.Language, CurrentPatch: req.CurrentPatch, CurrentMeta: req.CurrentMetaEpoch, ClaimsBefore: claims, Author: req.Author, Meaning: req.Meaning}
+	if len(claims) > 0 {
+		result.ClaimContract = ClaimContractNotPerformed
+	}
 
 	// 1. Preflight: hard findings are mandatory; soft findings are advisory
 	// context for ordinary editing, not instructions to rewrite accepted prose.
@@ -474,7 +502,9 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 		result.UnsupportedAdditions = nil
 		critic = criticResult{}
 		postInput := base
-		postInput.Text, postInput.Before, postInput.After, postInput.ClaimsAfter = candidate, verifiedText, candidate, claims
+		// Снимка утверждений кандидата нет: claims_after не передаётся, и
+		// затвор не выдаёт сравнение claims_before с самим собой за проверку.
+		postInput.Text, postInput.Before, postInput.After = candidate, verifiedText, candidate
 		started := time.Now()
 		post = s.runChecks(ctx, postInput)
 		s.logStage(ctx, "postflight", started, result.Attempts, "")
@@ -540,7 +570,7 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 				critic, cerr = s.critic(ctx, bundle, criticInput{
 					Source: verifiedText, Candidate: candidate, Diff: diff(verifiedText, candidate), Mode: mode, RevisionBrief: req.RevisionBrief, RevisionBase: revisionBase,
 					NewArticle: mode == "reconstruct" && req.Text == "" && req.CandidateText == "",
-					Analysis:   analysis, Handoff: req.Handoff, SourceSnapshots: req.SourceSnapshots, SourceClaims: bundle.SourceClaims, ProtectedEntities: bundle.ProtectedEntities,
+					Analysis:   analysis, Handoff: req.Handoff, SourceSnapshots: req.SourceSnapshots, SourceClaims: claimfilter.ForFactReview(claims), ProtectedEntities: bundle.ProtectedEntities,
 					KeepSpans:    analysis.Strengths,
 					ToolFindings: criticToolFindings(repairable(findings)), StyleExamples: promptExamples(examples),
 				}, result.Attempts)
@@ -700,8 +730,15 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 		result.Status = StatusRejected
 	}
 	if result.Accepted {
-		result.Text = candidate
-		result.Changes = diff(req.Text, candidate)
+		// Затвор проверял кандидата после автозамены английских названий:
+		// публикуется этот текст, если проверен ровно опубликованный кандидат.
+		result.Text, result.TextAutofix = analyzer.ApplyAutofix(candidate, post.autofix)
+		if result.TextAutofix != nil && result.TextAutofix.Applied {
+			result.autofixSource = candidate
+		} else if result.TextAutofix != nil {
+			s.logger().Warn("text_autofix_skipped", "request_id", RequestIDFrom(ctx), "reason", result.TextAutofix.Skipped)
+		}
+		result.Changes = diff(req.Text, result.Text)
 	} else {
 		result.Text = req.Text
 		result.Changes = nil
@@ -726,7 +763,7 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 		} else {
 			report.ReviewReasons = append([]string(nil), previous.RejectionReasons...)
 			unchanged := previous.Status == StatusUnchanged && len(previous.RejectionReasons) == 1 && previous.RejectionReasons[0] == ReasonNoImprovement
-			if previous.Text == req.CandidateText && previous.ChecksComplete && previous.ScoresValid && previous.CriticVerdict == "accept" && (previous.Accepted || unchanged) {
+			if previous.reviewedText() == req.CandidateText && previous.ChecksComplete && previous.ScoresValid && previous.CriticVerdict == "accept" && (previous.Accepted || unchanged) {
 				report.KeptPrevious = true
 				previous.RevisionFallback, previous.Attempts = report, result.Attempts
 				return previous, nil
@@ -763,6 +800,7 @@ type checkRun struct {
 	findings []analyzers.Finding
 	complete bool
 	skipped  []string
+	autofix  *analyzer.TextAutofix // автозамена затвора для проверенного кандидата
 }
 
 func (s *Service) runChecks(ctx context.Context, in analyzers.Input) checkRun {
@@ -777,6 +815,9 @@ func (s *Service) runChecks(ctx context.Context, in analyzers.Input) checkRun {
 			run.findings = append(run.findings, analyzers.Finding{Analyzer: check.Name(), RuleID: "analyzer_unavailable", Severity: "info", Message: err.Error(), Tags: []string{"analyzer_unavailable"}})
 			run.skipped = append(run.skipped, check.Name())
 			continue
+		}
+		if checkResult.TextAutofix != nil {
+			run.autofix = checkResult.TextAutofix
 		}
 		degraded := false
 		for _, item := range checkResult.Findings {
@@ -1248,7 +1289,7 @@ func (s *Service) rewrite(ctx context.Context, req Request, bundle rules.RuleBun
 		input = string(data)
 		system += candidateRevisionInstruction(true)
 	}
-	return s.complete(ctx, []llm.Message{{Role: "system", Content: system + precisionInstruction + craftInstruction + SourceEditingInstruction + proseInstruction(req.Mode) + formEditingInstruction(req.Mode) + "\ntool_observations и parse_warnings в анализе — диагностика, а не требования переписать текст. Опечатку проверь в контексте; частоту слов не исправляй автоматически.\nФИНАЛЬНЫЙ ФОРМАТ: верни только готовый текст правки без JSON, отчёта, пояснений или служебных меток."}, {Role: "user", Content: withSourceSnapshots(input, req.SourceSnapshots)}})
+	return s.writer(req.Mode).Complete(ctx, []llm.Message{{Role: "system", Content: system + precisionInstruction + craftInstruction + SourceEditingInstruction + proseInstruction(req.Mode) + formEditingInstruction(req.Mode) + "\ntool_observations и parse_warnings в анализе — диагностика, а не требования переписать текст. Опечатку проверь в контексте; частоту слов не исправляй автоматически.\nФИНАЛЬНЫЙ ФОРМАТ: верни только готовый текст правки без JSON, отчёта, пояснений или служебных меток."}, {Role: "user", Content: withSourceSnapshots(input, req.SourceSnapshots)}}, 0)
 }
 
 // critic вызывает модель с JSON-данными в user message. Невалидный ответ
@@ -1463,6 +1504,16 @@ func (s *Service) systemPrompt(prompt string) string {
 
 func (s *Service) complete(ctx context.Context, messages []llm.Message) (string, error) {
 	return s.LLM.Complete(ctx, messages, 0)
+}
+
+// writer — модель черновика: в режиме rewrite (переплавка) — Rewriter со
+// своей температурой генерации (EDITOR_TEMPERATURE_REWRITE), иначе модель
+// правки. Ремонт, анализ и проверка его не используют.
+func (s *Service) writer(mode string) llm.Completer {
+	if mode == "rewrite" && s.Rewriter != nil {
+		return s.Rewriter
+	}
+	return s.LLM
 }
 
 // normalizeRetrievalMode принимает auto, on, off (регистр и пробелы не важны);

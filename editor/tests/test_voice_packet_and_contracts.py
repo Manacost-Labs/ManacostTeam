@@ -35,7 +35,11 @@ from editorteam.publication_run import (
 
 PROFILE = "battlegrounds-tierlist"
 THESIS = "Скачки силы на 3–4-м уровне таверны велики: золото на мелкие характеристики 1-го уровня не тратьте."
-WEIGHTS = {"full": ["Музыкант", "Нетопырь"], "brief": ["Бликостраж"], "grouped": ["Черепушка", "Всадник"]}
+WEIGHTS = {
+    "full": ["Музыкант", "Нетопырь"],
+    "brief": ["Бликостраж"],
+    "grouped": ["Черепушка", "Всадник"],
+}
 BUREAUCRACY = ("editorial_practices", "editorial_practices_reference")
 
 
@@ -50,31 +54,55 @@ def voice_run(tmp_path, plan=None):
     run = tmp_path / "run"
     init_run(run, brief="Тир-лист", patch="test", profile=PROFILE, shortcodes="off")
     source = write(tmp_path, "old-guide.md", "Старый гайд. Ставьте на 2-м ходу, без вариантов.")
-    configure_context(run, artifact=write(tmp_path, "task-context.json", {
-        "schema_version": 1,
-        "profile": PROFILE,
-        "article_plan": plan or weighted_plan(),
-        "requirements": [{
-            "id": "no-stack",
-            "instruction": "Не называй магнетизм стеком.",
-            "forbidden_literals": ["стек"],
-        }],
-        "style_note": "Синтетический образец голоса, не одобренный эталон.",
-        "style_examples": [{
-            "id": "old-guide", "profile": PROFILE, "source": "https://example.org/old-guide",
-            "source_path": str(source), "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-            "quote": "Ставьте на 2-м ходу, без вариантов.",
-            "use_for": "Рубленый вывод после объяснения", "avoid": "Старые игровые факты",
-        }],
-    }))
-    rows = [{
-        "id": "one", "source": "mcp", "url": "https://example.org/guide", "text": TEXT, "access": "full",
-        "sha256": hashlib.sha256(TEXT.encode()).hexdigest(), "retrieved_at": "2026-10-10T12:00:00Z",
-    }]
+    configure_context(
+        run,
+        artifact=write(
+            tmp_path,
+            "task-context.json",
+            {
+                "schema_version": 1,
+                "profile": PROFILE,
+                "article_plan": plan or weighted_plan(),
+                "requirements": [
+                    {
+                        "id": "no-stack",
+                        "instruction": "Не называй магнетизм стеком.",
+                        "forbidden_literals": ["стек"],
+                    }
+                ],
+                "style_note": "Синтетический образец голоса, не одобренный эталон.",
+                "style_examples": [
+                    {
+                        "id": "old-guide",
+                        "profile": PROFILE,
+                        "source": "https://example.org/old-guide",
+                        "source_path": str(source),
+                        "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                        "quote": "Ставьте на 2-м ходу, без вариантов.",
+                        "use_for": "Рубленый вывод после объяснения",
+                        "avoid": "Старые игровые факты",
+                    }
+                ],
+            },
+        ),
+    )
+    rows = [
+        {
+            "id": "one",
+            "source": "mcp",
+            "url": "https://example.org/guide",
+            "text": TEXT,
+            "access": "full",
+            "sha256": hashlib.sha256(TEXT.encode()).hexdigest(),
+            "retrieved_at": "2026-10-10T12:00:00Z",
+        }
+    ]
     submit(run, stage="sources", artifact=write(tmp_path, "sources.json", rows))
-    submit(run, stage="research", artifact=write(
-        tmp_path, "handoff.json", pack_handoff(verdict_card(), profile=PROFILE)
-    ))
+    submit(
+        run,
+        stage="research",
+        artifact=write(tmp_path, "handoff.json", pack_handoff(verdict_card(), profile=PROFILE)),
+    )
     return run
 
 
@@ -84,12 +112,24 @@ INSIGHTS = {
     "source_urls": ["https://api.kolodahearthstone.com/v1/battlegrounds/minions"],
     "warnings": ["Срез battlegrounds-minions устарел: 30 ч."],
     "insights": {
-        "crowd_traps": [{
-            "card_id": "BG_X", "dbf_id": 1, "name": "Надзиратель", "tavern_tier": 1,
-            "popularity": 8.07, "popularity_rank": 1, "combat_winrate": 57.31, "impact": -0.06,
-            "avg_placement_with": 4.38, "avg_placement_without": 4.32, "label": "ловушка толпы",
-        }],
-        "pure_early_tempo": [{"name": "Бликостраж", "combat_winrate": 58.2, "impact": -0.01, "label": "ранний темп"}],
+        "crowd_traps": [
+            {
+                "card_id": "BG_X",
+                "dbf_id": 1,
+                "name": "Надзиратель",
+                "tavern_tier": 1,
+                "popularity": 8.07,
+                "popularity_rank": 1,
+                "combat_winrate": 57.31,
+                "impact": -0.06,
+                "avg_placement_with": 4.38,
+                "avg_placement_without": 4.32,
+                "label": "ловушка толпы",
+            }
+        ],
+        "pure_early_tempo": [
+            {"name": "Бликостраж", "combat_winrate": 58.2, "impact": -0.01, "label": "ранний темп"}
+        ],
         "scaling_engines": [],
         "rank_skill_gaps": [],
     },
@@ -107,13 +147,18 @@ def test_initial_draft_gets_voice_packet_without_review_checklists(tmp_path):
     assert voice["meta_thesis"] == THESIS
     assert voice["voice_cues"] == list(VOICE_CUES) and len(VOICE_CUES) == 5
     assert voice["stats_insights"] == {}
-    assert [row["quote"] for row in voice["style_examples"]] == ["Ставьте на 2-м ходу, без вариантов."]
+    assert [row["quote"] for row in voice["style_examples"]] == [
+        "Ставьте на 2-м ходу, без вариантов."
+    ]
     # бюрократия на черновике не передаётся
     for key in BUREAUCRACY:
         assert key not in task
     assert "editorial_passes" not in task["craft_guidance"]
     assert "reader_quality_checks" not in task["craft_guidance"]
-    assert "practice_checks" not in task["instructions"] and "review_schema" not in task["instructions"]
+    assert (
+        "practice_checks" not in task["instructions"]
+        and "review_schema" not in task["instructions"]
+    )
     # требования владельца, план и жанровые правила остаются
     requirement = task["author_context"]["requirements"][0]
     assert requirement["forbidden_literals"] == ["стек"]
@@ -121,7 +166,9 @@ def test_initial_draft_gets_voice_packet_without_review_checklists(tmp_path):
     assert "style_examples" not in task["author_context"]  # перенесены, а не продублированы
     assert BG_TIERLIST_GUIDANCE in task["craft_guidance"]["principles"]
     assert task["bg_tierlist"]["guidance"] == BG_TIERLIST_GUIDANCE
-    assert "voice_packet" in task["instructions"] and "Тир-лист Полей сражений" in task["instructions"]
+    assert (
+        "voice_packet" in task["instructions"] and "Тир-лист Полей сражений" in task["instructions"]
+    )
     assert "grouped" in task["instructions"]
     # пакет — свежий снимок, не общее состояние
     voice["voice_cues"].clear()
@@ -142,7 +189,9 @@ def test_deletion_reviews_and_repair_keep_the_full_strict_set(tmp_path):
     submit(run, stage="draft", artifact=write(tmp_path, "draft.md", TEXT))
     deletion = next_task(run)
     assert deletion["stage"] == "deletion_pass" and "voice_packet" not in deletion
-    assert [row["id"] for row in deletion["craft_guidance"]["editorial_passes"]] == ["deletion_pass"]
+    assert [row["id"] for row in deletion["craft_guidance"]["editorial_passes"]] == [
+        "deletion_pass"
+    ]
     assert deletion["deletion_assignment"]["rules"]
     complete_deletion(run)
     fact, literary = reviews(run)
@@ -155,7 +204,9 @@ def test_deletion_reviews_and_repair_keep_the_full_strict_set(tmp_path):
     assert review["stage"] == "literary_review" and "voice_packet" not in review
     assert review["craft_guidance"]["reader_quality_checks"]
     assert [row["id"] for row in review["craft_guidance"]["editorial_passes"]] == [
-        "author", "deletion_pass", "prose",
+        "author",
+        "deletion_pass",
+        "prose",
     ]
     assert "editorial_practices" in review and review["author_context_review_schema"]
     assert review["author_context"]["style_examples"]
@@ -198,10 +249,19 @@ def test_thesis_card_without_plan_fields_and_through_cli(tmp_path, capsys):
     assert "не задан" in card and "full 0 · brief 0 · grouped 0" in card
     assert main(["thesis-card", str(run)]) == 0
     assert capsys.readouterr().out.strip() == card
-    script = Path(__file__).resolve().parents[2] / "teams" / "manacost-publish" / "scripts" / "publish.py"
+    script = (
+        Path(__file__).resolve().parents[2]
+        / "teams"
+        / "manacost-publish"
+        / "scripts"
+        / "publish.py"
+    )
     result = subprocess.run(
         [sys.executable, str(script), "thesis-card", str(run)],
-        capture_output=True, text=True, encoding="utf-8", check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == card
@@ -213,36 +273,74 @@ def test_thesis_card_without_plan_fields_and_through_cli(tmp_path, capsys):
 def factual_case(*, confidence="medium", condition="если нет угрозы", action="Сохраните ресурс"):
     text = f"{action}, если нет угрозы, кроме срочного ответа. Иногда полезно. [Источник](https://example.org/guide)"
     handoff = {
-        "schema_version": 1, "brief": "Синтетический совет", "patch": "test-patch",
-        "status": "research_ready", "style_profile": "guide",
-        "sources": [{"source_id": "s", "url": "https://example.org/guide", "quote": "Исходная цитата"}],
-        "claims": [{
-            "claim_id": "c", "meaning": f"{action} {condition}".strip(), "action": action,
-            "condition": condition, "exception": "кроме срочного ответа", "confidence": confidence,
-            "patch": "test-patch", "evidence_refs": ["s"],
-            "status": "supported_with_conditions" if condition else "supported",
-        }],
-        "chapters": [{"chapter_id": "ch", "title": "Решение", "required_claim_ids": ["c"], "unresolved_questions": []}],
-        "decisions": [{
-            "question_id": "q", "chapter_id": "ch", "question": "Когда сохранить ресурс?",
-            "required": True, "status": "answered", "claim_ids": ["c"],
-        }],
+        "schema_version": 1,
+        "brief": "Синтетический совет",
+        "patch": "test-patch",
+        "status": "research_ready",
+        "style_profile": "guide",
+        "sources": [
+            {"source_id": "s", "url": "https://example.org/guide", "quote": "Исходная цитата"}
+        ],
+        "claims": [
+            {
+                "claim_id": "c",
+                "meaning": f"{action} {condition}".strip(),
+                "action": action,
+                "condition": condition,
+                "exception": "кроме срочного ответа",
+                "confidence": confidence,
+                "patch": "test-patch",
+                "evidence_refs": ["s"],
+                "status": "supported_with_conditions" if condition else "supported",
+            }
+        ],
+        "chapters": [
+            {
+                "chapter_id": "ch",
+                "title": "Решение",
+                "required_claim_ids": ["c"],
+                "unresolved_questions": [],
+            }
+        ],
+        "decisions": [
+            {
+                "question_id": "q",
+                "chapter_id": "ch",
+                "question": "Когда сохранить ресурс?",
+                "required": True,
+                "status": "answered",
+                "claim_ids": ["c"],
+            }
+        ],
     }
     report = {
-        "article_sha256": article_hash(text), "handoff_sha256": handoff_hash(handoff), "status": "pass",
-        "confidence_preserved": True, "candidate_checked": True, "patch_matches": True,
-        "unsupported_claims": [], "conflicts": [],
-        "claims": [{
-            "claim_id": "c", "status": "supported", "action_quote": action,
-            "condition_quote": "если нет угрозы" if condition else "",
-            "exception_quote": "кроме срочного ответа", "confidence_quote": "", "evidence_refs": ["s"],
-        }],
+        "article_sha256": article_hash(text),
+        "handoff_sha256": handoff_hash(handoff),
+        "status": "pass",
+        "confidence_preserved": True,
+        "candidate_checked": True,
+        "patch_matches": True,
+        "unsupported_claims": [],
+        "conflicts": [],
+        "claims": [
+            {
+                "claim_id": "c",
+                "status": "supported",
+                "action_quote": action,
+                "condition_quote": "если нет угрозы" if condition else "",
+                "exception_quote": "кроме срочного ответа",
+                "confidence_quote": "",
+                "evidence_refs": ["s"],
+            }
+        ],
     }
     return handoff, text, report
 
 
 def confidence_errors(handoff, text, report):
-    return [error for error in validate_factual(handoff, text, report) if "confidence_quote" in error]
+    return [
+        error for error in validate_factual(handoff, text, report) if "confidence_quote" in error
+    ]
 
 
 def test_medium_with_found_condition_needs_no_hedge():
@@ -302,13 +400,18 @@ def test_meta_thesis_and_entry_weights_are_valid_and_legacy_plans_pass():
         (lambda p: p.update(thesis="лишнее поле"), "requires reader_question"),
         (lambda p: p["sections"][2].update(entry_weights=[]), "entry_weights must map"),
         (lambda p: p["sections"][2].update(entry_weights={}), "entry_weights must map"),
-        (lambda p: p["sections"][2].update(entry_weights={"middle": ["Карта"]}), "entry_weights must map"),
+        (
+            lambda p: p["sections"][2].update(entry_weights={"middle": ["Карта"]}),
+            "entry_weights must map",
+        ),
         (lambda p: p["sections"][2].update(entry_weights={"full": []}), "bounded list"),
         (lambda p: p["sections"][2].update(entry_weights={"full": "Карта"}), "bounded list"),
         (lambda p: p["sections"][2].update(entry_weights={"full": ["к" * 101]}), "bounded list"),
         (lambda p: p["sections"][2].update(entry_weights={"grouped": ["Одна"]}), "at least two"),
         (
-            lambda p: p["sections"][2].update(entry_weights={"full": ["Карта"], "brief": ["карта"]}),
+            lambda p: p["sections"][2].update(
+                entry_weights={"full": ["Карта"], "brief": ["карта"]}
+            ),
             "two weights or sections",
         ),
         (

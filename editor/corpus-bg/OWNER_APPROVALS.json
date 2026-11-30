@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "collection": "corpus-bg",
+  "purpose": "Основание для status=approved: решение владельца. В manifest.json механизм хранит только status и approved_at, формулировку решения хранит этот файл.",
+  "recorded_at": "2026-11-30",
+  "task": "T5.2 REMEDIATION_PLAN_2026-11-30: обновление корпуса голоса",
+  "policy": {
+    "style_only": true,
+    "knowledge_eligible": false,
+    "text": "v3: четыре статьи дословно с hs-manacost.ru (WordPress REST API content.rendered), только нормализация import-bg: пробелы, NBSP, рекламный хвост ВКонтакте. Три кандидата v2 из прежнего экспорта сверены с сайтом: отличия только в рекламном хвосте и пустых строках"
+  },
+  "approvals": [
+    {
+      "guide_id": "bg-2024-12-13-composition-guide-f360448600",
+      "source_url": "https://hs-manacost.ru/polya-srazhenii-zveri-zhuki/",
+      "owner_decision_date": "2026-11-09",
+      "owner_statement": "одна из шести статей, которые владелец назвал эталоном BG-обзоров «как мы делали без ИИ»",
+      "added_in": "v2 (candidate из экспорта)",
+      "approved_in": "v4"
+    },
+    {
+      "guide_id": "bg-2024-08-05-hero-or-mechanic-guide-64d42e7b02",
+      "source_url": "https://hs-manacost.ru/nechetnaya-strategiya-polya-stazhenij/",
+      "owner_decision_date": "2026-11-09",
+      "owner_statement": "одна из шести статей, которые владелец назвал эталоном BG-обзоров «как мы делали без ИИ»",
+      "added_in": "v2 (candidate из экспорта)",
+      "approved_in": "v5"
+    },
+    {
+      "guide_id": "bg-2024-01-07-composition-guide-9f8954ea2b",
+      "source_url": "https://hs-manacost.ru/tir-2-presnovodnyi-elemental/",
+      "owner_decision_date": "2026-11-09",
+      "owner_statement": "одна из шести статей, которые владелец назвал эталоном BG-обзоров «как мы делали без ИИ»",
+      "added_in": "v3 (import-bg)",
+      "approved_in": "v6"
+    },
+    {
+      "guide_id": "bg-2022-06-19-composition-guide-3f4fc035a8",
+      "source_url": "https://hs-manacost.ru/stoly-yadov-polya-srazhenii/",
+      "owner_decision_date": "2026-11-09",
+      "owner_statement": "одна из шести статей, которые владелец назвал эталоном BG-обзоров «как мы делали без ИИ»",
+      "added_in": "v3 (import-bg)",
+      "approved_in": "v7"
+    },
+    {
+      "guide_id": "bg-2021-06-23-composition-guide-61150ab8bc",
+      "source_url": "https://hs-manacost.ru/provokacii-na-polyax-srazhenij/",
+      "owner_decision_date": "2026-11-09",
+      "owner_statement": "одна из шести статей, которые владелец назвал эталоном BG-обзоров «как мы делали без ИИ»",
+      "added_in": "v3 (import-bg)",
+      "approved_in": "v8"
+    },
+    {
+      "guide_id": "bg-2021-10-01-composition-guide-26cd15895d",
+      "source_url": "https://hs-manacost.ru/exodia-piraty-shalopajka-polya-srazhenij/",
+      "owner_decision_date": "2026-11-09",
+      "owner_statement": "одна из шести статей, которые владелец назвал эталоном BG-обзоров «как мы делали без ИИ»",
+      "added_in": "v3 (import-bg)",
+      "approved_in": "v9"
+    },
+    {
+      "guide_id": "bg-2026-06-21-composition-guide-5666b841a4",
+      "source_url": "https://hs-manacost.ru/mehanizmy-na-magnetizmah-samaya-stabilnaya-strategiya-na-polyah-srazhenij/",
+      "owner_decision_date": "2026-11-30",
+      "owner_statement": "статья владельца «Механизмы на магнетизмах — самая стабильная стратегия»; включена в корпус голоса решением владельца по задаче T5.2",
+      "added_in": "v2 (candidate из экспорта)",
+      "approved_in": "v10"
+    }
+  ]
+}

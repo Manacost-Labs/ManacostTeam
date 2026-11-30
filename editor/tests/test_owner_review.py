@@ -189,7 +189,9 @@ def test_reviewer_categories_and_claim_guidance_match_owner_eval():
     assert CLAIM_GUIDANCE in craft_guidance("draft")["principles"]
     ids = [row["id"] for row in craft_guidance("draft")["editorial_passes"]]
     assert ids.index("author") < ids.index("deletion_pass") < ids.index("prose")
-    assert [row["id"] for row in craft_guidance("deletion_pass")["editorial_passes"]] == ["deletion_pass"]
+    assert [row["id"] for row in craft_guidance("deletion_pass")["editorial_passes"]] == [
+        "deletion_pass"
+    ]
 
 
 def test_saved_v3_without_deletion_or_rubric_is_readable_but_cannot_export(tmp_path):

@@ -83,7 +83,8 @@ NEEDS_REVIEWER = {
 REVIEW_CATEGORY = {
     "source_attribution_overuse": "source_attribution_in_body",
     "genre_mismatch_too_long_literary": "genre_fit",
-    "water_hedging": "obvious_or_water", "obvious_fact": "obvious_or_water",
+    "water_hedging": "obvious_or_water",
+    "obvious_fact": "obvious_or_water",
     "too_short_weak_heroes": "genre_fit",
     "section_rejected_structure": "weak_or_obvious_tips",
     "card_text_retelling_and_duplication": "card_text_retelling",
@@ -188,8 +189,12 @@ def _summary(findings: list[dict]) -> dict:
         "new_checks": {s: sum(1 for f in new if f["severity"] == s) for s in ("error", "review")},
         "by_id": _by_id(new),
         "new_findings": [
-            {"id": f["id"], "severity": f["severity"], "line": f.get("line"),
-             "evidence": (f.get("evidence") or "")[:160]}
+            {
+                "id": f["id"],
+                "severity": f["severity"],
+                "line": f.get("line"),
+                "evidence": (f.get("evidence") or "")[:160],
+            }
             for f in new
         ],
         "audit_total": {
@@ -242,7 +247,9 @@ def evaluate(folder: Path, run_audit: Callable[[str, str], list[dict]]) -> dict:
         "dataset": str(folder),
         "article": labels.get("article", ""),
         "rejections": rejections,
-        "totals": {s: statuses.count(s) for s in ("detected", "partial", "missed", "needs_reviewer")},
+        "totals": {
+            s: statuses.count(s) for s in ("detected", "partial", "missed", "needs_reviewer")
+        },
         "clean": clean,
         "clean_totals": {
             s: sum(v["new_checks"][s] for v in clean.values()) for s in ("error", "review")
@@ -350,4 +357,8 @@ def is_regression(delta: dict) -> bool:
 
 def render_delta(delta: dict) -> str:
     verdict = "УХУДШЕНИЕ" if is_regression(delta) else "не хуже baseline"
-    return "\nдельта к baseline: " + ", ".join(f"{k} {v:+d}" for k, v in delta.items()) + f" — {verdict}"
+    return (
+        "\nдельта к baseline: "
+        + ", ".join(f"{k} {v:+d}" for k, v in delta.items())
+        + f" — {verdict}"
+    )

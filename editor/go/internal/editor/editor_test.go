@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Manacost-Labs/EditorTeam/go/internal/analyzer"
+	"github.com/Manacost-Labs/EditorTeam/go/internal/claimfilter"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/llm"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/reviewfixture"
 )
@@ -362,7 +363,7 @@ func TestSystemPromptCarriesRules(t *testing.T) {
 }
 
 func TestClaimContractKeepsMeaningButHidesSources(t *testing.T) {
-	claims := safeClaims([]map[string]any{{
+	claims := claimfilter.ForPrompt([]map[string]any{{
 		"claim_id":   "m1",
 		"meaning":    map[string]any{"action": "KEEP", "card": "X", "context": "VS_ROGUE"},
 		"confidence": "LOW",
@@ -381,6 +382,102 @@ func TestClaimContractKeepsMeaningButHidesSources(t *testing.T) {
 		if strings.Contains(got, hidden) {
 			t.Fatalf("backstage evidence просочилось в prompt: %s", got)
 		}
+	}
+}
+
+// handoffClaim повторяет форму claim из research/deep-research/scripts/
+// editorial_handoff.py: meaning — строка, action/condition/exception — свои
+// поля, а research_context — всё прочее из записи исследования вместе с
+// площадками, выборками и контрдоказательствами.
+func handoffClaim() map[string]any {
+	return map[string]any{
+		"claim_id":      "c1",
+		"meaning":       "Против агро Глиняного голема оставляют в стартовой руке",
+		"action":        "оставлять Глиняного голема в стартовой руке",
+		"condition":     "против агро-колод",
+		"exception":     "если в руке уже два существа за 2 маны",
+		"confidence":    "MEDIUM",
+		"patch":         "36.4",
+		"status":        "supported",
+		"evidence_refs": []any{"e1", "e2"},
+		"research_context": map[string]any{
+			"example":        "на втором ходу голем встречает первую атаку агро",
+			"counterexample": []any{"против контроля голем лежит в руке до шестого хода", "Data Reaper: 1200 replays"},
+			"tradeoff":       "ранний голем замедляет добор",
+			"situation":      "стартовая рука против агро",
+			"observation_scope": map[string]any{
+				"sample_size": 184, "unit": "replays", "slice": "Diamond 4-1",
+			},
+			"challenging_evidence_ids": []any{"e3"},
+			"counterevidence": []any{map[string]any{
+				"evidence_id": "e3", "url": "https://hsguru.com/decks/123",
+				"quote": "keep rate 41%", "source_context": map[string]any{"name": "HSGuru"},
+			}},
+			"replays": 184, "source": "HSGuru",
+		},
+		"claim_kind": "strategy",
+		"reason":     "голем держит стол до розыгрыша основных карт",
+	}
+}
+
+func TestClaimContractCarriesHandoffConditionsWithoutSources(t *testing.T) {
+	claims := claimfilter.ForPrompt([]map[string]any{handoffClaim()})
+	var b strings.Builder
+	writeClaimContract(&b, claims)
+	got := b.String()
+	for _, want := range []string{
+		"Против агро Глиняного голема", "оставлять Глиняного голема в стартовой руке",
+		"против агро-колод", "два существа за 2 маны",
+		"голем держит стол", "на втором ходу голем встречает", "против контроля голем лежит",
+		"ранний голем замедляет добор", "MEDIUM", "36.4",
+		"condition", "exception", "reason",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("в claim contract нет %q:\n%s", want, got)
+		}
+	}
+	for _, hidden := range []string{
+		"http", "hsguru", "HSGuru", "Data Reaper", "replays", "184", "1200", "source",
+		"evidence", "e1", "e3", "sample_size", "Diamond", "41%", "situation", "status",
+	} {
+		if strings.Contains(got, hidden) {
+			t.Fatalf("backstage %q просочилось в prompt:\n%s", hidden, got)
+		}
+	}
+	if strings.Contains(got, "нельзя менять action, card, context") {
+		t.Fatalf("контракт должен называть реально переданные поля:\n%s", got)
+	}
+}
+
+func TestClaimContractDropsNoReasonSentinelAndLeakyFields(t *testing.T) {
+	claim := handoffClaim()
+	claim["reason"] = "в источниках не найдено"
+	claim["condition"] = "по данным HSReplay, против агро"
+	claims := claimfilter.ForPrompt([]map[string]any{claim})
+	if _, ok := claims[0]["reason"]; ok {
+		t.Fatalf("заглушка «в источниках не найдено» не причина: %v", claims[0])
+	}
+	if _, ok := claims[0]["condition"]; ok {
+		t.Fatalf("условие с названием площадки должно быть скрыто целиком: %v", claims[0])
+	}
+	if claims[0]["exception"] != "если в руке уже два существа за 2 маны" {
+		t.Fatalf("чистое исключение должно остаться: %v", claims[0])
+	}
+}
+
+func TestClaimContractKeepsObjectMeaning(t *testing.T) {
+	claims := claimfilter.ForPrompt([]map[string]any{{
+		"claim_id": "m1",
+		"meaning":  map[string]any{"action": "KEEP", "card": "X", "context": "VS_ROGUE", "condition": "ON_COIN"},
+	}})
+	meaning, ok := claims[0]["meaning"].(map[string]any)
+	if !ok || meaning["condition"] != "ON_COIN" || meaning["card"] != "X" {
+		t.Fatalf("meaning-объект должен дойти целиком: %v", claims[0])
+	}
+	var b strings.Builder
+	writeClaimContract(&b, claims)
+	if !strings.Contains(b.String(), "meaning") {
+		t.Fatalf("контракт должен назвать meaning: %s", b.String())
 	}
 }
 

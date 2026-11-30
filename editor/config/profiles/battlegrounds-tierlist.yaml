@@ -38,3 +38,9 @@ lexicon:
   skip_unknown_cards: true
   warn_pct: 4.6
   fail_pct: 8.8
+# Гейт конкретики (editorteam.text_gates): ниже порога — предупреждение.
+# Одобренных рейтингов в corpus-bg нет (0 из 11): порог — 5-й процентиль всех
+# рейтингов-кандидатов (0,578), предварительный и только предупреждение. Пересчитать
+# по одобренным, когда их будет не меньше 5; docs/text-gates-calibration.md
+text_gates:
+  concrete_share_min: 0.57

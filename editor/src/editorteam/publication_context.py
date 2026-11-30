@@ -19,7 +19,13 @@ def _text(value: object, limit: int) -> bool:
 
 def validate(context: dict, profile: str, *, frozen: bool = False) -> None:
     if not isinstance(context, dict) or set(context) - {
-        "schema_version", "profile", "requirements", "style_examples", "style_note", "purpose", "article_plan"
+        "schema_version",
+        "profile",
+        "requirements",
+        "style_examples",
+        "style_note",
+        "purpose",
+        "article_plan",
     }:
         raise ValueError("invalid author context fields")
     if type(context.get("schema_version")) is not int or context["schema_version"] != 1:
@@ -41,7 +47,11 @@ def validate(context: dict, profile: str, *, frozen: bool = False) -> None:
     for row in requirements:
         if not isinstance(row, dict) or set(row) - {"id", "instruction", "forbidden_literals"}:
             raise ValueError("invalid requirement fields")
-        if not _text(row.get("id"), 80) or row["id"] in seen or not _text(row.get("instruction"), 800):
+        if (
+            not _text(row.get("id"), 80)
+            or row["id"] in seen
+            or not _text(row.get("instruction"), 800)
+        ):
             raise ValueError("invalid or duplicate requirement")
         seen.add(row["id"])
         terms = row.get("forbidden_literals", [])
@@ -60,7 +70,8 @@ def validate(context: dict, profile: str, *, frozen: bool = False) -> None:
         if not isinstance(row, dict) or set(row) - allowed:
             raise ValueError("invalid style example fields; no inferred approval")
         if (
-            not _text(row.get("id"), 80) or row["id"] in seen
+            not _text(row.get("id"), 80)
+            or row["id"] in seen
             or row.get("profile") != profile
             or not _text(row.get("source"), 1000)
             or not _text(row.get("quote"), 2000)
@@ -70,7 +81,9 @@ def validate(context: dict, profile: str, *, frozen: bool = False) -> None:
         ):
             raise ValueError("invalid style example: id/profile/source/quote/use_for/avoid/hash")
         seen.add(row["id"])
-        if "source_word_count" in row and (type(row["source_word_count"]) is not int or row["source_word_count"] < 1):
+        if "source_word_count" in row and (
+            type(row["source_word_count"]) is not int or row["source_word_count"] < 1
+        ):
             raise ValueError("invalid source_word_count")
 
 
@@ -110,11 +123,37 @@ def packet(context: dict, stage: str) -> dict:
 
 
 class _VisibleText(HTMLParser):
-    BLOCKS = frozenset({
-        "p", "div", "section", "article", "aside", "header", "footer", "main",
-        "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote",
-        "pre", "table", "tr", "td", "th", "br", "hr", "figure", "figcaption",
-    })
+    BLOCKS = frozenset(
+        {
+            "p",
+            "div",
+            "section",
+            "article",
+            "aside",
+            "header",
+            "footer",
+            "main",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "ul",
+            "ol",
+            "li",
+            "blockquote",
+            "pre",
+            "table",
+            "tr",
+            "td",
+            "th",
+            "br",
+            "hr",
+            "figure",
+            "figcaption",
+        }
+    )
 
     def __init__(self):
         super().__init__(convert_charrefs=True)

@@ -190,6 +190,15 @@ class SourceAccessTests(unittest.TestCase):
                     count,
                 )
 
+    def test_site_with_a_path_searches_the_host_and_keeps_the_path(self):
+        topic = "https://eu.forums.blizzard.com/ru/hearthstone/t/meta/41460"
+        payload = {"organic_results": [{"link": topic}, {"link": "https://eu.forums.blizzard.com/en/hearthstone/t/m/1"}]}
+        with patch.object(access, "request", return_value=(json.dumps(payload).encode(), {})) as req:
+            result = access.search("мета", site="eu.forums.blizzard.com/ru/hearthstone")
+        self.assertEqual(req.call_args.args[1]["q"], "site:eu.forums.blizzard.com мета")
+        self.assertEqual([row["url"] for row in result["results"]], [topic])
+        self.assertEqual(len(result["out_of_scope_results"]), 1)
+
     def test_invalid_query_or_site_never_contacts_provider(self):
         for case, query, site, offset in [
             ("empty", " ", None, 0),

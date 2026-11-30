@@ -33,7 +33,9 @@ def ids(hits: list[dict]) -> list[str]:
 
 
 def cherez(text: str) -> list[dict]:
-    return [f for f in bg_mechanics_gate.check_bg_mechanics(text) if f["id"] == "bg.archetype_cherez"]
+    return [
+        f for f in bg_mechanics_gate.check_bg_mechanics(text) if f["id"] == "bg.archetype_cherez"
+    ]
 
 
 # ── ИИ-склейки, хеджи и объяснение правил (markers.json) ─────────────────
@@ -107,9 +109,17 @@ def test_explaining_basic_rules_is_flagged(phrase):
 
 ENTRY = "**{name}** — {verdict}"
 TIER_NAMES = [
-    "Подозрительный надзиратель", "Бликостраж", "Золотой призер", "Иглошкур-геомант",
-    "Выживший красный дракон", "Вертлявый разведчик", "Порхающий нетопырь", "Дюнный силач",
-    "Пузырьковый стрелок", "Трескучий циклон", "Клыкастый походник",
+    "Подозрительный надзиратель",
+    "Бликостраж",
+    "Золотой призер",
+    "Иглошкур-геомант",
+    "Выживший красный дракон",
+    "Вертлявый разведчик",
+    "Порхающий нетопырь",
+    "Дюнный силач",
+    "Пузырьковый стрелок",
+    "Трескучий циклон",
+    "Клыкастый походник",
 ]
 
 
@@ -272,7 +282,9 @@ def test_guide_po_and_place_or_language_are_fine(text):
 
 
 def test_lowercase_wild_mode_is_review():
-    hits = O.wild_mode_case("Колода играет в вольном, а мета вольного медленнее. Для вольного — ок.")
+    hits = O.wild_mode_case(
+        "Колода играет в вольном, а мета вольного медленнее. Для вольного — ок."
+    )
     assert [(h["severity"], h["evidence"]) for h in hits] == [
         ("review", "в вольном"),
         ("review", "мета вольного"),
@@ -282,7 +294,11 @@ def test_lowercase_wild_mode_is_review():
 
 @pytest.mark.parametrize(
     "text",
-    ["Колода играет в Вольном формате.", "Пересказ в вольном переводе.", "Мета Вольного медленнее."],
+    [
+        "Колода играет в Вольном формате.",
+        "Пересказ в вольном переводе.",
+        "Мета Вольного медленнее.",
+    ],
 )
 def test_capitalized_wild_and_free_translation_are_fine(text):
     assert O.wild_mode_case(text) == []
@@ -324,7 +340,7 @@ def test_full_name_first_then_alias_and_type_words_are_fine():
 
 def test_inflected_full_names_and_build_labels_are_not_aliases():
     text = (
-        '**Свинобразы через Свиногонщика**\n\n'
+        "**Свинобразы через Свиногонщика**\n\n"
         'До поздних столов доходит [hs_bg id="BG31_149"]Пузырьковый стрелок[/hs_bg].\n\n'
         'С [hs_bg id="BG31_149"]Пузырьковым стрелком[/hs_bg] решает удача; '
         '[hs_bg id="BG31_149"]Стрелок[/hs_bg] полезен и позже.\n\n'
@@ -338,8 +354,12 @@ def test_inflected_full_names_and_build_labels_are_not_aliases():
 def test_voice_checks_reach_audit_for_every_profile():
     text = "## Как играть.\n\nВы берёте карту, а ты нет. Это гайд на Мурлоков в вольном.\n"
     found = {f["id"] for f in owner_findings(text, "news")}
-    assert {"owner.heading_style", "owner.pronoun_mix", "owner.guide_preposition",
-            "owner.wild_capitalization"} <= found
+    assert {
+        "owner.heading_style",
+        "owner.pronoun_mix",
+        "owner.guide_preposition",
+        "owner.wild_capitalization",
+    } <= found
     clean = "## Как играть\n\nВы берёте карту на 1-м ходу. Это гайд по Мурлокам в Вольном.\n"
     assert owner_findings(clean, "news") == []
 
@@ -405,8 +425,11 @@ def test_two_card_sentence_with_condition_and_reason_is_advice(lex):
 
 def test_owner_findings_report_two_card_retelling(monkeypatch, lex):
     monkeypatch.setattr(cli, "_bg_card_lexicon", lambda: (lex, BG))
-    found = [f for f in owner_findings(RETELL, "battlegrounds-tierlist")
-             if f["id"] == "card_paraphrase.retelling"]
+    found = [
+        f
+        for f in owner_findings(RETELL, "battlegrounds-tierlist")
+        if f["id"] == "card_paraphrase.retelling"
+    ]
     assert len(found) == 1 and found[0]["message"].startswith("пересказ связки карт")
     assert found[0]["meta"]["cards"] == ["Порхающий нетопырь", "Затаившаяся лев-рыба"]
 
@@ -417,14 +440,23 @@ def test_owner_findings_report_two_card_retelling(monkeypatch, lex):
 def test_editor_terms_are_valid_and_slang_is_caught():
     assert rules.validate() == []
     by_id = {r.id: r for r in rules.terminology()}
-    for rule_id in ("term.milling", "term.win_condition", "term.raskrut",
-                    "term.scale_bg", "term.concentrate", "term.naschet"):
+    for rule_id in (
+        "term.milling",
+        "term.win_condition",
+        "term.raskrut",
+        "term.scale_bg",
+        "term.concentrate",
+        "term.naschet",
+    ):
         assert rule_id in by_id
     assert by_id["term.win_condition"].replacement_for("вин-кондишн") == "способ победы"
     assert by_id["term.concentrate"].replacement_for("сконцентрироваться") is None
     text = "Его вин-кондишн — раскрут колоды. Раскрутку и раскрутить не трогаем."
-    found = sorted((h["rule"], h["found"]) for h in rewrite_gate.terminology_hits(text)
-                   if h["rule"] in ("term.win_condition", "term.raskrut"))
+    found = sorted(
+        (h["rule"], h["found"])
+        for h in rewrite_gate.terminology_hits(text)
+        if h["rule"] in ("term.win_condition", "term.raskrut")
+    )
     assert found == [("term.raskrut", "раскрут"), ("term.win_condition", "вин-кондишн")]
 
 
@@ -438,16 +470,15 @@ def test_slop_calibrate_filters_human_split_noise_and_keeps_true_slop():
     # тогда как в AI стабильно лезут «автоматически» и «не доказывать».
     half_zero = [f"hz-{i}" for i in range(60) if slop_calibrate._split_bit(f"hz-{i}") == 0][:6]
     half_one = [f"ho-{i}" for i in range(60) if slop_calibrate._split_bit(f"ho-{i}") == 1][:6]
-    human_docs = [
-        (did, "осада враг башня темп карта " * 40) for did in half_zero
-    ] + [
+    human_docs = [(did, "осада враг башня темп карта " * 40) for did in half_zero] + [
         (did, "обычный ход темп размен стол карта " * 40) for did in half_one
     ]
     ai_docs = [
         (
             f"a-{i}",
             f"fam-{i}",
-            "осада враг башня темп карта. " * 20
+            "осада враг башня темп карта. "
+            * 20
             + "Он автоматически улучшает темп. Этот выбор автоматически решает, "
             "и один эффект не доказывает победу. Автоматически и не доказывает.\n" * 6,
         )
@@ -473,7 +504,12 @@ def test_slop_frequency_flags_repeated_slop_and_stays_silent_on_clean_prose():
             "заранее": {"ai_per_1k": 0.9, "human_per_1k": 0.02, "ratio": 25.0, "score": 9.5},
         },
         "ngrams": {
-            "не гарантировать": {"ai_per_1k": 0.4, "human_per_1k": 0.01, "ratio": 20.0, "score": 8.0},
+            "не гарантировать": {
+                "ai_per_1k": 0.4,
+                "human_per_1k": 0.01,
+                "ratio": 20.0,
+                "score": 8.0,
+            },
         },
     }
     sloppy_text = (

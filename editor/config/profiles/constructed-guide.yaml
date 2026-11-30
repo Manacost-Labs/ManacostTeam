@@ -31,3 +31,8 @@ closing:
   signature: "Спасибо за внимание"                    # 30 гайдов из 49
 analyzers: {markers: true, rhythm: true, soul: true, cards: true, structure: true, consistency: true, clarity: false}
 weights: {живое: 0.30, ритм: 0.25, чистота: 0.15, названия: 0.10, согласованность: 0.10, структура: 0.10}
+# Гейт конкретики (editorteam.text_gates): доля предложений с картой, числом,
+# ходом, классом, архетипом или повелительным глаголом. Ниже порога — предупреждение.
+# Порог — 5-й процентиль гайды/ (0,684; ниже 2 из 49), docs/text-gates-calibration.md
+text_gates:
+  concrete_share_min: 0.68

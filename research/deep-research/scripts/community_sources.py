@@ -17,6 +17,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -26,6 +28,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
+
+from search_support import in_site_scope, site_scope
 
 try:
     import fcntl
@@ -47,6 +51,15 @@ TINYFISH_SEARCH_URL = "https://api.search.tinyfish.ai"
 TINYFISH_FETCH_URL = "https://api.fetch.tinyfish.ai"
 TINYFISH_SEARCH_LIMIT = 30
 TINYFISH_FETCH_URL_LIMIT = 150
+BRAVE_KEY_ENV = "BRAVE_SEARCH_API_KEY"
+BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
+# Brave allows 50 requests per second on this plan; stay well below it.
+BRAVE_MAX_REQUESTS_PER_SECOND = 5
+BRAVE_MAX_ATTEMPTS = 4
+BRAVE_MAX_RETRY_DELAY_SECONDS = 30.0
+BRAVE_TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
+# A rejected key: stop instead of repeating the request.
+PROVIDER_AUTH_STATUSES = frozenset({401, 403})
 STATS_API_BASE_URL = os.environ.get(
     "HEARTHSTONE_STATS_API_URL",
     "https://api.kolodahearthstone.com/v1",
@@ -922,6 +935,155 @@ def public_youtube_transcript(
     return normalized
 
 
+YTDLP_PROVIDER = "yt-dlp"
+YTDLP_TIMEOUT_SECONDS = 120.0
+# Spoken languages whose caption tracks are read when the video language is unknown.
+YTDLP_CAPTION_LANGUAGES = ("en", "ru")
+VTT_TIMING_RE = re.compile(
+    r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})\s+-->\s+(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})"
+)
+VTT_TAG_RE = re.compile(r"<[^>]*>")
+YtdlpRunner = Callable[[list[str], float], tuple[int, str, str]]
+
+
+def _run_ytdlp(argv: list[str], timeout: float) -> tuple[int, str, str]:
+    try:
+        done = subprocess.run(
+            argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ProviderError(YTDLP_PROVIDER, "yt-dlp did not finish.") from exc
+    return done.returncode, done.stdout, done.stderr
+
+
+def parse_vtt(text: str) -> list[dict[str, Any]]:
+    """WebVTT cues as transcript rows.
+
+    Rolling automatic captions repeat the previous line in every cue; a line equal
+    to the one just kept is dropped, so each spoken line appears once.
+    """
+    from html import unescape
+
+    rows: list[dict[str, Any]] = []
+    last = None
+    for block in re.split(r"\r?\n[ \t]*\r?\n", text):
+        lines = block.splitlines()
+        timing = next((index for index, line in enumerate(lines) if "-->" in line), None)
+        match = VTT_TIMING_RE.search(lines[timing]) if timing is not None else None
+        if not match:
+            continue
+        values = [int(value or 0) for value in match.groups()]
+        start = values[0] * 3600 + values[1] * 60 + values[2] + values[3] / 1000
+        end = values[4] * 3600 + values[5] * 60 + values[6] + values[7] / 1000
+        for line in lines[timing + 1:]:
+            clean = " ".join(unescape(VTT_TAG_RE.sub("", line)).split())
+            if not clean or clean == last:
+                continue
+            rows.append({"start": start, "duration": max(0.0, end - start), "text": clean})
+            last = clean
+    return rows
+
+
+def ytdlp_caption_track(info: dict[str, Any]) -> tuple[str, bool] | None:
+    """(track key, automatic) to read, or None.
+
+    Manual subtitles in the spoken language come first, then the automatic
+    captions of the spoken language, then creator subtitles in English or
+    Russian. A machine-translated automatic track is never chosen: it is not
+    what was said.
+    """
+    spoken = str(info.get("language") or "").split("-")[0].lower()
+    manual = info.get("subtitles") if isinstance(info.get("subtitles"), dict) else {}
+    automatic = info.get("automatic_captions") if isinstance(info.get("automatic_captions"), dict) else {}
+
+    def manual_in(code: str) -> str | None:
+        return next((key for key in manual if key.split("-")[0].lower() == code), None)
+
+    if spoken and manual_in(spoken):
+        return str(manual_in(spoken)), False
+    for key in ((f"{spoken}-orig", spoken) if spoken else ()):
+        if key in automatic:
+            return key, True
+    for code in YTDLP_CAPTION_LANGUAGES:
+        if manual_in(code):
+            return str(manual_in(code)), False
+    if not spoken:
+        for code in YTDLP_CAPTION_LANGUAGES:
+            if f"{code}-orig" in automatic:
+                return f"{code}-orig", True
+    return None
+
+
+def ytdlp_youtube_transcript(
+    video: str,
+    *,
+    executable: str | None = None,
+    runner: YtdlpRunner = _run_ytdlp,
+    timeout: float = YTDLP_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Free route through a local yt-dlp: metadata, description and one caption track.
+
+    No media is downloaded. The first call reads the video metadata, the second
+    writes only the chosen caption track from that metadata. Without ``yt-dlp``
+    on PATH the route is unavailable and raises ``ProviderError``.
+    """
+
+    video_id = youtube_video_id(video)
+    program = executable or shutil.which("yt-dlp")
+    if not program:
+        raise ProviderError(YTDLP_PROVIDER, "yt-dlp is not installed or is not on PATH.")
+    base = [program, "--ignore-config", "--no-warnings", "--no-playlist", "--skip-download"]
+    code, output, _ = runner([*base, "--dump-single-json", youtube_url(video_id)], timeout)
+    try:
+        info = json.loads(output) if code == 0 else None
+    except json.JSONDecodeError:
+        info = None
+    if not isinstance(info, dict):
+        raise ProviderError(YTDLP_PROVIDER, "yt-dlp could not read this video.")
+    track = ytdlp_caption_track(info)
+    rows: list[dict[str, Any]] = []
+    if track:
+        key, automatic = track
+        with tempfile.TemporaryDirectory(prefix="ytdlp-") as temp:
+            info_path = Path(temp) / "info.json"
+            info_path.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+            runner([
+                *base, "--load-info-json", str(info_path),
+                "--write-auto-subs" if automatic else "--write-subs", "--sub-langs", key,
+                "--sub-format", "vtt", "-o", str(Path(temp) / "captions.%(ext)s"),
+            ], timeout)
+            files = sorted(Path(temp).glob("captions*.vtt"))
+            if files:
+                rows = parse_vtt(files[0].read_text(encoding="utf-8", errors="replace"))
+    warnings = [
+        "yt-dlp is a free local reserve route, not TranscriptAPI; record which route produced the text.",
+        "Only metadata, the description and one caption track are read; no media is downloaded.",
+    ]
+    if not rows:
+        warnings.append("yt-dlp found no caption track in the spoken language; only the description was read.")
+    normalized = normalize_youtube_transcript(
+        {"transcript": rows}, video_id, language=track[0] if track and rows else None,
+        provider=YTDLP_PROVIDER, operation="youtube_ytdlp_transcript", extra_warnings=warnings,
+    )
+    description = str(info.get("description") or "")
+    upload = str(info.get("upload_date") or "")
+    version = info.get("_version") if isinstance(info.get("_version"), dict) else {}
+    normalized["results"][0].update({
+        "title": info.get("title"),
+        "channel": info.get("channel") or info.get("uploader"),
+        "published_at": f"{upload[:4]}-{upload[4:6]}-{upload[6:8]}" if re.fullmatch(r"\d{8}", upload) else None,
+        "duration_seconds": info.get("duration"),
+        "description": description,
+        "description_sha256": hashlib.sha256(description.encode("utf-8")).hexdigest(),
+        "caption_track": {"language": track[0], "automatic": track[1]} if track and rows else None,
+        "retrieval": {"route": YTDLP_PROVIDER, "tool_version": version.get("version"), "media_downloaded": False},
+        "fallback_role": "free_reserve",
+    })
+    normalized["query_context"]["fallback_role"] = "free_reserve"
+    return normalized
+
+
 def default_cache_dir() -> Path:
     configured = os.environ.get("DEEP_RESEARCH_CACHE_DIR", "").strip()
     if configured:
@@ -1088,6 +1250,184 @@ def tinyfish_fetch(urls: list[str], *, links: bool = False) -> dict[str, Any]:
         # shortcut: REST field mirrors the CLI --links flag; confirm against the API docs when the CLI is absent.
         body["links"] = True
     return tinyfish_request("POST", TINYFISH_FETCH_URL, body=body)
+
+
+_BRAVE_THROTTLE = threading.Lock()
+_BRAVE_LAST_REQUEST = [0.0]
+
+
+def brave_search_lang(query: str) -> str | None:
+    """Brave ``search_lang`` for a Russian or Chinese query; English keeps the API default."""
+
+    if re.search(r"[Ѐ-ӿ]", query):
+        return "ru"
+    if re.search(r"[一-鿿]", query):
+        return "zh-hans"
+    return None
+
+
+def brave_query(query: str, include_domains: list[str] | None = None) -> str:
+    """One ``site:`` operator for one venue, an ``OR`` group for a lane of venues.
+
+    A venue with a path (``eu.forums.blizzard.com/ru/hearthstone``) is searched on
+    its host; ``normalize_brave_search`` keeps only results under the path.
+    """
+
+    domains = list(dict.fromkeys(_scope_host(domain) for domain in include_domains or [] if domain.strip()))
+    if not domains:
+        return query
+    if len(domains) == 1:
+        return f"{query} site:{domains[0]}"
+    return f"{query} ({' OR '.join(f'site:{domain}' for domain in domains)})"
+
+
+def _brave_wait_turn(sleep: Callable[[float], None]) -> None:
+    """Space request starts by 1/BRAVE_MAX_REQUESTS_PER_SECOND across threads."""
+
+    with _BRAVE_THROTTLE:
+        gap = 1.0 / BRAVE_MAX_REQUESTS_PER_SECOND - (time.monotonic() - _BRAVE_LAST_REQUEST[0])
+        if gap > 0:
+            sleep(gap)
+        _BRAVE_LAST_REQUEST[0] = time.monotonic()
+
+
+def _brave_retry_delay(headers: Mapping[str, str], attempt: int) -> float:
+    retry_after = next((str(value).strip() for name, value in headers.items() if str(name).lower() == "retry-after"), "")
+    if re.fullmatch(r"\d+(?:\.\d+)?", retry_after):
+        return min(BRAVE_MAX_RETRY_DELAY_SECONDS, max(1.0, float(retry_after)))
+    return min(BRAVE_MAX_RETRY_DELAY_SECONDS, 2.0 ** (attempt + 1))
+
+
+def brave_search(
+    query: str,
+    *,
+    count: int = 10,
+    offset: int = 0,
+    country: str | None = None,
+    search_lang: str | None = None,
+    include_domains: list[str] | None = None,
+    transport: JsonTransport | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> dict[str, Any]:
+    """One Brave web search; the key travels only in ``X-Subscription-Token``.
+
+    429 and 5xx are retried with backoff; 401/403 raise at once so a run with a
+    rejected key stops instead of repeating paid requests.
+    """
+
+    key = require_key(BRAVE_KEY_ENV, "brave")
+    pause = sleep or time.sleep
+    params = {
+        "q": brave_query(query, include_domains),
+        "count": count,
+        "offset": offset,
+        "country": country,
+        "search_lang": search_lang or brave_search_lang(query),
+    }
+    url = f"{BRAVE_SEARCH_URL}?{urlencode({k: v for k, v in params.items() if v not in (None, '')})}"
+    for attempt in range(BRAVE_MAX_ATTEMPTS):
+        request = Request(
+            url,
+            headers={
+                "X-Subscription-Token": key,
+                "Accept": "application/json",
+                "User-Agent": "deep-research-community-sources/1.0",
+            },
+            method="GET",
+        )
+        _brave_wait_turn(pause)
+        try:
+            status, headers, raw = (transport or _urllib_json_transport)(request, 30.0)
+        except (URLError, TimeoutError, OSError) as exc:
+            raise ProviderError("brave", "Brave Search request failed.") from exc
+        if status in PROVIDER_AUTH_STATUSES:
+            raise ProviderError("brave", f"Brave Search rejected the subscription token (HTTP {status}).",
+                                status=status, retryable=False)
+        if status in BRAVE_TRANSIENT_STATUSES and attempt + 1 < BRAVE_MAX_ATTEMPTS:
+            pause(_brave_retry_delay(headers, attempt))
+            continue
+        if status != 200:
+            raise ProviderError("brave", f"Brave Search returned HTTP {status}.", status=status,
+                                retryable=status in BRAVE_TRANSIENT_STATUSES)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ProviderError("brave", "Brave Search returned invalid JSON.") from exc
+        if not isinstance(payload, dict):
+            raise ProviderError("brave", "Brave Search returned an unexpected response shape.")
+        return payload
+    raise ProviderError("brave", "Brave Search retries exhausted.", retryable=True)
+
+
+def _scope_host(domain: str) -> str:
+    try:
+        return site_scope(domain)[0]
+    except ValueError:
+        return domain.strip()
+
+
+def _in_domains(url: str, domains: list[str]) -> bool:
+    """Whether ``url`` is on one of the venues; a venue with a path keeps only pages under it."""
+
+    def inside(domain: str) -> bool:
+        try:
+            return in_site_scope(url, domain)
+        except ValueError:
+            return False
+
+    return any(inside(domain) for domain in domains if domain.strip())
+
+
+def normalize_brave_search(
+    payload: dict[str, Any],
+    query: str,
+    *,
+    count: int = 10,
+    offset: int = 0,
+    include_domains: list[str] | None = None,
+) -> dict[str, Any]:
+    """Brave ``web.results`` in the TinyFish search envelope; off-venue rows are dropped."""
+
+    web = payload.get("web") if isinstance(payload.get("web"), dict) else {}
+    raw_results = web.get("results") if isinstance(web.get("results"), list) else []
+    results = []
+    dropped = 0
+    for position, item in enumerate(raw_results, start=1):
+        if not isinstance(item, dict) or not item.get("url"):
+            continue
+        if include_domains and not _in_domains(str(item["url"]), include_domains):
+            dropped += 1
+            continue
+        profile = item.get("profile") if isinstance(item.get("profile"), dict) else {}
+        results.append(
+            {
+                "platform": "web",
+                "source_kind": "search_result",
+                "source_url": item.get("url"),
+                "title": item.get("title"),
+                "snippet": re.sub(r"<[^>]+>", "", str(item.get("description") or "")) or None,
+                "site_name": profile.get("name"),
+                "published_at": normalize_datetime(item.get("page_age")),
+                "provider_position": position,
+                "provider_rank_kind": "search_relevance",
+                "evidence_status": "discovery_only",
+            }
+        )
+    warnings = [
+        "Search results and snippets are discovery leads, not verified evidence.",
+        "Open and inspect the original source before attaching it to a claim.",
+    ]
+    if dropped:
+        warnings.append(f"{dropped} result(s) outside the requested domains were dropped.")
+    return envelope(
+        "brave",
+        "search",
+        {"query": query, "count": count, "offset": offset, "include_domains": include_domains or [],
+         "search_query": brave_query(query, include_domains), "search_lang": brave_search_lang(query)},
+        results,
+        pagination={"offset": offset, "more_results_available": (payload.get("query") or {}).get("more_results_available")},
+        warnings=warnings,
+    )
 
 
 def stats_api_endpoint(operation: str, params: dict[str, Any]) -> tuple[str, str]:
@@ -1466,6 +1806,13 @@ def doctor() -> dict[str, Any]:
             "available": importlib.util.find_spec("youtube_transcript_api") is not None,
             "credential_required": False,
         },
+        "youtube_ytdlp": {
+            "role": "free_reserve_transcript_route",
+            "optional_program": "yt-dlp",
+            "available": shutil.which("yt-dlp") is not None,
+            "credential_required": False,
+            "media_downloaded": False,
+        },
         "tinyfish": {
             "role": "optional_discovery_and_fetch",
             "cli_available": shutil.which("tinyfish") is not None,
@@ -1580,6 +1927,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--video", required=True, help="YouTube URL or 11-character video id."
     )
     youtube_public_transcript.add_argument("--language")
+
+    youtube_ytdlp_transcript = subparsers.add_parser(
+        "youtube-ytdlp-transcript",
+        help="Free route: description and one caption track through a local yt-dlp, no media download.",
+    )
+    youtube_ytdlp_transcript.add_argument(
+        "--video", required=True, help="YouTube URL or 11-character video id."
+    )
 
     tinyfish_search = subparsers.add_parser(
         "tinyfish-search", help="Search the web through the installed TinyFish CLI."
@@ -1733,6 +2088,8 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "youtube-public-transcript":
         video_id = youtube_video_id(args.video)
         return public_youtube_transcript(video_id, language=args.language)
+    if args.command == "youtube-ytdlp-transcript":
+        return ytdlp_youtube_transcript(args.video)
     if args.command == "tinyfish-search":
         reserve_rate_capacity("tinyfish-search", 1, TINYFISH_SEARCH_LIMIT)
         payload = tinyfish_search(

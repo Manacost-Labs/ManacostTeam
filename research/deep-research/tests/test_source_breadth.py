@@ -34,13 +34,15 @@ class SourceBreadthTests(unittest.TestCase):
             self.assertEqual(record["deliverable_section_ids"], ["SEC-01"])
         for language in ["en", "ru"]:
             for family in expected:
-                self.assertGreaterEqual(
-                    sum(
-                        r["language"] == language and r["family"] == family
-                        for r in records
-                    ),
-                    3,
+                count = sum(
+                    r["language"] == language and r["family"] == family
+                    for r in records
                 )
+                if (language, family) == ("ru", "reddit"):
+                    # Reddit is an English venue: no Russian queries there.
+                    self.assertEqual(count, 0)
+                else:
+                    self.assertGreaterEqual(count, 3)
 
     def test_coverage_does_not_count_planned_queries_or_snippets_as_inspection(self):
         from platform_coverage import analyze_records

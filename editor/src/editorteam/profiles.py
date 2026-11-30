@@ -58,6 +58,9 @@ class Profile:
     # нормам игры для этого жанра. provisional: нормы заимствованы у другого жанра,
     # затвор по голосу и ритму предупреждает, а не отказывает
     norms: dict = field(default_factory=dict)
+    # text_gates: {concrete_share_min} — пороги детерминированных гейтов текста
+    # (editorteam.text_gates), снятые с корпуса жанра; без корпуса порога нет
+    text_gates: dict = field(default_factory=dict)
 
     @property
     def required_sections(self) -> list[Section]:
@@ -116,6 +119,7 @@ def load(name: str = DEFAULT) -> Profile:
         closing=d.get("closing") or {},
         form=d.get("form") or {},
         norms=d.get("norms") or {},
+        text_gates=d.get("text_gates") or {},
     )
 
 

@@ -62,12 +62,19 @@ type ContextCompleter interface {
 	CompleteWithContext(ctx context.Context, msgs []Message, maxTokens int, request RequestContext) (Completion, error)
 }
 
+// ReviewTemperature — температура проверки: ревью, критик и факт-чек
+// сверяют текст по правилам, разброс там означает разные вердикты на одном
+// тексте. С ней создаётся любой клиент; этапы генерации получают свою
+// температуру через WithTemperature.
+const ReviewTemperature = 0.2
+
 type Client struct {
-	provider  string
-	model     string
-	apiKey    string
-	accountID string
-	http      *http.Client
+	provider    string
+	model       string
+	apiKey      string
+	accountID   string
+	temperature float64
+	http        *http.Client
 
 	baseURL      string // свой адрес: прокси, self-hosted, локальная модель
 	testEndpoint string // подменяется только в тестах
@@ -75,13 +82,22 @@ type Client struct {
 
 func New(provider, model, apiKey, accountID, baseURL string, timeout time.Duration) *Client {
 	return &Client{
-		baseURL:   baseURL,
-		provider:  provider,
-		model:     model,
-		apiKey:    apiKey,
-		accountID: accountID,
-		http:      &http.Client{Timeout: timeout},
+		baseURL:     baseURL,
+		provider:    provider,
+		model:       model,
+		apiKey:      apiKey,
+		accountID:   accountID,
+		temperature: ReviewTemperature,
+		http:        &http.Client{Timeout: timeout},
 	}
+}
+
+// WithTemperature возвращает копию клиента к той же модели с другой
+// температурой: правке и переплавке нужен разный разброс.
+func (c *Client) WithTemperature(temperature float64) *Client {
+	clone := *c
+	clone.temperature = temperature
+	return &clone
 }
 
 func (c *Client) Model() string { return c.model }
@@ -126,10 +142,8 @@ type chatResponse struct {
 
 // Complete отправляет диалог и возвращает текст ответа.
 func (c *Client) Complete(ctx context.Context, msgs []Message, maxTokens int) (string, error) {
-	// Температура низкая намеренно: задача — правка по правилам, а не
-	// сочинение. Разброс здесь означает разные правки на одном тексте.
 	body, err := json.Marshal(chatRequest{
-		Model: c.model, Messages: msgs, Temperature: 0.2, MaxTokens: maxTokens,
+		Model: c.model, Messages: msgs, Temperature: c.temperature, MaxTokens: maxTokens,
 	})
 	if err != nil {
 		return "", fmt.Errorf("сборка запроса: %w", err)

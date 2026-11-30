@@ -20,6 +20,7 @@ sys.path.insert(0, str(SCRIPTS))
 import community_sources  # noqa: E402
 import fetch_source  # noqa: E402
 import hearthstone_names  # noqa: E402
+import plan_queries  # noqa: E402
 import platform_coverage  # noqa: E402
 import run_recall  # noqa: E402
 import search_waves  # noqa: E402
@@ -129,6 +130,71 @@ class SearchWavesTest(unittest.TestCase):
         self.assertIn("reddit", gaps, "a searched lane with no inspected source gets gap queries")
         self.assertNotIn("official", gaps)
 
+    def test_later_wave_reads_unopened_results_before_new_queries(self) -> None:
+        ctx = context(["en"])
+        seed = search_waves.plan_wave(ctx, 1, root=None, queries=[], sources=[], claims=[], planned=[], candidates=[])
+        reddit = [record for record in seed if record["executor"] == "reddit"][:2]
+        x_lane = next(record for record in seed if record["executor"] == "x")
+        queries = [executed(record, []) for record in [*reddit, x_lane]]
+        thread = "https://www.reddit.com/r/BobsTavern/comments/{}/t/"
+        candidates = [
+            {"candidate_id": "CAN-1", "query_id": reddit[0]["query_id"], "url": thread.format("a"), "rank": 1, "decision": "opened"},
+            {"candidate_id": "CAN-2", "query_id": reddit[0]["query_id"], "url": thread.format("b"), "rank": 2, "decision": "deferred"},
+            {"candidate_id": "CAN-3", "query_id": reddit[1]["query_id"], "url": thread.format("c"), "rank": 1, "decision": "deferred"},
+            {"candidate_id": "CAN-4", "query_id": reddit[1]["query_id"], "url": thread.format("b"), "rank": 4, "decision": "deferred"},
+            {"candidate_id": "CAN-5", "query_id": reddit[0]["query_id"], "url": thread.format("d"), "rank": 3, "decision": "deferred"},
+            {"candidate_id": "CAN-6", "query_id": reddit[0]["query_id"], "url": thread.format("e"), "rank": 5, "decision": "deferred"},
+            {"candidate_id": "CAN-7", "query_id": reddit[0]["query_id"], "url": thread.format("f"), "rank": 6, "decision": "rejected"},
+            {"candidate_id": "CAN-8", "query_id": x_lane["query_id"], "url": "https://x.com/PlayHearthstone/status/1", "rank": 1,
+             "decision": "deferred"},
+        ]
+        sources = [inspected("SRC-0001", thread.format("a"))]
+        records = search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=sources, claims=[],
+                                         planned=seed, candidates=candidates)
+        reads = [record for record in records if record.get("query_kind") == "read_candidate"]
+        self.assertEqual([record["follow_url"] for record in reads], [thread.format(key) for key in ("b", "c", "d")])
+        self.assertEqual(records[:3], reads, "reads lead the wave so a budget cut drops new queries first")
+        self.assertEqual(reads[0]["read_candidate_ids"], ["CAN-2", "CAN-4"])
+        self.assertTrue(all(record["executor"] == "reddit" and record["pass"] == "collection" for record in reads))
+        self.assertEqual(reads[0]["executor_query"], thread.format("b"))
+        self.assertEqual(search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=sources, claims=[], planned=seed,
+                                                candidates=candidates, max_reads=0)[0].get("query_kind"), None)
+
+    def test_the_planner_skips_a_host_that_refused_two_opens(self) -> None:
+        ctx = context(["en"])
+        seed = search_waves.plan_wave(ctx, 1, root=None, queries=[], sources=[], claims=[], planned=[], candidates=[])
+        reddit = next(record for record in seed if record["executor"] == "reddit")
+        official = next(record for record in seed if record["executor"] == "official")
+        thread = "https://www.reddit.com/r/hearthstone/comments/{}/t/"
+        refused = [
+            executed({"query_id": f"QRY-09{n}", "query": thread.format(n), "follow_url": thread.format(n), "family": "reddit",
+                      "query_kind": "read_candidate", "wave": 1, "executor": "reddit"}, [], status="failed")
+            for n in ("x", "y")
+        ]
+        queries = [executed(reddit, []), executed(official, ["SRC-0001"]), *refused]
+        sources = [inspected("SRC-0001", "https://hearthstone.blizzard.com/en-us/news/24302091", outbound_links=[
+            "https://www.reddit.com/r/hearthstone/comments/linked/t/", "https://hearthstone.blizzard.com/en-us/news/24303864"])]
+        candidates = [
+            {"candidate_id": "CAN-1", "query_id": reddit["query_id"], "url": thread.format("a"), "rank": 1, "decision": "deferred"},
+            {"candidate_id": "CAN-2", "query_id": official["query_id"], "url": "https://hearthstone.blizzard.com/en-us/news/24300001",
+             "rank": 2, "decision": "deferred"},
+        ]
+        opens = search_waves.recorded_host_opens(queries, sources)
+        self.assertEqual(opens["www.reddit.com"], [0, 2])
+        self.assertTrue(search_waves.host_refused(opens, thread.format("a")))
+        records = search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=sources, claims=[], planned=seed,
+                                         candidates=candidates)
+        pages = [str(record.get("follow_url")) for record in records if record.get("follow_url")]
+        self.assertIn("https://hearthstone.blizzard.com/en-us/news/24300001", pages)
+        self.assertIn("https://hearthstone.blizzard.com/en-us/news/24303864", pages)
+        self.assertFalse([page for page in pages if "reddit.com" in page], "reads and links on a refused host are planned")
+        # One page the host served lifts the skip; a caller tracking opens live passes its own counts.
+        served = search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=sources, claims=[], planned=seed,
+                                        candidates=candidates, host_opens={"www.reddit.com": [1, 2]})
+        self.assertIn(thread.format("a"), [record.get("follow_url") for record in served])
+        # The benchmark uses this heuristic, not a copy of its own.
+        self.assertIs(run_recall.host_refused, search_waves.host_refused)
+
     def test_saturation_needs_consecutive_dry_waves_at_the_configured_threshold(self) -> None:
         state = search_waves.new_state(2, 1, 6, ["en"])
         sources = [inspected("SRC-0001", "https://hearthstone.blizzard.com/en-us/news/1")]
@@ -198,6 +264,189 @@ class SearchWavesTest(unittest.TestCase):
         self.assertEqual(localization["entities"][0]["name_sources"], {"ru": "koloda", "zh": "hsjson"})
 
 
+DECK_LOCALIZATION = {
+    "topics": {"__all__": {"en": "Dragon Warrior deck guide", "ru": "гайд Воин на драконах", "zh": "炉石传说 龙战 卡组 攻略"}},
+    "entities": [{"entity_id": "archetype", "names": {"en": "Dragon Warrior", "ru": "Воин на драконах"}}],
+    "opponents": [{"entity_id": "opponent", "names": {"en": "Control Priest", "ru": "Контроль Жрец"}}],
+}
+CYRILLIC = __import__("re").compile(r"[А-Яа-яЁё]")
+
+
+class PlayerTemplatesTest(unittest.TestCase):
+    def plan(self, genre: str | None, depth: str = "deep") -> list[dict[str, Any]]:
+        return plan_queries.build_plan(
+            branches=[(None, "Dragon Warrior deck guide")], families=plan_queries.default_families(depth, genre),
+            languages=["en", "ru"], entities=[], markers=["36.6.3"], year="2026", existing_queries=[], existing_ids=set(),
+            coverage_enabled=False, localization=json.loads(json.dumps(DECK_LOCALIZATION)),
+        )
+
+    def test_deck_guide_plan_asks_player_questions_and_keeps_reddit_english(self) -> None:
+        records = self.plan("deck_guide")
+        queries = {record["query"]: record for record in records}
+        for query, family in (("Dragon Warrior mulligan", "mulligan"), ("Dragon Warrior vs Control Priest", "matchup"),
+                              ("Dragon Warrior deck code", "decklist"), ("Dragon Warrior list", "decklist"),
+                              ("Воин на драконах муллиган", "mulligan"), ("Воин на драконах против Контроль Жрец", "matchup"),
+                              ("Воин на драконах гайд колода", "archetype")):
+            self.assertEqual(queries.get(query, {}).get("family"), family, query)
+        reddit = [record["query"] for record in records if "site:reddit.com" in record["query"]]
+        self.assertTrue(reddit)
+        self.assertFalse([query for query in reddit if CYRILLIC.search(query)], "Russian query sent to an English venue")
+        text = " ".join(queries)
+        self.assertNotIn("developer interview", text)
+        self.assertNotIn("methodology sample size", text)
+        self.assertEqual(query_lane(queries["Dragon Warrior mulligan"]), "statistics")
+        self.assertEqual(query_lane(queries["Воин на драконах муллиган"]), "ru_community")
+
+    def test_background_family_stays_for_other_genres_and_off_for_meta_reports(self) -> None:
+        self.assertIn("developer interview", " ".join(record["query"] for record in self.plan(None)))
+        self.assertIn("developer interview", " ".join(record["query"] for record in self.plan("patch")))
+        meta = self.plan("meta_report")
+        self.assertNotIn("methodology sample size", " ".join(record["query"] for record in meta))
+        self.assertTrue(any(record["family"] == "decklist" for record in meta))
+        self.assertFalse(any(record["family"] == "mulligan" for record in meta))
+
+    def test_wave_seed_follows_the_genre_and_reddit_lane_stays_english(self) -> None:
+        ctx = search_waves.WaveContext(branches=[(None, "Dragon Warrior deck guide")], languages=["en", "ru", "zh"],
+                                       localization=json.loads(json.dumps(DECK_LOCALIZATION)), markers=["36.6.3"],
+                                       year="2026", coverage_enabled=False, genre="deck_guide")
+        seed = search_waves.plan_wave(ctx, 1, root=None, queries=[], sources=[], claims=[], planned=[], candidates=[])
+        families = {record["family"] for record in seed}
+        self.assertTrue({"mulligan", "matchup", "decklist", "archetype"} <= families)
+        self.assertNotIn("background", families)
+        queries = [executed(record, [], status="no_results") for record in seed]
+        later = search_waves.plan_wave(ctx, 2, root=None, queries=queries, sources=[], claims=[], planned=seed, candidates=[])
+        for record in seed + later:
+            if record["executor"] == "reddit":
+                self.assertNotEqual(record["language"], "ru", record["query"])
+
+    def test_a_query_names_at_most_one_venue(self) -> None:
+        self.assertEqual(plan_queries.site_operators("site:reddit.com Dragon Warrior"), ["reddit.com"])
+        with self.assertRaisesRegex(ValueError, "one site: operator"):
+            plan_queries.check_query("site:us.forums.blizzard.com 36.2.1 Dark Gift site:hearthstone.blizzard.com 36.2.2")
+        localization = {"topics": {"__all__": {"en": "site:x.com Dark Gift"}}, "entities": []}
+        with self.assertRaisesRegex(ValueError, "one site: operator"):
+            plan_queries.build_plan(branches=[(None, "Dark Gift")], families=["reddit"], languages=["en"], entities=[],
+                                    markers=[], year="2026", existing_queries=[], existing_ids=set(),
+                                    coverage_enabled=False, localization=localization)
+        with self.assertRaisesRegex(ValueError, "one site: operator"):
+            search_waves.annotate({"query_id": "QRY-1", "query": "site:nga.cn a site:bilibili.com b", "family": "localized",
+                                   "language": "zh"}, 1)
+
+
+class RussianCommunityTest(unittest.TestCase):
+    def test_russian_venues_are_their_own_lane(self) -> None:
+        for url in ("https://t.me/massamunGroup/1403", "https://t.me/s/shKOTnik",
+                    "https://eu.forums.blizzard.com/ru/hearthstone/t/slug/41460",
+                    "https://www.cybersport.ru/hearthstone", "https://cyber.sports.ru/games/hearthstone/"):
+            self.assertEqual(source_class(url), "ru_community", url)
+        self.assertEqual(source_class("https://eu.forums.blizzard.com/en/hearthstone/t/slug/1"), "official")
+        self.assertEqual(source_class("https://www.youtube.com/watch?v=abc"), "youtube")
+        self.assertEqual(query_lane({"family": "mulligan", "language": "ru"}), "ru_community")
+        self.assertEqual(query_lane({"family": "mulligan", "language": "en"}), "statistics")
+
+    def test_registry_lists_verified_russian_venues_outside_the_owner_set(self) -> None:
+        registry = json.loads((ROOT / "references/domains/hearthstone-sources.json").read_text(encoding="utf-8"))
+        russian = [entry for section in ("hosts", "creators") for entry in registry[section] if entry.get("language") == "ru"]
+        self.assertTrue(8 <= len(russian) <= 15, len(russian))
+        for entry in russian:
+            self.assertEqual(entry.get("verified_at"), "2026-11-30", entry["id"])
+            self.assertTrue(entry.get("activity"), entry["id"])
+            self.assertIn("ru_community", entry["use_for"], entry["id"])
+            self.assertFalse(entry.get("owner_required"), entry["id"])
+            urls = entry.get("entry_urls") or entry.get("observed_urls")
+            self.assertTrue(urls and all(url.startswith("https://") for url in urls), entry["id"])
+        self.assertEqual(sum(bool(entry.get("owner_required")) for section in ("hosts", "creators", "communities", "chinese")
+                             for entry in registry[section]), 39)
+
+    def test_russian_lane_seeds_russian_queries_on_russian_venues(self) -> None:
+        seed = search_waves.plan_wave(context(), 1, root=None, queries=[], sources=[], claims=[], planned=[], candidates=[])
+        lane = [record for record in seed if record["executor"] == "ru_community"]
+        self.assertTrue(lane)
+        self.assertEqual({record["language"] for record in lane}, {"ru"})
+        domains = {domain for record in lane for domain in record["include_domains"]}
+        self.assertTrue({"t.me", "eu.forums.blizzard.com/ru/hearthstone"} <= domains)
+        self.assertIn("ru_community", search_waves.READ_LANES)
+        # The lane's first query goes to the Russian Hearthstone forum: a Telegram site search
+        # spans every channel and in the r3 run surfaced mostly Manacost's own channel.
+        self.assertEqual(lane[0]["include_domains"], ["eu.forums.blizzard.com/ru/hearthstone"])
+
+    def test_a_site_scope_with_a_path_keeps_only_pages_under_it(self) -> None:
+        from search_support import in_site_scope, site_scope
+
+        scope = "eu.forums.blizzard.com/ru/hearthstone"
+        self.assertEqual(site_scope(scope), ("eu.forums.blizzard.com", "/ru/hearthstone"))
+        self.assertEqual(site_scope("www.Reddit.com"), ("reddit.com", ""))
+        self.assertTrue(in_site_scope("https://eu.forums.blizzard.com/ru/hearthstone/t/slug/41460", scope))
+        self.assertTrue(in_site_scope("https://eu.forums.blizzard.com/ru/hearthstone", scope))
+        for outside in ("https://eu.forums.blizzard.com/en/hearthstone/t/slug/1", "https://eu.forums.blizzard.com/ru/wow/t/1",
+                        "https://eu.forums.blizzard.com/ru/hearthstonex/t/1",
+                        "https://eu.forums.blizzard.com.attacker.example/ru/hearthstone/t/1"):
+            self.assertFalse(in_site_scope(outside, scope), outside)
+        self.assertTrue(in_site_scope("https://old.reddit.com/r/hearthstone", "reddit.com"))
+        for bad in ("example.com -site:x", "", "exa mple.com", "https://example.com/x"):
+            with self.assertRaises(ValueError, msg=bad):
+                site_scope(bad)
+
+    def test_registry_forum_route_passes_the_reader_router(self) -> None:
+        import re
+
+        import reader_research
+
+        registry = json.loads((ROOT / "references/domains/hearthstone-sources.json").read_text(encoding="utf-8"))
+        forum = next(entry for entry in registry["hosts"] if entry["id"] == "ru-blizzard-forum")
+        scope = re.search(r"site:(\S+?)\.?(?:\s|$)", forum["access"]).group(1)
+        routed = reader_research.route({"query": f"site:{scope} мета Стандарта", "target_platform": "web"})
+        self.assertEqual((routed["platform"], routed["site"]), ("web", "eu.forums.blizzard.com/ru/hearthstone"))
+
+    def test_telegram_links_open_through_the_public_preview(self) -> None:
+        from unittest.mock import patch
+
+        from search_support import telegram_preview_url
+
+        self.assertEqual(telegram_preview_url("https://t.me/manacost_ru/7944"), "https://t.me/s/manacost_ru/7944")
+        self.assertEqual(telegram_preview_url("https://telegram.me/hs_top_meta"), "https://t.me/s/hs_top_meta")
+        for unchanged in ("https://t.me/s/manacost_ru?before=7934", "https://t.me/joinchat/abc", "https://t.me/+abcdef",
+                          "https://t.me/share/url?url=x", "https://example.org/manacost_ru/1"):
+            self.assertEqual(telegram_preview_url(unchanged), unchanged)
+        page = {"source_url": "https://t.me/s/manacost_ru/7944", "content": "post " * 80}
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(run_recall, "direct_page", return_value=page) as direct:
+            opened = run_recall.Searcher(Path(temp), backend="brave").fetch("https://t.me/manacost_ru/7944")
+        direct.assert_called_once_with("https://t.me/s/manacost_ru/7944")
+        self.assertEqual(opened["route"], "telegram-preview")
+
+    def test_a_telegram_preview_page_belongs_to_its_channel(self) -> None:
+        from search_support import page_identity
+
+        gold = {"match": "host_prefix", "host": "t.me", "path_prefix": "/manacost_ru", "source_class": "ru_community"}
+        self.assertTrue(validate_recall.gold_matches(gold, "https://t.me/s/manacost_ru?before=7934"))
+        self.assertTrue(validate_recall.gold_matches(gold, "https://t.me/s/manacost_ru/7944"))
+        self.assertTrue(validate_recall.gold_matches(gold, "https://t.me/manacost_ru/7944"))
+        self.assertFalse(validate_recall.gold_matches(gold, "https://t.me/s/noobclubru?before=1"))
+        self.assertEqual(page_identity("https://t.me/s/manacost_ru/7944"), page_identity("https://t.me/manacost_ru/7944"))
+        self.assertNotEqual(page_identity("https://t.me/s/manacost_ru?before=1"), page_identity("https://t.me/s/manacost_ru?before=2"))
+
+    def test_russian_case_opens_a_russian_community_page(self) -> None:
+        class RussianIndex(DeepIndexSearcher):
+            INDEX = {**DeepIndexSearcher.INDEX, "t.me": "https://t.me/massamunGroup/140{}",
+                     "eu.forums.blizzard.com": "https://eu.forums.blizzard.com/ru/hearthstone/t/meta/4146{}"}
+
+        case = json.loads(json.dumps(LiveRecallTest.CASE))
+        case["gold_sources"] = [
+            {"match": "host_prefix", "host": "t.me", "path_prefix": "/massamunGroup", "source_class": "ru_community", "why": "RU decks"},
+            {"match": "host_prefix", "host": "eu.forums.blizzard.com", "path_prefix": "/ru/hearthstone/t/",
+             "source_class": "ru_community", "why": "RU forum"},
+            {"match": "url", "url": "https://hearthstone.blizzard.com/en-us/news/24303864", "source_class": "official", "why": "o"},
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            live = run_recall.LiveRun(case, "waves", Path(temp), RussianIndex(), budget=36, threshold=2, min_new=1,
+                                      max_waves=4, max_opens=3, names=None)
+            live.run_waves()
+            live.write()
+            report = validate_recall.score_bundle(case, Path(temp))
+        self.assertGreaterEqual(report["by_class"]["ru_community"]["found"], 1)
+
+
 class CoverageMapTest(unittest.TestCase):
     def test_map_statuses_reasons_and_staleness(self) -> None:
         queries = [
@@ -216,7 +465,7 @@ class CoverageMapTest(unittest.TestCase):
         self.assertEqual(lanes["podcast"]["status"], "not_searched")
         problems = platform_coverage.check_map(document, queries, sources)
         self.assertTrue(any("podcast is not_searched without a reason" in item for item in problems))
-        reasoned = platform_coverage.build_map(queries, sources, document, {lane: "out of scope" for lane in ("statistics", "x", "youtube", "podcast", "web")})
+        reasoned = platform_coverage.build_map(queries, sources, document, {lane: "out of scope" for lane in ("statistics", "x", "youtube", "podcast", "ru_community", "web")})
         self.assertEqual(platform_coverage.check_map(reasoned, queries, sources), [])
         kept = platform_coverage.build_map(queries, sources, reasoned)
         self.assertEqual(kept["lanes"]["podcast"]["reason"], "out of scope", "an unchanged status keeps its reason")
@@ -268,6 +517,29 @@ class RecallScoringTest(unittest.TestCase):
         self.assertEqual(report["by_class"]["official"]["recall"], 1.0)
         self.assertEqual(report["by_class"]["reddit"], {"gold": 1, "found": 0, "discovered": 1, "recall": 0.0, "discovery_recall": 1.0})
         self.assertEqual(report["by_class"]["chinese"]["discovery_recall"], 0.0)
+
+    def test_every_opened_source_is_counted_per_lane_not_only_gold(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            bundle = Path(temp)
+            write_jsonl(bundle / "sources.jsonl", [
+                inspected("SRC-0001", "https://playhearthstone.com/en-us/blog/24301454/"),
+                inspected("SRC-0002", "https://t.me/s/noobclubru?before=40466"),
+                inspected("SRC-0003", "https://eu.forums.blizzard.com/ru/hearthstone/t/slug/41392"),
+                inspected("SRC-0004", "https://api.kolodahearthstone.com/v1/constructed/decks", source_type="dataset"),
+            ])
+            write_jsonl(bundle / "queries.jsonl", [])
+            write_jsonl(bundle / "candidates.jsonl", [])
+            report = validate_recall.score_bundle(self.CASE, bundle)
+            other = validate_recall.score_bundle(dict(self.CASE, case_id="RECALL-901"), bundle)
+        self.assertEqual(report["opened_by_class"], {"official": 1, "ru_community": 2, "statistics": 1})
+        report["opened_by_class"]["ru_community"] = 0
+        summary = run_recall.summarize({"RECALL-900": report, "RECALL-901": other}, 2)
+        self.assertEqual(summary["opened_by_class"], {"official": 2, "ru_community": 2, "statistics": 2})
+        self.assertEqual(summary["cases_with_opened_by_class"], {"official": 2, "ru_community": 1, "statistics": 2})
+        entry = run_recall.history_entry(label="x", mode="live-search", summary=summary)
+        self.assertEqual(entry["opened_by_class"]["ru_community"], 2)
+        self.assertEqual(entry["cases_with_opened_by_class"]["ru_community"], 1)
+        self.assertEqual(entry["cases"]["RECALL-901"]["opened_by_class"]["ru_community"], 2)
 
 
 class FakeSearcher:
@@ -340,6 +612,301 @@ class LiveRecallTest(unittest.TestCase):
             with redirect_stdout(buffer):
                 run_recall.show_history(directory, 10)
             self.assertIn("+0.250 vs previous", buffer.getvalue())
+
+
+class DeepIndexSearcher:
+    """Each indexed lane returns the same five pages; every call is logged in order."""
+
+    INDEX = {
+        "hearthstone.blizzard.com": "https://hearthstone.blizzard.com/en-us/news/2430{}",
+        "reddit.com": "https://www.reddit.com/r/hearthstone/comments/{}/t/",
+        "hs.blizzard.cn": "https://hs.blizzard.cn/news/2430{}/",
+        "youtube.com": "https://www.youtube.com/watch?v=v{}",
+    }
+
+    def __init__(self) -> None:
+        self.calls = {"search": 0, "fetch": 0, "cache_hits": 0}
+        self.log: list[tuple[str, str]] = []
+        self.lock = __import__("threading").Lock()
+
+    def search(self, query: str, include_domains: list[str]) -> list[dict[str, Any]]:
+        with self.lock:
+            self.log.append(("search", query))
+        if not include_domains:
+            return [{"source_url": f"https://web.example/{abs(hash(query)) % 1000}"}]
+        from search_support import in_site_scope
+
+        return [{"source_url": pattern.format(rank)} for pattern in self.INDEX.values()
+                if any(in_site_scope(pattern.format(1), scope) for scope in include_domains) for rank in range(1, 6)]
+
+    def fetch(self, url: str) -> dict[str, Any] | None:
+        with self.lock:
+            self.log.append(("fetch", url))
+        return {"source_url": url, "title": "page", "content": "text", "links": []}
+
+
+class ReadingPriorityTest(unittest.TestCase):
+    CASE = LiveRecallTest.CASE
+
+    def test_defaults_read_more_pages_without_raising_the_budget(self) -> None:
+        args = run_recall.parse_args(["search"])
+        self.assertEqual((args.max_opens, args.budget), (3, 36))
+
+    def test_unopened_results_are_read_before_the_next_wave_queries(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            searcher = DeepIndexSearcher()
+            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), searcher, budget=34, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=2, names=None)
+            live.run_waves()
+        self.assertEqual(live.actions, 34)
+        wave_of = {record["query_id"]: record.get("wave") for record in live.queries}
+        later_searches = [record for record in live.queries if record.get("wave", 1) > 1 and not record.get("follow_url")]
+        self.assertEqual(later_searches, [], "a new query ran while surfaced pages were still unread")
+        opened = [source["final_url"] for source in live.sources]
+        self.assertEqual(len(opened), len(set(opened)), "a page was opened twice")
+        first_wave = [source for source in live.sources if source["opened_wave"] == 1]
+        self.assertEqual(len(first_wave), 2 * len(search_waves.READ_LANES), "a wave reads max_opens pages per read lane")
+        self.assertEqual({source_class(source["final_url"]) for source in first_wave},
+                         {"official", "reddit", "chinese", "youtube"}, "every lane with results is read in its wave")
+        carried = [source for source in live.sources if source["opened_wave"] == 2]
+        self.assertEqual(len(carried), 4)
+        reads = {record["query_id"]: record for record in live.queries if record.get("query_kind") == "read_candidate"}
+        self.assertEqual(sorted(reads), sorted(source["found_by_query_ids"][0] for source in carried))
+        self.assertTrue(all(wave_of[origin] == 1 for record in reads.values() for origin in record["origin_query_ids"]))
+
+    def test_offline_run_without_cache_is_not_recorded_as_recall(self) -> None:
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+
+        with tempfile.TemporaryDirectory() as temp:
+            args = run_recall.parse_args(["--directory", temp, "search", "--planner", "waves", "--offline", "--record",
+                                          "--label", "empty-cache", "--out", str(Path(temp) / "out")])
+            errors = StringIO()
+            with redirect_stdout(StringIO()), redirect_stderr(errors):
+                self.assertEqual(run_recall.live_search(args, [self.CASE]), 0)
+            self.assertFalse((Path(temp) / run_recall.HISTORY_FILE).exists())
+            self.assertIn("history not recorded", errors.getvalue())
+
+    def test_first_party_statistics_are_opened_before_the_first_wave(self) -> None:
+        self.assertEqual({dataset for dataset, _ in run_recall.stats_routes("constructed")},
+                         {"koloda-constructed-archetypes", "koloda-constructed-decks", "koloda-hsguru-meta"})
+        self.assertEqual({dataset for dataset, _ in run_recall.stats_routes("battlegrounds")},
+                         {"koloda-battlegrounds-heroes", "koloda-battlegrounds-minions"})
+        self.assertEqual(run_recall.stats_routes("unknown"), [])
+        # Wild reads what step 0 reads for Wild (stats-bundle --mode wild), not the Standard routes.
+        wild = dict(run_recall.stats_routes("wild"))
+        self.assertEqual(set(wild), {f"hsguru_meta_wild_{rank}" for rank in ("diamond_4to1", "legend", "top_5k", "top_legend")})
+        self.assertEqual(sorted(wild.values()), sorted(community_sources.stats_bundle_url(operation, source_id)
+                                                       for operation, source_id in community_sources.STATS_BUNDLE_SETS["wild"]))
+        self.assertFalse([url for url in wild.values() if "standard" in url or "/constructed/" in url])
+
+        class StatsSearcher(DeepIndexSearcher):
+            def stats(self, url: str) -> dict[str, Any] | None:
+                with self.lock:
+                    self.log.append(("stats", url))
+                return {"source_url": url, "title": "Koloda statistics",
+                        "content": '{"data": [{"deck": "https://www.hsguru.com/deck/1"}]}'}
+
+        case = json.loads(json.dumps(self.CASE))
+        case.update({"mode": "constructed", "gold_sources": case["gold_sources"] + [
+            {"match": "host_prefix", "host": "api.kolodahearthstone.com", "path_prefix": "/v1/hsguru", "source_class": "statistics",
+             "why": "HSGuru statistics through the Koloda API"}]})
+        with tempfile.TemporaryDirectory() as temp:
+            searcher = StatsSearcher()
+            live = run_recall.LiveRun(case, "waves", Path(temp), searcher, budget=30, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=3, names=None)
+            live.run_waves()
+            live.write()
+            report = validate_recall.score_bundle(case, Path(temp))
+        self.assertEqual([kind for kind, _ in searcher.log[:3]], ["stats"] * 3, "statistics are read before any search")
+        self.assertEqual(live.actions, 30)
+        stats = [source for source in live.sources if source["source_type"] == "dataset"]
+        self.assertEqual(len(stats), 3)
+        self.assertTrue(all(source_class(source["final_url"]) == "statistics" for source in stats))
+        self.assertEqual(report["by_class"]["statistics"]["found"], 1)
+        self.assertFalse([record for record in live.queries if "hsguru.com" in str(record.get("follow_url"))],
+                         "URLs inside a dataset are data, not links to follow")
+
+    def test_a_failing_page_open_is_recorded_not_fatal(self) -> None:
+        class FailingFetch(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                raise RuntimeError("provider down")
+
+        with tempfile.TemporaryDirectory() as temp:
+            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), FailingFetch(), budget=30, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=1, names=None)
+            live.run_waves()
+        self.assertEqual(live.sources, [])
+        rejected = [candidate for candidate in live.candidates if candidate["decision"] == "rejected"]
+        self.assertTrue(rejected)
+        failed_reads = [record for record in live.queries if record.get("query_kind") == "read_candidate"]
+        self.assertTrue(failed_reads)
+        self.assertTrue(all(record["status"] == "failed" and "provider down" in record["failure_reason"] for record in failed_reads))
+
+    def test_a_host_that_refused_two_opens_is_not_read_again(self) -> None:
+        from collections import Counter
+        from urllib.parse import urlsplit
+
+        class BlockedSocial(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                with self.lock:
+                    self.log.append(("fetch", url))
+                if "reddit.com" in url or "youtube.com" in url:
+                    return None
+                return {"source_url": url, "title": "page", "content": "text", "links": []}
+
+        searcher = BlockedSocial()
+        with tempfile.TemporaryDirectory() as temp:
+            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), searcher, budget=30, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=3, names=None)
+            live.run_waves()
+        attempts = Counter(urlsplit(url).hostname for kind, url in searcher.log if kind == "fetch")
+        self.assertEqual((attempts["www.reddit.com"], attempts["www.youtube.com"]), (2, 2))
+        self.assertEqual(live.actions, 30)
+        opened = Counter(urlsplit(source["final_url"]).hostname for source in live.sources)
+        self.assertEqual(opened["hs.blizzard.cn"], 5, "the saved actions read the other lanes' unread results")
+        skipped = [c for c in live.candidates if c.get("decision_reason") == "host refused 2 earlier opens in this run"]
+        self.assertTrue(skipped and all("reddit.com" in c["url"] or "youtube.com" in c["url"] for c in skipped))
+
+    def test_brave_backend_reads_youtube_through_ytdlp_and_keeps_provenance(self) -> None:
+        from unittest.mock import patch
+
+        transcripts: list[str] = []
+
+        def transcript(video: str) -> dict[str, Any]:
+            transcripts.append(video)
+            return {"provider": "yt-dlp", "results": [{
+                "source_url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "Top decks", "channel": "Creator",
+                "published_at": "2026-10-22", "description": "Decks: https://example.org/list " + "notes " * 60,
+                "segments": [{"start": 65.0, "text": "Rogue is the best deck"}],
+                "evidence_windows": [{"start": 65.0, "text": "Rogue is the best deck"}],
+                "caption_track": {"language": "en-orig", "automatic": True},
+                "retrieval": {"route": "yt-dlp", "tool_version": "2026.08.19", "media_downloaded": False},
+            }]}
+
+        video = "https://www.youtube.com/watch?v=abcdefghijk"
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(run_recall.shutil, "which", return_value="yt-dlp"), \
+                patch.object(community_sources, "ytdlp_youtube_transcript", side_effect=transcript), \
+                patch.object(run_recall, "direct_page", side_effect=AssertionError("direct HTTP used for a video")):
+            searcher = run_recall.Searcher(Path(temp), backend="brave")
+            page = searcher.fetch(video)
+            again = searcher.fetch(video)
+        self.assertEqual(transcripts, [video], "the second open is served from the cache")
+        self.assertEqual(page, again)
+        self.assertEqual((page["route"], page["access_integrity"]), ("yt-dlp", "transcript"))
+        self.assertIn("[1:05] Rogue is the best deck", page["content"])
+        self.assertEqual(page["links"], ["https://example.org/list"])
+
+        class VideoIndex(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                return page if "youtube.com" in url else super().fetch(url)
+
+        with tempfile.TemporaryDirectory() as temp:
+            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), VideoIndex(), budget=30, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=3, names=None)
+            live.run_waves()
+            videos = [source for source in live.sources if source["retrieved_by"] == "yt-dlp"]
+            self.assertTrue(videos)
+            snapshot = (Path(temp) / videos[0]["snapshot_path"]).read_bytes()
+        self.assertEqual(videos[0]["access_integrity"], "transcript")
+        self.assertEqual(videos[0]["content_sha256"], __import__("hashlib").sha256(snapshot).hexdigest())
+        self.assertTrue(all(source["retrieved_by"] for source in live.sources))
+
+    def test_without_ytdlp_a_video_opens_over_direct_http(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(run_recall.shutil, "which", return_value=None), \
+                patch.object(run_recall, "direct_page", return_value={"source_url": "u", "content": None}) as direct:
+            page = run_recall.Searcher(Path(temp), backend="brave").fetch("https://www.youtube.com/watch?v=abcdefghijk")
+        self.assertIsNone(page)
+        direct.assert_called_once()
+        self.assertEqual(run_recall.page_route("https://hearthstone.blizzard.com/en-us/news/1"), "direct")
+
+    def staged_run(self, temp: str, budget: int, results: dict[str, list[tuple[str, int]]]) -> tuple[run_recall.LiveRun, list[str]]:
+        """A run whose first wave already searched: query id -> lane and surfaced (url, rank)."""
+        fetched: list[str] = []
+
+        class Logging(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                fetched.append(url)
+                return {"source_url": url, "title": "page", "content": "text", "links": []}
+
+        live = run_recall.LiveRun(self.CASE, "waves", Path(temp), Logging(), budget=budget, threshold=2, min_new=1,
+                                  max_waves=3, max_opens=3, names=None)
+        live.wave = 1
+        for query_id, rows in results.items():
+            lane = query_id.split("-")[0]
+            live.queries.append({"query_id": query_id, "executor": lane, "wave": 1, "executed_at": "2026-11-30T00:00:00Z",
+                                 "status": "completed", "result_source_ids": []})
+            for url, rank in rows:
+                live.candidates.append({"candidate_id": f"CAN-{len(live.candidates) + 1:05d}", "query_id": query_id,
+                                        "url": url, "decision": "deferred", "rank": rank})
+        return live, fetched
+
+    def test_every_lane_reads_its_best_page_before_the_strongest_pages_across_lanes(self) -> None:
+        official = [(f"https://hearthstone.blizzard.com/en-us/news/2430000{n}", n) for n in range(1, 5)]
+        with tempfile.TemporaryDirectory() as temp:
+            live, fetched = self.staged_run(temp, 7, {
+                "official-1": official, "official-2": official,
+                "chinese-1": [("https://hs.blizzard.cn/news/24300001/", 1), ("https://hs.blizzard.cn/news/24300002/", 2)],
+                "podcast-1": [("https://coinconcede.com/a", 1), ("https://coinconcede.com/b", 2)],
+                "youtube-1": [("https://www.youtube.com/watch?v=abcdefghijk", 1)],
+            })
+            live._open_new(1)
+        self.assertEqual(fetched, [
+            "https://hearthstone.blizzard.com/en-us/news/24300001", "https://hs.blizzard.cn/news/24300001/",
+            "https://coinconcede.com/a", "https://www.youtube.com/watch?v=abcdefghijk",
+            # Two queries agree on the official pages: they outrank single-query pages of other lanes.
+            "https://hearthstone.blizzard.com/en-us/news/24300002", "https://hearthstone.blizzard.com/en-us/news/24300003",
+            "https://hearthstone.blizzard.com/en-us/news/24300004",
+        ])
+        self.assertEqual(live.actions, 7)
+
+    def test_mirrors_of_one_article_are_one_page_to_read(self) -> None:
+        mirror = "https://news.blizzard.com/en-us/article/24294373/36-6-patch-notes"
+        article = "https://hearthstone.blizzard.com/en-us/news/24294373/366-patch-notes"
+        with tempfile.TemporaryDirectory() as temp:
+            live, fetched = self.staged_run(temp, 2, {
+                "official-1": [("https://hearthstone.blizzard.com/en-us/news/24300009/other", 1), (mirror, 4)],
+                "official-2": [(article, 2)],
+                "chinese-1": [("https://hs.blizzard.cn/news/24294373/index.html", 3), ("https://hs.blizzard.cn/news/24294373/", 1)],
+            })
+            live._open_new(1)
+        self.assertEqual(fetched, [article, "https://hs.blizzard.cn/news/24294373/"],
+                         "votes of both mirrors put the article first and its best-ranked mirror is opened once")
+        decisions = {candidate["url"]: candidate["decision"] for candidate in live.candidates}
+        self.assertEqual((decisions[mirror], decisions["https://hs.blizzard.cn/news/24294373/index.html"]), ("opened", "opened"))
+        self.assertEqual(decisions["https://hearthstone.blizzard.com/en-us/news/24300009/other"], "deferred")
+
+    def test_a_refusing_host_is_remembered_for_the_rest_of_the_run(self) -> None:
+        class BlockedReddit(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                with self.lock:
+                    self.log.append(("fetch", url))
+                return None if "reddit.com" in url else {"source_url": url, "title": "page", "content": "text", "links": []}
+
+        searcher, refusals = BlockedReddit(), {}
+        with tempfile.TemporaryDirectory() as temp:
+            for case_id in ("first", "second"):
+                live = run_recall.LiveRun(self.CASE, "waves", Path(temp) / case_id, searcher, budget=30, threshold=2,
+                                          min_new=1, max_waves=3, max_opens=3, names=None, refusals=refusals)
+                live.run_waves()
+                attempts = [url for kind, url in searcher.log if kind == "fetch" and "reddit.com" in url]
+                self.assertEqual(len(attempts), 2, f"{case_id}: reddit opens in this run")
+        self.assertEqual(refusals["www.reddit.com"], [0, 2])
+
+    def test_reading_order_prefers_pages_several_queries_surfaced_then_rank(self) -> None:
+        candidates = [
+            {"candidate_id": "C1", "query_id": "Q1", "url": "https://a.example/one", "rank": 1, "decision": "deferred"},
+            {"candidate_id": "C2", "query_id": "Q1", "url": "https://a.example/two", "rank": 2, "decision": "deferred"},
+            {"candidate_id": "C3", "query_id": "Q2", "url": "https://a.example/two/", "rank": 3, "decision": "deferred"},
+            {"candidate_id": "C4", "query_id": "Q2", "url": "https://a.example/three", "rank": 1, "decision": "deferred"},
+            {"candidate_id": "C5", "query_id": "Q2", "url": "https://a.example/done", "rank": 1, "decision": "opened"},
+        ]
+        order = search_waves.reading_order(candidates)
+        self.assertEqual([[item["candidate_id"] for item in group] for group in order], [["C2", "C3"], ["C1"], ["C4"]])
 
 
 class NamesAndAdaptersTest(unittest.TestCase):

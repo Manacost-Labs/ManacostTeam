@@ -53,19 +53,29 @@ INSTRUCTIONS = {
     "Если необходим новый поиск и новые материалы, подготовь новый запуск с расширенным "
     "набором sources; текущие immutable artifacts не переписывай и не дописывай источники только в handoff. "
     "Результат поиска не равен прочитанному источнику; исчерпание бюджета оставляет пробелы явными.",
-    "draft": "Определи читателя, жанр и главный тезис по brief и editorial_context. "
-    "Напиши цельную практическую статью по handoff и выбранному профилю. "
-    "Проверь план по функциям абзацев: что каждый добавляет читателю. "
-    "Для совета объясни ситуацию, действие, причину, цену выбора и исключение, если они подтверждены. "
-    "Если начало слабое, сравни до трёх вариантов и выбери по точности обещания пользы и жанру; не превращай это в обязательный шаблон. "
-    "Сохрани силу советов, условия, исключения, ссылки и сильные фрагменты keep_spans. "
-    "Сохраняй явные предметы и адресаты действия: местоимение допустимо при однозначной связи и пользе. "
-    "Повтор названия, условия или статуса исправления в техническом списке может быть полезной навигацией. "
-    "Допускается оставить удачный текст без изменений. Правь локально, с понятной пользой и оценкой риска смыслового сдвига. "
-    "Не превращай inference в факт, пример illustrative в наблюдение, а выборку или мнение в универсальную рекомендацию. "
-    "Не придумывай личный опыт, ограничения или детали для заполнения карточек. "
-    "Не выводи текущие игровые факты из старых образцов авторского стиля. "
-    "Сохрани статью как UTF-8 Markdown.",
+    "draft": "Определи читателя, жанр и главный тезис по brief и editorial_context, затем напиши цельную "
+    "практическую статью по handoff и выбранному профилю. "
+    "Каждый абзац отвечает на конкретный вопрос читателя: что делать, почему, чего это стоит, "
+    "когда поступить иначе или что изменилось; абзац без такого ответа убери, если в нём нет "
+    "фрагмента из keep_spans. "
+    "Каждый совет веди по цепочке ситуация → действие → причина → цена выбора → исключение: "
+    "когда это происходит, что сделать, почему это работает, что читатель отдаёт за этот выбор "
+    "и когда поступить иначе. Исключение добавляй, если оно подтверждено. "
+    "Обращайся к читателю на «вы» и давай советы глаголами действия; называй предмет и адресата "
+    "действия явно, местоимение ставь только при однозначной связи. "
+    "О Полях сражений пиши «тип существ» (никогда «племя»), «стол», «существа в таверне», "
+    "«обновить таверну», «тёмный дар». "
+    "Начни с предмета и пользы для читателя; если начало выходит слабым, сравни до трёх вариантов "
+    "и выбери самое точное обещание пользы для жанра. "
+    "Переноси из handoff силу советов, условия, исключения и ссылки точно; сильные фрагменты "
+    "keep_spans сохраняй всегда, в том числе внутри абзаца, который иначе убрал бы. "
+    "В справочных списках (изменения патча, статус исправлений) повторяй "
+    "название и условие в каждой строке, если так легче найти нужное. "
+    "Сохрани статью как UTF-8 Markdown. "
+    "Запреты на выдумку: не дописывай причину, цену выбора или исключение, которых нет в handoff; "
+    "не превращай inference в факт, пример illustrative в наблюдение, а выборку или мнение "
+    "в универсальную рекомендацию; не придумывай личный опыт, ограничения или детали "
+    "для заполнения карточек; не выводи текущие игровые факты из старых образцов авторского стиля.",
     "fact_review": "Независимо проверь весь текст по handoff и полным источникам. "
     "Проверь силу советов, патч, условия, исключения, неизвестные факты и конфликты. "
     "Сопоставь исходное утверждение с первоисточником: направление и строгость порога "
@@ -99,6 +109,12 @@ INSTRUCTIONS = {
     "ready": "Обе проверки прошли для этой версии статьи. Выполни export в новый final.md. "
     "Готовность здесь относится к локальным проверкам; публикация на сайте выполняется отдельно.",
 }
+# Правка существующего текста (repair после отказа ревью, продолжение исследования):
+# указания редактора, которые не относятся к первичному черновику.
+DRAFT_REVISION_GUIDANCE = (
+    "Правь локально, с понятной пользой и оценкой риска смыслового сдвига; "
+    "удачный текст можно оставить без изменений."
+)
 # Необязательная сводка контрастов статистики в каталоге запуска (python -m editorteam.stats_insights).
 STATS_INSIGHTS = "stats-insights.json"
 # Голос первичного черновика: короткие ориентиры вместо чеклистов вычитки и ревью.
@@ -236,34 +252,61 @@ def craft_guidance(stage: str, genre: str | bool | None = None) -> dict | None:
         # research собирает позицию игрока по каждому существу, а не каталог эффектов
         common.append(BG_PLAYER_POSITION_GUIDANCE)
     deletion = {"id": "deletion_pass", "task": DELETION_GUIDANCE}
-    passes = [research] if role == "research" else [deletion] if role == "delete" else [author, deletion, prose]
+    passes = (
+        [research]
+        if role == "research"
+        else [deletion]
+        if role == "delete"
+        else [author, deletion, prose]
+    )
     reader_quality_checks = [
-        {"id": "substance", "task": "Что абзац добавляет сверх текста карты и сказанного раньше? "
-         "Убери очевидный совет, но сохрани нужную предпосылку для выбранного читателя. "
-         "Насыщай статью проверенными решениями и взаимодействиями; нехватку материала верни в research, "
-         "не сокращай подробный гайд до памятки и не выдумывай тонкости ради объёма."},
-        {"id": "advice_basis", "task": "У каждого совета есть подтверждённая причина и условия? "
-         "Наблюдение на скриншоте не становится правилом. Не сочиняй объяснение задним числом; "
-         "неподтверждённое верни на проверку. Сохраняй ограничения при упрощении языка."},
-        {"id": "genre", "task": "Мета-отчёт объясняет тенденции и положение стратегий, гайд — игру одной сборкой. "
-         "Истории со стримов, шпаргалки, крючки и метафоры не обязательны. "
-         "Сверь жанр с brief; заголовок передаёт особенность, подзаголовок добавляет содержание."},
-        {"id": "plain_language", "task": "Технический отчёт о поиске и проверках оставь вне статьи. "
-         "Не перечисляй площадки в каждом абзаце; сохрани необходимую атрибуцию и смысловые ограничения. "
-         "В BG-прозе о магнетизмах не используй «стек» и не делай механическую замену: назови существо "
-         "и точное действие. Для кода и дословных цитат это правило неприменимо. "
-         "Из образцов Manacost бери способ объяснять, не устаревшие игровые факты и натужный сленг."},
-        {"id": "boards", "task": "Согласованы ли текст, схемы и подписи? Отличай ленту ключевых карт от "
-         "реалистичного стола на указанной стадии. Проверь доступность копий, свободные места и "
-         "причины значимых позиций; произвольный порядок на картинке не объявляй обязательным."},
-        {"id": "owner_corrections", "task": "Сверь всю статью, заголовки и подписи с замечаниями владельца "
-         "в brief и author_context. Сохраняй требования и область применения "
-         "между версиями, передавай их автору и независимым проверяющим без чужих вердиктов. "
-         "Не возвращай отвергнутые слова и блоки после локальной правки или сокращения контекста."},
-        {"id": "delivery", "task": "После правки перечитай весь материал. По запросу выдай полный текст "
-         "с изображениями в чат, сверив с финальным файлом; заглушки не заменяют картинки. "
-         "Жирным отмечай решения и условия. Audit проверяет отдельные признаки, не качество статьи. "
-         "Отзыв модели не равен одобрению владельца; замечания обоснуй цитатой и проблемой читателя."},
+        {
+            "id": "substance",
+            "task": "Что абзац добавляет сверх текста карты и сказанного раньше? "
+            "Убери очевидный совет, но сохрани нужную предпосылку для выбранного читателя. "
+            "Насыщай статью проверенными решениями и взаимодействиями; нехватку материала верни в research, "
+            "не сокращай подробный гайд до памятки и не выдумывай тонкости ради объёма.",
+        },
+        {
+            "id": "advice_basis",
+            "task": "У каждого совета есть подтверждённая причина и условия? "
+            "Наблюдение на скриншоте не становится правилом. Не сочиняй объяснение задним числом; "
+            "неподтверждённое верни на проверку. Сохраняй ограничения при упрощении языка.",
+        },
+        {
+            "id": "genre",
+            "task": "Мета-отчёт объясняет тенденции и положение стратегий, гайд — игру одной сборкой. "
+            "Истории со стримов, шпаргалки, крючки и метафоры не обязательны. "
+            "Сверь жанр с brief; заголовок передаёт особенность, подзаголовок добавляет содержание.",
+        },
+        {
+            "id": "plain_language",
+            "task": "Технический отчёт о поиске и проверках оставь вне статьи. "
+            "Не перечисляй площадки в каждом абзаце; сохрани необходимую атрибуцию и смысловые ограничения. "
+            "В BG-прозе о магнетизмах не используй «стек» и не делай механическую замену: назови существо "
+            "и точное действие. Для кода и дословных цитат это правило неприменимо. "
+            "Из образцов Manacost бери способ объяснять, не устаревшие игровые факты и натужный сленг.",
+        },
+        {
+            "id": "boards",
+            "task": "Согласованы ли текст, схемы и подписи? Отличай ленту ключевых карт от "
+            "реалистичного стола на указанной стадии. Проверь доступность копий, свободные места и "
+            "причины значимых позиций; произвольный порядок на картинке не объявляй обязательным.",
+        },
+        {
+            "id": "owner_corrections",
+            "task": "Сверь всю статью, заголовки и подписи с замечаниями владельца "
+            "в brief и author_context. Сохраняй требования и область применения "
+            "между версиями, передавай их автору и независимым проверяющим без чужих вердиктов. "
+            "Не возвращай отвергнутые слова и блоки после локальной правки или сокращения контекста.",
+        },
+        {
+            "id": "delivery",
+            "task": "После правки перечитай весь материал. По запросу выдай полный текст "
+            "с изображениями в чат, сверив с финальным файлом; заглушки не заменяют картинки. "
+            "Жирным отмечай решения и условия. Audit проверяет отдельные признаки, не качество статьи. "
+            "Отзыв модели не равен одобрению владельца; замечания обоснуй цитатой и проблемой читателя.",
+        },
     ]
     return {
         "version": 2,
@@ -272,7 +315,11 @@ def craft_guidance(stage: str, genre: str | bool | None = None) -> dict | None:
         "principles": common,
         "focus": focus[role],
         "editorial_passes": passes,
-        **({"reader_quality_checks": reader_quality_checks} if role not in {"research", "delete"} else {}),
+        **(
+            {"reader_quality_checks": reader_quality_checks}
+            if role not in {"research", "delete"}
+            else {}
+        ),
     }
 
 
@@ -703,14 +750,34 @@ def _voice_packet(run: Path, context: dict | None) -> dict:
 
 
 def _named(row: dict) -> str:
-    for key in ("name", "card", "card_name", "title", "hero", "archetype", "id", "card_id", "dbf_id"):
-        if isinstance(row.get(key), (str, int)) and not isinstance(row.get(key), bool) and str(row[key]).strip():
+    for key in (
+        "name",
+        "card",
+        "card_name",
+        "title",
+        "hero",
+        "archetype",
+        "id",
+        "card_id",
+        "dbf_id",
+    ):
+        if (
+            isinstance(row.get(key), (str, int))
+            and not isinstance(row.get(key), bool)
+            and str(row[key]).strip()
+        ):
             return str(row[key]).strip()
     return "?"
 
 
 # Числа записи stats_insights, которые объясняют контраст; прочие числа — после них.
-_CONTRAST_NUMBERS = ("popularity", "combat_winrate", "impact", "avg_placement_with", "avg_placement_without")
+_CONTRAST_NUMBERS = (
+    "popularity",
+    "combat_winrate",
+    "impact",
+    "avg_placement_with",
+    "avg_placement_without",
+)
 
 
 def _contrast_line(kind: str, row) -> str:
@@ -723,8 +790,10 @@ def _contrast_line(kind: str, row) -> str:
     numbers = [
         f"{key}={row[key]:g}" if isinstance(row[key], float) else f"{key}={row[key]}"
         for key in keys
-        if isinstance(row[key], (int, float)) and not isinstance(row[key], bool)
-        and key not in {"id", "card_id", "dbf_id", "tavern_tier", "popularity_rank", "games_with_minion"}
+        if isinstance(row[key], (int, float))
+        and not isinstance(row[key], bool)
+        and key
+        not in {"id", "card_id", "dbf_id", "tavern_tier", "popularity_rank", "games_with_minion"}
     ][:4]
     label = row.get("label") if isinstance(row.get("label"), str) and row["label"].strip() else kind
     return f"{label}: {_named(row)}" + (f" ({', '.join(numbers)})" if numbers else "")
@@ -732,12 +801,18 @@ def _contrast_line(kind: str, row) -> str:
 
 def _contrasts(insights: dict) -> list[tuple[str, object]]:
     """Записи детекторов по очереди: первая из каждого, затем вторые — топ разных контрастов."""
-    detectors = insights.get("insights") if isinstance(insights.get("insights"), dict) else {
-        key: value
-        for key, value in insights.items()
-        if key not in {"warnings", "sources", "source_urls", "thresholds", "pool"}
-    }
-    lists = [(kind, value) for kind, value in detectors.items() if isinstance(value, list) and value]
+    detectors = (
+        insights.get("insights")
+        if isinstance(insights.get("insights"), dict)
+        else {
+            key: value
+            for key, value in insights.items()
+            if key not in {"warnings", "sources", "source_urls", "thresholds", "pool"}
+        }
+    )
+    lists = [
+        (kind, value) for kind, value in detectors.items() if isinstance(value, list) and value
+    ]
     depth = max((len(value) for _, value in lists), default=0)
     return [(kind, value[i]) for i in range(depth) for kind, value in lists if i < len(value)]
 
@@ -751,15 +826,22 @@ def thesis_card(run: Path, *, contrasts: int = 3) -> str:
     plan = saved[0].get("article_plan", {}) if saved else {}
     sections = plan.get("sections", [])
     lines = [
-        "Тезис: " + (plan.get("meta_thesis") or "не задан — добавь article_plan.meta_thesis через context"),
+        "Тезис: "
+        + (plan.get("meta_thesis") or "не задан — добавь article_plan.meta_thesis через context"),
         "Вопрос → ответ: "
-        + (f"{plan['reader_question']} → {plan['main_answer']}" if plan else "article_plan не сохранён"),
+        + (
+            f"{plan['reader_question']} → {plan['main_answer']}"
+            if plan
+            else "article_plan не сохранён"
+        ),
     ]
     insights = _stats_insights(run)
     rows = _contrasts(insights)
     warnings = insights.get("warnings") if isinstance(insights.get("warnings"), list) else []
     if not insights:
-        lines.append(f"Контрасты: {STATS_INSIGHTS} нет — шаг 0: python -m editorteam.stats_insights --mode … --output RUN/{STATS_INSIGHTS}")
+        lines.append(
+            f"Контрасты: {STATS_INSIGHTS} нет — шаг 0: python -m editorteam.stats_insights --mode … --output RUN/{STATS_INSIGHTS}"
+        )
     else:
         lines.append(f"Контрасты {STATS_INSIGHTS}: {len(rows)}, предупреждений: {len(warnings)}")
         lines += ["  • " + _contrast_line(kind, row) for kind, row in rows[:contrasts]]
@@ -772,8 +854,15 @@ def thesis_card(run: Path, *, contrasts: int = 3) -> str:
             totals[weight] += len(weights.get(weight, []))
         if row.get("role") == "tier" or weights:
             counts = "/".join(str(len(weights.get(weight, []))) for weight in totals)
-            tiers.append(f"{row['id']} {counts}" if weights else f"{row['id']} claims={len(row['claim_ids'])}")
-    lines.append("Тиры (full/brief/grouped): " + ("; ".join(tiers) if tiers else "нет разделов tier и entry_weights"))
+            tiers.append(
+                f"{row['id']} {counts}"
+                if weights
+                else f"{row['id']} claims={len(row['claim_ids'])}"
+            )
+    lines.append(
+        "Тиры (full/brief/grouped): "
+        + ("; ".join(tiers) if tiers else "нет разделов tier и entry_weights")
+    )
     lines.append("Веса: " + " · ".join(f"{weight} {count}" for weight, count in totals.items()))
     if plan and "research" in state["artifacts"]:
         from .article_structure import plan_density_diagnostics
@@ -1018,6 +1107,8 @@ def next_task(
         if state["draft_revisions"] >= 2 and not retries_remaining:
             task["stage"], task["role"] = "blocked", "publication_editor"
             task["instructions"] = "Лимит двух исправлений исчерпан. Требуется решение редактора."
+    if task["stage"] == "draft" and (state["blocked"] or state.get("continuation")):
+        task["instructions"] += " " + DRAFT_REVISION_GUIDANCE
     if state.get("review_contract_version", 1) < 4:
         task["publication_ready"] = False
         task["current_review_required"] = True
@@ -1168,7 +1259,9 @@ def next_task(
         try:
             from .cli import owner_findings
 
-            findings = owner_findings(text, state["profile"], author_context[0] if author_context else None)
+            findings = owner_findings(
+                text, state["profile"], author_context[0] if author_context else None
+            )
             diagnostic_status = "available"
         except ModuleNotFoundError as exc:
             # The portable publication runner is stdlib-only. Morphology lives
@@ -1192,11 +1285,14 @@ def next_task(
         from .owner_review import assignment
 
         task["owner_review_assignment"] = assignment(
-            _data(run, state, "draft").decode("utf-8"), author_context[0] if author_context else None
+            _data(run, state, "draft").decode("utf-8"),
+            author_context[0] if author_context else None,
         )
         if "editorial_practices" in task:
             task["editorial_practices"]["owner_review_assignment"] = task["owner_review_assignment"]
-        task["instructions"] += " Верни полную рубрику owner_checks и genre_review по owner_review_assignment."
+        task["instructions"] += (
+            " Верни полную рубрику owner_checks и genre_review по owner_review_assignment."
+        )
     if initial_draft:
         packet_context = author_context[0] if author_context else None
         if "author_context" in task:
@@ -1204,7 +1300,9 @@ def next_task(
             # forbidden_literals и article_plan остаются в author_context.
             task["author_context"].pop("style_examples", None)
         task = {
-            **{key: task[key] for key in ("author_context", "author_context_sha256") if key in task},
+            **{
+                key: task[key] for key in ("author_context", "author_context_sha256") if key in task
+            },
             "voice_packet": _voice_packet(run, packet_context),
             **task,
         }
@@ -1353,7 +1451,11 @@ def submit(run: Path, *, stage: str, artifact: Path, retry_review: bool = False)
 
             handoff_data = _json(_data(run, state, "research"))
             plan_errors = validate_plan_evidence(context[0].get("article_plan"), handoff_data)
-            if not plan_errors and state.get("review_contract_version", 1) >= 4 and "article_plan" in context[0]:
+            if (
+                not plan_errors
+                and state.get("review_contract_version", 1) >= 4
+                and "article_plan" in context[0]
+            ):
                 density = plan_density_diagnostics(
                     context[0].get("article_plan"),
                     handoff_data,
@@ -1529,7 +1631,9 @@ def revise(run: Path, *, artifact: Path, feedback_options: dict | None = None) -
             raise ValueError("configure author context before revising")
         from .article_structure import validate_plan_evidence
 
-        plan_errors = validate_plan_evidence(context[0].get("article_plan"), _json(_data(run, state, "research")))
+        plan_errors = validate_plan_evidence(
+            context[0].get("article_plan"), _json(_data(run, state, "research"))
+        )
         if plan_errors:
             raise ValueError("; ".join(plan_errors))
         violations = literal_errors(context[0], data.decode("utf-8"))
@@ -1567,8 +1671,12 @@ def export(run: Path, *, output: Path) -> dict:
 
         cut = state["artifacts"]["deletion_pass"]
         report = _json(_data(run, state, "deletion_pass"))
-        earlier = state["history"][:state["history"].index(cut)]
-        originals = [row for row in earlier if row["stage"] == "draft" and row["sha256"] == report.get("article_sha256")]
+        earlier = state["history"][: state["history"].index(cut)]
+        originals = [
+            row
+            for row in earlier
+            if row["stage"] == "draft" and row["sha256"] == report.get("article_sha256")
+        ]
         if not originals:
             raise ValueError("deletion_pass: input draft receipt missing")
         before = _confined(run, originals[-1]["path"]).read_bytes().decode("utf-8")
@@ -1690,7 +1798,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = operations[name](run, **args)
         # thesis-card — короткая карточка для чтения человеком, остальное — JSON.
-        print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=2))
+        print(
+            result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=2)
+        )
         return 0
     except (
         ValueError,

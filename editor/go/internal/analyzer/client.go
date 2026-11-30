@@ -53,6 +53,8 @@ type Verdict struct {
 	Warnings         []Violation    `json:"warnings,omitempty"`
 	Metrics          map[string]any `json:"metrics"`
 	NormsProvisional bool           `json:"norms_provisional"`
+	// Автозамена затвора: проверен текст после неё, публиковать нужно его.
+	TextAutofix *TextAutofix `json:"text_autofix,omitempty"`
 }
 
 type Report struct {
@@ -282,6 +284,9 @@ func (c *Client) ValidateWithContext(ctx context.Context, before, after, game, p
 		payload["meaning"] = edit.Meaning
 	}
 	err := c.post(ctx, "/validate", payload, &v)
+	if v.TextAutofix != nil {
+		v.TextAutofix.Checked = after
+	}
 	return &v, err
 }
 

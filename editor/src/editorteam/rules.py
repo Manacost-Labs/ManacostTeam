@@ -210,9 +210,7 @@ def word_pattern(rule: TermRule) -> re.Pattern:
 # «**Ярлык:** пояснение», поэтому в профиле с form.allow_bold_index_lists
 # маркеры жирного на таких строках не показываются. Пункт с двоеточием или
 # тире после названия остаётся под проверкой как раньше.
-BOLD_INDEX_LINE = re.compile(
-    r"^\s*(?:[-*+]|\d{1,3}[.)])\s+\*\*[^*\n]{1,80}\*\*\s*[.,;]?\s*$"
-)
+BOLD_INDEX_LINE = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s+\*\*[^*\n]{1,80}\*\*\s*[.,;]?\s*$")
 BOLD_MARKER_IDS = frozenset({"bold-spam", "bold-label-list"})
 # Карточка тира — абзац или пункт, который открывается официальным названием
 # карты жирным и тире: «**Подозрительный надзиратель** — берите на 1-м ходу».
@@ -307,7 +305,8 @@ def filter_marker_hits(hits: list[dict], text: str, profile) -> list[dict]:
         return number in entries or bool(BOLD_INDEX_LINE.match(lines[number - 1]))
 
     kept = [
-        h for h in hits
+        h
+        for h in hits
         if not (h.get("id") in BOLD_MARKER_IDS and allowed_line(int(h.get("line", 0))))
     ]
     counts: dict[tuple, int] = {}
@@ -316,7 +315,8 @@ def filter_marker_hits(hits: list[dict], text: str, profile) -> list[dict]:
             key = (h["id"], h.get("para"))
             counts[key] = counts.get(key, 0) + 1
     return [
-        h for h in kept
+        h
+        for h in kept
         if h.get("id") not in BOLD_MARKER_IDS
         or h.get("scope", "paragraph") == "document"
         or counts[(h["id"], h.get("para"))] >= int(h.get("min_hits", 1))

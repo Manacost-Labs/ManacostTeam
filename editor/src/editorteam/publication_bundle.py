@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .publication_context import literal_errors
-from .wordpress import Card, ExportError, HearthstoneFormat, load_catalog, parse_format
+from .wordpress import ExportError, HearthstoneFormat, load_catalog, parse_format
 
 ARTICLE_NAME = "article.md"
 SHORTCODES_NAME = "article-shortcodes.md"
@@ -75,9 +75,18 @@ TYPE_RE = {
     key: re.compile(rf"(?<!\w)(?:{pattern})(?!\w)", re.IGNORECASE)
     for key, (_, pattern) in BG_TYPES.items()
 }
-TYPE_ALIASES = {"mechanical": "mech", "mechs": "mech", "beasts": "beast", "murlocs": "murloc",
-                "dragons": "dragon", "demons": "demon", "elementals": "elemental",
-                "pirates": "pirate", "quilboars": "quilboar", "nagas": "naga"}
+TYPE_ALIASES = {
+    "mechanical": "mech",
+    "mechs": "mech",
+    "beasts": "beast",
+    "murlocs": "murloc",
+    "dragons": "dragon",
+    "demons": "demon",
+    "elementals": "elemental",
+    "pirates": "pirate",
+    "quilboars": "quilboar",
+    "nagas": "naga",
+}
 LOBBY = re.compile(
     r"(?<!\w)в\s+лобби\s+(?:с|со)\s+(?:[\w-]+\s+){0,2}?(?P<type>"
     + "|".join(f"(?:{pattern})" for _, pattern in BG_TYPES.values())
@@ -184,7 +193,10 @@ def first_difference(expected: str, actual: str) -> tuple[int, int, str, str]:
         a = left[number] if number < len(left) else None
         b = right[number] if number < len(right) else None
         if a != b:
-            a_text, b_text = a if a is not None else "<нет строки>", b if b is not None else "<нет строки>"
+            a_text, b_text = (
+                a if a is not None else "<нет строки>",
+                b if b is not None else "<нет строки>",
+            )
             column = 1
             if a is not None and b is not None:
                 column = next(
@@ -213,75 +225,132 @@ def check_shortcodes(
     covered = {m.start() for m in tokens}
     for stray in TAG_START.finditer(text):
         if stray.start() not in covered:
-            report.add("shortcode_malformed", f"незакрытый тег шорткода «{text[stray.start():stray.start() + 30]}»",
-                       line=_line_of(text, stray.start()), **where)
+            report.add(
+                "shortcode_malformed",
+                f"незакрытый тег шорткода «{text[stray.start() : stray.start() + 30]}»",
+                line=_line_of(text, stray.start()),
+                **where,
+            )
     open_tag: tuple[re.Match, str, str] | None = None
     for token in tokens:
         tag = token.group("tag").lower()
         line = _line_of(text, token.start())
         if token.group("tag") != tag:
-            report.add("shortcode_malformed", f"тег в другом регистре: «{token.group(0)}»", line=line, **where)
+            report.add(
+                "shortcode_malformed",
+                f"тег в другом регистре: «{token.group(0)}»",
+                line=line,
+                **where,
+            )
         if token.group("close"):
             if token.group("attrs").strip():
-                report.add("shortcode_malformed", f"у закрывающего тега есть атрибуты: «{token.group(0)}»",
-                           line=line, **where)
+                report.add(
+                    "shortcode_malformed",
+                    f"у закрывающего тега есть атрибуты: «{token.group(0)}»",
+                    line=line,
+                    **where,
+                )
             if open_tag is None:
-                report.add("shortcode_unbalanced", f"закрывающий «{token.group(0)}» без открывающего",
-                           line=line, **where)
+                report.add(
+                    "shortcode_unbalanced",
+                    f"закрывающий «{token.group(0)}» без открывающего",
+                    line=line,
+                    **where,
+                )
                 continue
             opener, open_name, card_id = open_tag
             open_tag = None
             if open_name != tag:
-                report.add("shortcode_unbalanced",
-                           f"«{opener.group(0)}» закрыт чужим тегом «{token.group(0)}»", line=line, **where)
+                report.add(
+                    "shortcode_unbalanced",
+                    f"«{opener.group(0)}» закрыт чужим тегом «{token.group(0)}»",
+                    line=line,
+                    **where,
+                )
                 continue
-            inner = text[opener.end():token.start()]
+            inner = text[opener.end() : token.start()]
             if not inner.strip():
-                report.add("shortcode_empty", f"пустой шорткод «{opener.group(0)}»", line=line, **where)
+                report.add(
+                    "shortcode_empty", f"пустой шорткод «{opener.group(0)}»", line=line, **where
+                )
                 continue
             if "\n" in inner or "\r" in inner:
-                report.add("shortcode_multiline", f"шорткод «{opener.group(0)}» переносит строку",
-                           line=line, **where)
+                report.add(
+                    "shortcode_multiline",
+                    f"шорткод «{opener.group(0)}» переносит строку",
+                    line=line,
+                    **where,
+                )
                 continue
             if card_id:
                 pairs.append((tag, card_id, inner))
             continue
         # открывающий
-        if open_tag is not None and "\n" in text[open_tag[0].end():token.start()]:
+        if open_tag is not None and "\n" in text[open_tag[0].end() : token.start()]:
             # шорткод не переносит строку: прошлый тег просто не закрыт
-            report.add("shortcode_unbalanced", f"«{open_tag[0].group(0)}» не закрыт",
-                       line=_line_of(text, open_tag[0].start()), **where)
+            report.add(
+                "shortcode_unbalanced",
+                f"«{open_tag[0].group(0)}» не закрыт",
+                line=_line_of(text, open_tag[0].start()),
+                **where,
+            )
             open_tag = None
         if open_tag is not None:
-            report.add("shortcode_nested",
-                       f"шорткод «{token.group(0)}» вложен в «{open_tag[0].group(0)}»", line=line, **where)
+            report.add(
+                "shortcode_nested",
+                f"шорткод «{token.group(0)}» вложен в «{open_tag[0].group(0)}»",
+                line=line,
+                **where,
+            )
             continue
         attrs = OPEN_ATTRS.fullmatch(token.group("attrs"))
         card_id = attrs.group("id") if attrs else ""
         if not attrs:
-            report.add("shortcode_malformed", f"ожидалось {tag} id=\"…\": «{token.group(0)}»", line=line, **where)
+            report.add(
+                "shortcode_malformed",
+                f'ожидалось {tag} id="…": «{token.group(0)}»',
+                line=line,
+                **where,
+            )
         if expected_tag and tag != expected_tag:
             mode = "Полей сражений" if expected_tag == "hs_bg" else "этого формата"
-            report.add("shortcode_wrong_tag",
-                       f"«{token.group(0)}»: для {mode} нужен тег [{expected_tag}]", line=line, **where)
+            report.add(
+                "shortcode_wrong_tag",
+                f"«{token.group(0)}»: для {mode} нужен тег [{expected_tag}]",
+                line=line,
+                **where,
+            )
         if card_id and catalog is not None:
             formats = catalog.formats.get(card_id)
             if formats is None:
-                report.add("shortcode_unknown_id", f"ID {card_id} нет в каталоге", line=line, **where)
+                report.add(
+                    "shortcode_unknown_id", f"ID {card_id} нет в каталоге", line=line, **where
+                )
             elif game_format is not None and game_format not in formats:
-                report.add("shortcode_wrong_format",
-                           f"ID {card_id} не подтверждён каталогом для формата {game_format.value}",
-                           line=line, **where)
+                report.add(
+                    "shortcode_wrong_format",
+                    f"ID {card_id} не подтверждён каталогом для формата {game_format.value}",
+                    line=line,
+                    **where,
+                )
             elif game_format is None:
                 bg = HearthstoneFormat.BATTLEGROUNDS
                 supported = bg in formats if tag == "hs_bg" else bool(formats - {bg})
                 if not supported:
-                    report.add("shortcode_wrong_format",
-                               f"ID {card_id} не подтверждён каталогом для [{tag}]", line=line, **where)
+                    report.add(
+                        "shortcode_wrong_format",
+                        f"ID {card_id} не подтверждён каталогом для [{tag}]",
+                        line=line,
+                        **where,
+                    )
         open_tag = (token, tag, card_id)
     if open_tag is not None:
-        report.add("shortcode_unbalanced", f"«{open_tag[0].group(0)}» не закрыт",
-                   line=_line_of(text, open_tag[0].start()), **where)
+        report.add(
+            "shortcode_unbalanced",
+            f"«{open_tag[0].group(0)}» не закрыт",
+            line=_line_of(text, open_tag[0].start()),
+            **where,
+        )
     return pairs
 
 
@@ -331,7 +400,9 @@ def lobby_tautologies(
     """
     found = []
     context_plain = strip_shortcodes(context)
-    context_ids = [m.group("id") for m in re.finditer(r'\[hs_bg\s+id="(?P<id>[A-Za-z0-9_]+)"\]', context)]
+    context_ids = [
+        m.group("id") for m in re.finditer(r'\[hs_bg\s+id="(?P<id>[A-Za-z0-9_]+)"\]', context)
+    ]
     for sentence in SENTENCE_SPLIT.split(text):
         plain = strip_shortcodes(sentence)
         ids = context_ids + [
@@ -345,7 +416,9 @@ def lobby_tautologies(
             ) or bool(TYPE_RE[kind].search(context_plain))
             by_catalog = catalog is not None and any(kind in catalog.types.get(i, ()) for i in ids)
             if elsewhere or by_catalog:
-                found.append(f"«{' '.join(match.group(0).split())}» про существо типа {BG_TYPES[kind][0]}")
+                found.append(
+                    f"«{' '.join(match.group(0).split())}» про существо типа {BG_TYPES[kind][0]}"
+                )
     return found
 
 
@@ -369,18 +442,37 @@ def check_seo(
         return
     for name in SEO_REQUIRED:
         if name not in seo:
-            report.add("seo_missing_field", f"нет обязательного поля IndexPilot «{name}»", field=name, **where)
+            report.add(
+                "seo_missing_field",
+                f"нет обязательного поля IndexPilot «{name}»",
+                field=name,
+                **where,
+            )
     for name in (*SEO_PLAIN_FIELDS, "schema_type"):
         if name in seo and (not isinstance(seo[name], str) or not seo[name].strip()):
-            report.add("seo_invalid_field", f"поле «{name}» должно быть непустой строкой", field=name, **where)
+            report.add(
+                "seo_invalid_field",
+                f"поле «{name}» должно быть непустой строкой",
+                field=name,
+                **where,
+            )
     for name in SEO_PLAIN_FIELDS:
         if isinstance(seo.get(name), str) and TAG_START.search(seo[name]):
-            report.add("seo_shortcode_in_plain_field", f"в «{name}» шорткод: поле выводится как текст",
-                       field=name, **where)
+            report.add(
+                "seo_shortcode_in_plain_field",
+                f"в «{name}» шорткод: поле выводится как текст",
+                field=name,
+                **where,
+            )
     if "answer" in seo:
         answer = seo["answer"]
         if not isinstance(answer, str) or (not answer.strip() and seo.get("schema_type") != "none"):
-            report.add("seo_invalid_field", "«answer» должен быть непустой строкой", field="answer", **where)
+            report.add(
+                "seo_invalid_field",
+                "«answer» должен быть непустой строкой",
+                field="answer",
+                **where,
+            )
     faq = seo.get("faq")
     if "faq" in seo and not isinstance(faq, list):
         report.add("seo_invalid_field", "«faq» должен быть массивом", field="faq", **where)
@@ -389,24 +481,44 @@ def check_seo(
     for number, item in enumerate(faq, 1):
         if (
             not isinstance(item, dict)
-            or not isinstance(item.get("question"), str) or not item["question"].strip()
-            or not isinstance(item.get("answer"), str) or not item["answer"].strip()
+            or not isinstance(item.get("question"), str)
+            or not item["question"].strip()
+            or not isinstance(item.get("answer"), str)
+            or not item["answer"].strip()
         ):
-            report.add("seo_invalid_field", f"faq[{number}]: нужны непустые question и answer",
-                       field=f"faq[{number}]", **where)
+            report.add(
+                "seo_invalid_field",
+                f"faq[{number}]: нужны непустые question и answer",
+                field=f"faq[{number}]",
+                **where,
+            )
 
     # свежесть
     stamped = seo.get("article_sha256")
     if stamped is None:
         if require_hash:
-            report.add("seo_hash_missing",
-                       "в seo.json нет article_sha256: нельзя доказать, что SEO собрано по этой статье "
-                       "(stamp-seo)", field="article_sha256", **where)
+            report.add(
+                "seo_hash_missing",
+                "в seo.json нет article_sha256: нельзя доказать, что SEO собрано по этой статье "
+                "(stamp-seo)",
+                field="article_sha256",
+                **where,
+            )
     elif not isinstance(stamped, str) or not SHA256.fullmatch(stamped):
-        report.add("seo_invalid_field", "article_sha256 должен быть 64 hex-символа", field="article_sha256", **where)
+        report.add(
+            "seo_invalid_field",
+            "article_sha256 должен быть 64 hex-символа",
+            field="article_sha256",
+            **where,
+        )
     elif check_hash and article is not None and stamped != article_digest(article):
-        report.add("stale_seo", "статья изменилась после генерации SEO: article_sha256 не совпадает "
-                   "со статьёй; пересобрать SEO и выполнить stamp-seo", field="article_sha256", **where)
+        report.add(
+            "stale_seo",
+            "статья изменилась после генерации SEO: article_sha256 не совпадает "
+            "со статьёй; пересобрать SEO и выполнить stamp-seo",
+            field="article_sha256",
+            **where,
+        )
 
     # шорткоды и тексты ответов
     rich: list[tuple[str, str, str]] = []  # (поле, текст, контекст)
@@ -422,31 +534,46 @@ def check_seo(
             rich.append((f"faq[{number}].answer", item["answer"], question))
     for name, text, _ in rich:
         pairs = check_shortcodes(
-            text, report, where={"file": seo_file, "field": name},
-            expected_tag=expected_tag, game_format=game_format, catalog=catalog,
+            text,
+            report,
+            where={"file": seo_file, "field": name},
+            expected_tag=expected_tag,
+            game_format=game_format,
+            catalog=catalog,
         )
         if catalog is None and article_ids is not None:
             for _, card_id, inner in pairs:
                 if card_id not in article_ids:
-                    report.add("seo_shortcode_unconfirmed",
-                               f"шорткод {card_id} («{inner}») не встречается в статье и не подтверждён каталогом",
-                               file=seo_file, field=name)
+                    report.add(
+                        "seo_shortcode_unconfirmed",
+                        f"шорткод {card_id} («{inner}») не встречается в статье и не подтверждён каталогом",
+                        file=seo_file,
+                        field=name,
+                    )
 
     if author_context is not None:
-        texts = [(name, seo[name]) for name in ("title", "description") if isinstance(seo.get(name), str)]
+        texts = [
+            (name, seo[name]) for name in ("title", "description") if isinstance(seo.get(name), str)
+        ]
         texts += [(name, text) for name, text, _ in rich]
         for name, text in texts:
             for message in literal_errors(author_context, text):
                 report.add("forbidden_literal", f"{name}: {message}", file=seo_file, field=name)
 
-    if game_format is HearthstoneFormat.BATTLEGROUNDS or (game_format is None and expected_tag == "hs_bg"):
+    if game_format is HearthstoneFormat.BATTLEGROUNDS or (
+        game_format is None and expected_tag == "hs_bg"
+    ):
         for name, text, context in rich:
             if name.endswith(".question"):
                 continue
             for message in lobby_tautologies(text, context=context, catalog=catalog):
-                report.add("lobby_tautology",
-                           f"{name}: тавтология {message} — существо этого типа и так бывает "
-                           f"только в лобби со своим типом", file=seo_file, field=name)
+                report.add(
+                    "lobby_tautology",
+                    f"{name}: тавтология {message} — существо этого типа и так бывает "
+                    f"только в лобби со своим типом",
+                    file=seo_file,
+                    field=name,
+                )
 
 
 # ── вёрстка Манакоста ────────────────────────────────────────────────────────
@@ -478,8 +605,10 @@ GALLERY = re.compile(r"\[gallery\b(?P<attrs>[^\]]*)\]", re.IGNORECASE)
 GALLERY_COLUMNS = re.compile(r"(?<![\w-])columns\s*=\s*[^\w\s\]]?\s*(?P<n>\d+)", re.IGNORECASE)
 BOLD = re.compile(r"\*\*[^*\n]+\*\*|__[^_\n]+__|<(?:strong|b)\b[^>]*>", re.IGNORECASE)
 BLOCK_SPLIT = re.compile(r"\n[ \t]*\n")
-SERVICE_BLOCK = re.compile(r"(?:\[(?!hs_bg\b|hs_card\b)/?[a-z_]+|!\[|<img\b|<figure\b|<!--|-{3,}\s*$|\*{3,}\s*$|\|)",
-                           re.IGNORECASE)
+SERVICE_BLOCK = re.compile(
+    r"(?:\[(?!hs_bg\b|hs_card\b)/?[a-z_]+|!\[|<img\b|<figure\b|<!--|-{3,}\s*$|\*{3,}\s*$|\|)",
+    re.IGNORECASE,
+)
 
 
 def _line_start(text: str, pos: int) -> int:
@@ -488,7 +617,7 @@ def _line_start(text: str, pos: int) -> int:
 
 def _previous_line(text: str, pos: int) -> str:
     """Последняя непустая строка перед позицией `pos`."""
-    for line in reversed(text[:_line_start(text, pos)].split("\n")):
+    for line in reversed(text[: _line_start(text, pos)].split("\n")):
         if line.strip():
             return line
     return ""
@@ -531,35 +660,48 @@ def check_layout(article: str, report: BundleReport, *, file: str = ARTICLE_NAME
     for panel in panels:
         line = _line_of(article, panel.start())
         if PANEL_NOISE.search(panel.group(0)):
-            report.add("bundle.banned_panel_noise",
-                       "в [su_panel] «Обратите внимание»: панель и так выделяет текст, уберите шумную фразу",
-                       file=file, line=line)
+            report.add(
+                "bundle.banned_panel_noise",
+                "в [su_panel] «Обратите внимание»: панель и так выделяет текст, уберите шумную фразу",
+                file=file,
+                line=line,
+            )
         else:
             label = _previous_line(article, panel.start())
             if PANEL_NOISE.search(label) and _words(label) <= NOISE_LABEL_MAX_WORDS:
-                report.add("bundle.banned_panel_noise",
-                           "над [su_panel] подпись «Обратите внимание»: панель и так выделяет текст, "
-                           "уберите шумную фразу", file=file, line=line)
+                report.add(
+                    "bundle.banned_panel_noise",
+                    "над [su_panel] подпись «Обратите внимание»: панель и так выделяет текст, "
+                    "уберите шумную фразу",
+                    file=file,
+                    line=line,
+                )
 
     updates = [panel for panel in panels if PANEL_UPDATE.search(panel.group("body"))]
     if updates:
         first = updates[0]
-        for match in re.finditer(r"[^\n]+", article[:first.start()]):
+        for match in re.finditer(r"[^\n]+", article[: first.start()]):
             if _is_link_line(match.group(0)):
-                report.add("bundle.panel_order",
-                           f"блок ссылок (строка {_line_of(article, match.start())}) стоит раньше панели "
-                           f"обновления [su_panel]: поставьте панель с датой и патчем перед ссылками на "
-                           f"разделы и Telegram, а ссылки отделите линией ---",
-                           file=file, line=_line_of(article, first.start()))
+                report.add(
+                    "bundle.panel_order",
+                    f"блок ссылок (строка {_line_of(article, match.start())}) стоит раньше панели "
+                    f"обновления [su_panel]: поставьте панель с датой и патчем перед ссылками на "
+                    f"разделы и Telegram, а ссылки отделите линией ---",
+                    file=file,
+                    line=_line_of(article, first.start()),
+                )
                 break
 
     for gallery in GALLERY.finditer(article):
         columns = GALLERY_COLUMNS.search(gallery.group("attrs"))
         if columns and int(columns.group("n")) > MAX_GALLERY_COLUMNS:
-            report.add("bundle.gallery_columns",
-                       f"[gallery] с columns={columns.group('n')}: не больше {MAX_GALLERY_COLUMNS} отдельных "
-                       f"карт в ряд, иначе они мельчают; 4 и больше — только одной сборной картинкой",
-                       file=file, line=_line_of(article, gallery.start()))
+            report.add(
+                "bundle.gallery_columns",
+                f"[gallery] с columns={columns.group('n')}: не больше {MAX_GALLERY_COLUMNS} отдельных "
+                f"карт в ряд, иначе они мельчают; 4 и больше — только одной сборной картинкой",
+                file=file,
+                line=_line_of(article, gallery.start()),
+            )
 
     intro = intro_paragraphs(article)
     if intro and not any(BOLD.search(paragraph) for paragraph in intro):
@@ -580,13 +722,18 @@ def _resolve_format(
         return selected, _expected_tag(selected)
     tags = {m.group("tag").lower() for m in TAG.finditer(shortcodes or "") if not m.group("close")}
     if len(tags) > 1:
-        report.add("shortcode_mixed_tags", "в статье смешаны [hs_bg] и [hs_card]; укажите --format",
-                   file=SHORTCODES_NAME)
+        report.add(
+            "shortcode_mixed_tags",
+            "в статье смешаны [hs_bg] и [hs_card]; укажите --format",
+            file=SHORTCODES_NAME,
+        )
         return None, None
     if tags == {"hs_bg"}:
         return HearthstoneFormat.BATTLEGROUNDS, "hs_bg"
     if tags:
-        report.warnings.append("формат не указан: теги [hs_card] проверены без привязки к Стандарту/Вольному/Арене")
+        report.warnings.append(
+            "формат не указан: теги [hs_card] проверены без привязки к Стандарту/Вольному/Арене"
+        )
         return None, "hs_card"
     return None, None
 
@@ -604,7 +751,12 @@ def verify_texts(
     names: dict | None = None,
 ) -> BundleReport:
     """Проверка связки по уже прочитанным текстам (для тестов и pack)."""
-    names = {"article": ARTICLE_NAME, "shortcodes": SHORTCODES_NAME, "seo": SEO_NAME, **(names or {})}
+    names = {
+        "article": ARTICLE_NAME,
+        "shortcodes": SHORTCODES_NAME,
+        "seo": SEO_NAME,
+        **(names or {}),
+    }
     report = BundleReport()
     article = normalize(article)
     report.article_sha256 = article_digest(article)
@@ -618,8 +770,12 @@ def verify_texts(
     report.format = selected.value if selected else None
 
     if TAG_START.search(article):
-        report.add("article_has_shortcodes", "в статье без шорткодов есть теги шорткодов",
-                   file=names["article"], line=_line_of(article, TAG_START.search(article).start()))
+        report.add(
+            "article_has_shortcodes",
+            "в статье без шорткодов есть теги шорткодов",
+            file=names["article"],
+            line=_line_of(article, TAG_START.search(article).start()),
+        )
     check_layout(article, report, file=names["article"])
 
     article_ids: set[str] | None = None
@@ -631,11 +787,16 @@ def verify_texts(
                 "text_mismatch",
                 f"текст без шорткодов расходится со статьёй, строка {line}, позиция {column}: "
                 f"статья «{left[:160]}» ≠ шорткоды «{right[:160]}»",
-                file=names["shortcodes"], line=line,
+                file=names["shortcodes"],
+                line=line,
             )
         pairs = check_shortcodes(
-            shortcodes, report, where={"file": names["shortcodes"]},
-            expected_tag=expected_tag, game_format=selected, catalog=catalog,
+            shortcodes,
+            report,
+            where={"file": names["shortcodes"]},
+            expected_tag=expected_tag,
+            game_format=selected,
+            catalog=catalog,
         )
         article_ids = {card_id for _, card_id, _ in pairs}
     else:
@@ -645,9 +806,17 @@ def verify_texts(
 
     if seo is not None:
         check_seo(
-            seo, report, article=article, require_hash=require_seo_hash, check_hash=check_seo_hash,
-            expected_tag=expected_tag, game_format=selected, catalog=catalog,
-            article_ids=article_ids, author_context=author_context, seo_file=names["seo"],
+            seo,
+            report,
+            article=article,
+            require_hash=require_seo_hash,
+            check_hash=check_seo_hash,
+            expected_tag=expected_tag,
+            game_format=selected,
+            catalog=catalog,
+            article_ids=article_ids,
+            author_context=author_context,
+            seo_file=names["seo"],
         )
     else:
         report.warnings.append("seo.json не передан: SEO не проверено")
@@ -658,7 +827,11 @@ def _read_text(path: Path, report: BundleReport, label: str) -> str | None:
     try:
         return path.read_bytes().decode("utf-8-sig")
     except OSError as exc:
-        report.add("read_error", f"{label}: не удалось прочитать {path}: {exc.strerror or exc}", file=str(path))
+        report.add(
+            "read_error",
+            f"{label}: не удалось прочитать {path}: {exc.strerror or exc}",
+            file=str(path),
+        )
     except UnicodeDecodeError:
         report.add("read_error", f"{label}: {path} не в UTF-8", file=str(path))
     return None
@@ -671,8 +844,12 @@ def _read_json(path: Path, report: BundleReport, label: str) -> object | None:
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
-        report.add("json_invalid", f"{label}: некорректный JSON ({exc.msg}, строка {exc.lineno})",
-                   file=str(path), line=exc.lineno)
+        report.add(
+            "json_invalid",
+            f"{label}: некорректный JSON ({exc.msg}, строка {exc.lineno})",
+            file=str(path),
+            line=exc.lineno,
+        )
         return None
 
 
@@ -697,8 +874,12 @@ def _load_inputs(args_like: dict, report: BundleReport) -> _Inputs:
             try:
                 inputs.seo = json.loads(inputs.seo_raw)
             except json.JSONDecodeError as exc:
-                report.add("json_invalid", f"seo.json: некорректный JSON ({exc.msg}, строка {exc.lineno})",
-                           file=str(args_like["seo"]), line=exc.lineno)
+                report.add(
+                    "json_invalid",
+                    f"seo.json: некорректный JSON ({exc.msg}, строка {exc.lineno})",
+                    file=str(args_like["seo"]),
+                    line=exc.lineno,
+                )
     if args_like.get("catalog"):
         try:
             inputs.catalog = load_catalog_index(Path(args_like["catalog"]))
@@ -708,8 +889,11 @@ def _load_inputs(args_like: dict, report: BundleReport) -> _Inputs:
         context = _read_json(Path(args_like["author_context"]), report, "author context")
         if context is not None:
             if not isinstance(context, dict) or not isinstance(context.get("requirements"), list):
-                report.add("author_context_invalid", "author context: нужен объект с массивом requirements",
-                           file=str(args_like["author_context"]))
+                report.add(
+                    "author_context_invalid",
+                    "author context: нужен объект с массивом requirements",
+                    file=str(args_like["author_context"]),
+                )
             else:
                 inputs.author_context = context
     return inputs
@@ -727,14 +911,24 @@ def verify(
 ) -> BundleReport:
     """Проверить связку файлов на диске."""
     loading = BundleReport()
-    paths = {"article": article, "shortcodes": shortcodes, "seo": seo,
-             "catalog": catalog, "author_context": author_context}
+    paths = {
+        "article": article,
+        "shortcodes": shortcodes,
+        "seo": seo,
+        "catalog": catalog,
+        "author_context": author_context,
+    }
     inputs = _load_inputs(paths, loading)
     if inputs.article is None or loading.errors:
         return loading
     return verify_texts(
-        inputs.article, shortcodes=inputs.shortcodes, seo=inputs.seo, catalog=inputs.catalog,
-        author_context=inputs.author_context, game_format=game_format, require_seo_hash=require_seo_hash,
+        inputs.article,
+        shortcodes=inputs.shortcodes,
+        seo=inputs.seo,
+        catalog=inputs.catalog,
+        author_context=inputs.author_context,
+        game_format=game_format,
+        require_seo_hash=require_seo_hash,
         names={
             "article": Path(article).name,
             "shortcodes": Path(shortcodes).name if shortcodes else SHORTCODES_NAME,
@@ -777,7 +971,10 @@ def stamp_seo(
     if inputs.article is None or loading.errors:
         return loading
     report = verify_texts(
-        inputs.article, seo=inputs.seo, game_format=game_format, check_seo_hash=False,
+        inputs.article,
+        seo=inputs.seo,
+        game_format=game_format,
+        check_seo_hash=False,
         names={"seo": Path(seo).name},
     )
     if report.errors:
@@ -807,8 +1004,13 @@ def pack(
     манифест пишется последним: пакет без манифеста считается недособранным.
     """
     report = verify(
-        article, shortcodes=shortcodes, seo=seo, catalog=catalog, author_context=author_context,
-        game_format=game_format, require_seo_hash=require_seo_hash,
+        article,
+        shortcodes=shortcodes,
+        seo=seo,
+        catalog=catalog,
+        author_context=author_context,
+        game_format=game_format,
+        require_seo_hash=require_seo_hash,
     )
     if slug is not None and not SLUG.fullmatch(slug):
         report.add("slug_invalid", "slug: только латиница в нижнем регистре, цифры и дефис")
@@ -816,8 +1018,12 @@ def pack(
         seo_data = json.loads(Path(seo).read_text(encoding="utf-8-sig"))
         seo_slug = str(seo_data.get("slug", "")).strip().strip("/").split("/")[-1]
         if seo_slug and seo_slug != slug:
-            report.add("seo_slug_mismatch", f"slug пакета «{slug}» не совпадает со slug в seo.json «{seo_slug}»",
-                       file=Path(seo).name, field="slug")
+            report.add(
+                "seo_slug_mismatch",
+                f"slug пакета «{slug}» не совпадает со slug в seo.json «{seo_slug}»",
+                file=Path(seo).name,
+                field="slug",
+            )
     if not report.ok:
         return report, None
 
@@ -825,7 +1031,9 @@ def pack(
         ARTICLE_NAME: normalize(Path(article).read_bytes().decode("utf-8-sig")).encode("utf-8"),
     }
     if shortcodes:
-        files[SHORTCODES_NAME] = normalize(Path(shortcodes).read_bytes().decode("utf-8-sig")).encode("utf-8")
+        files[SHORTCODES_NAME] = normalize(
+            Path(shortcodes).read_bytes().decode("utf-8-sig")
+        ).encode("utf-8")
     if seo:
         files[SEO_NAME] = Path(seo).read_bytes().decode("utf-8-sig").encode("utf-8")
     manifest = {
@@ -891,12 +1099,17 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--seo", help="seo.json для IndexPilot")
         p.add_argument("--catalog", help="каталог карт (JSON) для сверки ID")
         p.add_argument("--author-context", help="author context с forbidden_literals")
-        p.add_argument("--format", choices=FORMATS, help="формат: hs_bg для battlegrounds, иначе hs_card")
+        p.add_argument(
+            "--format", choices=FORMATS, help="формат: hs_bg для battlegrounds, иначе hs_card"
+        )
 
     verify_p = sub.add_parser("verify", help="проверить связку")
     common(verify_p)
-    verify_p.add_argument("--require-seo-hash", action="store_true",
-                          help="отсутствие article_sha256 в seo.json — ошибка")
+    verify_p.add_argument(
+        "--require-seo-hash",
+        action="store_true",
+        help="отсутствие article_sha256 в seo.json — ошибка",
+    )
 
     stamp_p = sub.add_parser("stamp-seo", help="записать article_sha256 в seo.json")
     stamp_p.add_argument("--article", required=True)
@@ -908,8 +1121,11 @@ def build_parser() -> argparse.ArgumentParser:
     common(pack_p)
     pack_p.add_argument("--output-dir", required=True)
     pack_p.add_argument("--slug")
-    pack_p.add_argument("--no-require-seo-hash", action="store_true",
-                        help="не требовать article_sha256 (по умолчанию требуется)")
+    pack_p.add_argument(
+        "--no-require-seo-hash",
+        action="store_true",
+        help="не требовать article_sha256 (по умолчанию требуется)",
+    )
     return parser
 
 
@@ -920,22 +1136,38 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "verify":
         report = verify(
-            args.article, shortcodes=args.shortcodes, seo=args.seo, catalog=args.catalog,
-            author_context=args.author_context, game_format=args.format,
+            args.article,
+            shortcodes=args.shortcodes,
+            seo=args.seo,
+            catalog=args.catalog,
+            author_context=args.author_context,
+            game_format=args.format,
             require_seo_hash=args.require_seo_hash,
         )
         payload = report.to_dict()
     elif args.command == "stamp-seo":
         report = stamp_seo(args.article, args.seo, output=args.output, game_format=args.format)
-        payload = {**report.to_dict(), "written": str(args.output or args.seo) if report.ok else None}
+        payload = {
+            **report.to_dict(),
+            "written": str(args.output or args.seo) if report.ok else None,
+        }
     else:
         report, manifest = pack(
-            args.article, args.output_dir, shortcodes=args.shortcodes, seo=args.seo,
-            catalog=args.catalog, author_context=args.author_context, game_format=args.format,
-            slug=args.slug, require_seo_hash=not args.no_require_seo_hash,
+            args.article,
+            args.output_dir,
+            shortcodes=args.shortcodes,
+            seo=args.seo,
+            catalog=args.catalog,
+            author_context=args.author_context,
+            game_format=args.format,
+            slug=args.slug,
+            require_seo_hash=not args.no_require_seo_hash,
         )
-        payload = {**report.to_dict(), "output_dir": str(args.output_dir) if manifest else None,
-                   "manifest": manifest}
+        payload = {
+            **report.to_dict(),
+            "output_dir": str(args.output_dir) if manifest else None,
+            "manifest": manifest,
+        }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0 if report.ok else 1
 

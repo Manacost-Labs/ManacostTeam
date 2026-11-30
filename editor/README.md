@@ -101,7 +101,10 @@ editor-team validate-edit before.md after.md \
   --current-patch 36.4 --current-meta-epoch 2026-08-31
 ```
 
-`FACTUAL_SEMANTIC_DRIFT`, `CERTAINTY_DRIFT` и `STALE_EVIDENCE` отклоняют правку. Исходные source/replay данные не попадают в промпт редактора: только `claim_id`, `meaning`, `confidence`, `patch` и `meta_epoch`.
+Без `--claims-after` контракт утверждений после правки не сверяется:
+`claim_contract: not_performed` (с ним — `checked`, без утверждений — `no_claims`).
+
+`FACTUAL_SEMANTIC_DRIFT`, `CERTAINTY_DRIFT` и `STALE_EVIDENCE` отклоняют правку. Исходные source/replay данные не попадают в промпт модели-автора (шлюз `/v1/editor/edit` и `/v2/edit`: анализ, черновик, ремонт; фильтр `go/internal/claimfilter`). Модель видит `claim_id`, `meaning` (строкой или объектом), `confidence`, `patch`, `meta_epoch`; `action`, `condition`, `exception`, `reason`; из `research_context` — только `example`, `counterexample`, `tradeoff`. Текстовое поле со ссылкой, названием площадки или выборкой/реплеями скрывается целиком, заглушка «в источниках не найдено» не передаётся. `evidence_refs`, `status` и `research_context` целиком получает только проверка фактов (critic `/v2`). Пересборка по `research_handoff` (`mode: reconstruct`) — отдельный контракт: автор получает handoff с источниками и цитирует их ссылками.
 
 ### Continuous Corpus Learning
 
