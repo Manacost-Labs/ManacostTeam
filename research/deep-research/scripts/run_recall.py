@@ -9,7 +9,10 @@ one executor per source class (in parallel), en/ru/zh queries, link following,
 a refutation pass and the saturation stop. Reading comes before new queries:
 each lane opens up to ``--max-opens`` surfaced pages per wave, and results an
 earlier wave left unread are opened before the next wave's queries within the
-same ``--budget``. Search goes through the existing
+same ``--budget``. Before the first wave the statistics lane reads the
+registry's first-party ``koloda-*`` datasets for the case mode from the free
+Koloda statistics API (the step 0 of every Hearthstone research run), at one
+budget action each. Search goes through the existing
 TinyFish adapter in ``community_sources.py``; responses are cached so planners
 are compared on identical results. ``--record`` appends the result to
 ``history.jsonl``; ``history`` prints the trend. ``check-gold`` re-opens every
@@ -51,7 +54,7 @@ from search_waves import (
     plan_wave,
     reading_order,
 )
-from source_classes import SOURCE_CLASSES
+from source_classes import REGISTRY, SOURCE_CLASSES
 
 SCRIPTS = Path(__file__).resolve().parent
 RESEARCH = SCRIPTS.parents[1]
@@ -63,6 +66,9 @@ MIN_WAVE_ACTIONS = 16
 # Same budget as the recorded baselines; reading gets more of it, not more budget.
 DEFAULT_BUDGET = 36
 DEFAULT_MAX_OPENS = DEFAULT_MAX_READS
+# Case mode -> registry dataset mode of the first-party statistics API.
+STATS_MODES = {"constructed": "constructed", "wild": "constructed", "battlegrounds": "battlegrounds", "arena": "arena"}
+STATS_HOST = "api.kolodahearthstone.com"
 
 
 def utc_now() -> str:
@@ -113,13 +119,15 @@ class Searcher:
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.offline = offline
-        self.calls = {"search": 0, "fetch": 0, "cache_hits": 0}
+        self.calls = {"search": 0, "fetch": 0, "stats": 0, "cache_hits": 0}
+        self.hits = {"search": 0, "fetch": 0, "stats": 0}
 
     def _cached(self, kind: str, key: dict[str, Any], produce: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         digest = hashlib.sha256(json.dumps([kind, key], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         path = self.cache_dir / f"{kind}-{digest}.json"
         if path.is_file():
             self.calls["cache_hits"] += 1
+            self.hits[kind] += 1
             return json.loads(path.read_text(encoding="utf-8"))
         if self.offline:
             raise RuntimeError(f"offline: no cached {kind} response")
@@ -174,6 +182,30 @@ class Searcher:
         results = envelope["results"]
         return results[0] if results and results[0].get("content") else None
 
+    def stats(self, url: str) -> dict[str, Any] | None:
+        """One first-party statistics route, read from the free Koloda API (no search provider)."""
+        from community_sources import stats_api_get_bytes
+
+        def produce() -> dict[str, Any]:
+            return {"source_url": url, "title": f"Koloda statistics {url}",
+                    "content": stats_api_get_bytes(url).decode("utf-8")}
+
+        page = self._cached("stats", {"url": url}, produce)
+        return page if page.get("content") else None
+
+
+def stats_datasets(mode: str | None) -> list[dict[str, Any]]:
+    """Registry ``koloda-*`` statistics datasets that serve a case mode."""
+    wanted = STATS_MODES.get(str(mode))
+    if not wanted:
+        return []
+    registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    return [
+        entry for entry in registry.get("datasets", [])
+        if str(entry.get("id", "")).startswith("koloda-") and entry.get("host") == STATS_HOST
+        and wanted in entry.get("modes", []) and "statistics" in entry.get("use_for", []) and entry.get("operation")
+    ]
+
 
 class LiveRun:
     """One case, one planner: ledgers in a scratch bundle scored like any bundle."""
@@ -225,9 +257,16 @@ class LiveRun:
             record.update({"executed_at": stamp, "status": status, "result_source_ids": [], "result_candidate_ids": candidate_ids})
             self.queries.append(record)
 
-    def _open(self, url: str, record: dict[str, Any]) -> bool:
-        """Open one page as a researcher would: snapshot, outbound links, source record."""
-        page = self.searcher.fetch(url)
+    def _open(self, url: str, record: dict[str, Any], *, source_type: str = "other") -> bool:
+        """Open one page as a researcher would: snapshot, outbound links, source record.
+
+        A provider error is recorded on the query record as a failed open, like a failed search.
+        """
+        try:
+            page = self.searcher.stats(url) if source_type == "dataset" else self.searcher.fetch(url)
+        except Exception as exc:  # noqa: BLE001 -- provider failures are recorded per open, not hidden
+            record["failure_reason"] = f"{type(exc).__name__}: {exc}"
+            return False
         if not page:
             return False
         source_id = next_id("SRC", {source["source_id"] for source in self.sources})
@@ -237,7 +276,7 @@ class LiveRun:
         final = page.get("source_url") or url
         self.sources.append({
             "source_id": source_id, "title": page.get("title") or final, "requested_url": url, "final_url": final,
-            "canonical_url": canonical_url(final), "access_integrity": "full", "source_type": "other",
+            "canonical_url": canonical_url(final), "access_integrity": "full", "source_type": source_type,
             "lineage_id": f"LIN-{hashlib.sha256(canonical_url(final).encode()).hexdigest()[:10]}",
             "snapshot_path": f"snapshots/{source_id}.txt", "outbound_links": page.get("links", [])[:300],
             "found_by_query_ids": [record["query_id"]], "opened_wave": self.wave,
@@ -259,10 +298,29 @@ class LiveRun:
             self.actions += 1
             self._search(record, record["query"], [])
 
+    def _open_stats(self) -> None:
+        """Step 0: read the first-party statistics datasets of the case mode before any search."""
+        from community_sources import stats_api_endpoint
+
+        for dataset in stats_datasets(self.case.get("mode")):
+            if self.actions >= self.budget:
+                return
+            # The registry route as its ``stats-api --operation`` command reads it, without paging options.
+            url, _ = stats_api_endpoint(str(dataset["operation"]), {})
+            query_id = next_id("QRY", {str(record.get("query_id")) for record in self.queries})
+            record = {"query_id": query_id, "pass": "collection", "family": "statistics", "language": "en", "query": url,
+                      "topic": self.case["title"], "query_kind": "stats_dataset", "dataset_id": dataset["id"],
+                      "wave": 1, "executor": "statistics", "include_domains": [STATS_HOST], "executor_query": url,
+                      "executed_at": utc_now(), "result_source_ids": [], "result_candidate_ids": []}
+            self.actions += 1
+            record["status"] = "completed" if self._open(url, record, source_type="dataset") else "failed"
+            self.queries.append(record)
+
     def run_waves(self) -> None:
         wave = 0
         backlog: list[dict[str, Any]] = []
         max_waves = self.state["config"]["max_waves"]
+        self._open_stats()
         while self.actions < self.budget and not self.state["saturation"]["stop"]:
             wave += 1
             self.wave = wave
@@ -385,7 +443,7 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
     for planner in planners:
         results: dict[str, Any] = {}
         planner_failed = 0
-        responses_before = searcher.calls["search"] + searcher.calls["fetch"] + searcher.calls["cache_hits"]
+        searched_before = searcher.calls["search"] + searcher.hits["search"]
         for case in selected:
             root = out / label.replace(" ", "_") / planner / case["case_id"]
             run = LiveRun(case, planner, root, searcher, budget=args.budget, threshold=args.threshold,
@@ -404,10 +462,10 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
         print(f"{planner}: discovery recall {summary['discovery_recall']}, opened recall {summary['recall']}; "
               f"by class: {validate_recall.format_classes(summary['by_class'])}")
         failed_queries += planner_failed
-        responses = searcher.calls["search"] + searcher.calls["fetch"] + searcher.calls["cache_hits"] - responses_before
-        if args.record and not responses:
+        searched = searcher.calls["search"] + searcher.hits["search"] - searched_before
+        if args.record and not searched:
             # An empty cache offline (or a dead provider) scores zero; that is not a recall measurement.
-            print(f"{planner}: no provider response in this run; history not recorded", file=sys.stderr)
+            print(f"{planner}: no search response in this run; history not recorded", file=sys.stderr)
         elif args.record:
             append_history(Path(args.directory), history_entry(
                 label=label, mode="live-search", summary=summary,

@@ -516,6 +516,56 @@ class ReadingPriorityTest(unittest.TestCase):
             self.assertFalse((Path(temp) / run_recall.HISTORY_FILE).exists())
             self.assertIn("history not recorded", errors.getvalue())
 
+    def test_first_party_statistics_are_opened_before_the_first_wave(self) -> None:
+        self.assertEqual({entry["id"] for entry in run_recall.stats_datasets("wild")},
+                         {"koloda-constructed-archetypes", "koloda-constructed-decks", "koloda-hsguru-meta"})
+        self.assertEqual({entry["id"] for entry in run_recall.stats_datasets("battlegrounds")},
+                         {"koloda-battlegrounds-heroes", "koloda-battlegrounds-minions"})
+        self.assertEqual(run_recall.stats_datasets("unknown"), [])
+
+        class StatsSearcher(DeepIndexSearcher):
+            def stats(self, url: str) -> dict[str, Any] | None:
+                with self.lock:
+                    self.log.append(("stats", url))
+                return {"source_url": url, "title": "Koloda statistics",
+                        "content": '{"data": [{"deck": "https://www.hsguru.com/deck/1"}]}'}
+
+        case = json.loads(json.dumps(self.CASE))
+        case.update({"mode": "constructed", "gold_sources": case["gold_sources"] + [
+            {"match": "host_prefix", "host": "api.kolodahearthstone.com", "path_prefix": "/v1/hsguru", "source_class": "statistics",
+             "why": "HSGuru statistics through the Koloda API"}]})
+        with tempfile.TemporaryDirectory() as temp:
+            searcher = StatsSearcher()
+            live = run_recall.LiveRun(case, "waves", Path(temp), searcher, budget=30, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=3, names=None)
+            live.run_waves()
+            live.write()
+            report = validate_recall.score_bundle(case, Path(temp))
+        self.assertEqual([kind for kind, _ in searcher.log[:3]], ["stats"] * 3, "statistics are read before any search")
+        self.assertEqual(live.actions, 30)
+        stats = [source for source in live.sources if source["source_type"] == "dataset"]
+        self.assertEqual(len(stats), 3)
+        self.assertTrue(all(source_class(source["final_url"]) == "statistics" for source in stats))
+        self.assertEqual(report["by_class"]["statistics"]["found"], 1)
+        self.assertFalse([record for record in live.queries if "hsguru.com" in str(record.get("follow_url"))],
+                         "URLs inside a dataset are data, not links to follow")
+
+    def test_a_failing_page_open_is_recorded_not_fatal(self) -> None:
+        class FailingFetch(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                raise RuntimeError("provider down")
+
+        with tempfile.TemporaryDirectory() as temp:
+            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), FailingFetch(), budget=30, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=3, names=None)
+            live.run_waves()
+        self.assertEqual(live.sources, [])
+        rejected = [candidate for candidate in live.candidates if candidate["decision"] == "rejected"]
+        self.assertTrue(rejected)
+        failed_reads = [record for record in live.queries if record.get("query_kind") == "read_candidate"]
+        self.assertTrue(failed_reads)
+        self.assertTrue(all(record["status"] == "failed" and "provider down" in record["failure_reason"] for record in failed_reads))
+
     def test_reading_order_prefers_pages_several_queries_surfaced_then_rank(self) -> None:
         candidates = [
             {"candidate_id": "C1", "query_id": "Q1", "url": "https://a.example/one", "rank": 1, "decision": "deferred"},

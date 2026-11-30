@@ -356,7 +356,8 @@ def follow_wave(root: Path | None, wave: int, queries: list[dict[str, Any]], sou
     picks: dict[str, tuple[str, dict[str, Any]]] = {}
     for source in sources:
         identity = str(source.get("source_id"))
-        if source.get("access_integrity") not in INSPECTED or first.get(identity, 0) >= wave:
+        # A dataset is read as data: the URLs inside its rows are not links to follow.
+        if source.get("access_integrity") not in INSPECTED or first.get(identity, 0) >= wave or source.get("source_type") == "dataset":
             continue
         origin_host = (canonical_url(source_url(source)).split("/") + ["", "", ""])[2]
         for link in outbound_links(root, source):
