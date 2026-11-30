@@ -186,3 +186,16 @@ def test_render_score_compare_end_to_end(tmp_path, capsys):
     prompt = folder / "01-draft.prompt.md"
     prompt.write_text(prompt.read_text(encoding="utf-8") + "x", encoding="utf-8")
     assert DM.item_state(folder)["state"] == "error"
+
+
+def test_relative_root_in_draft_manifest_resolves_against_manifest_dir(tmp_path, monkeypatch):
+    run, manifest = _manifest(tmp_path)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["roots"] = {"r": "."}
+    manifest.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    loaded = DM.load_manifest(manifest)
+    assert DM.LB.resolve(loaded, loaded["items"][0]["run"]) == run.resolve()
+    monkeypatch.setenv("LIVE_BASELINE_ROOT_R", str(tmp_path / "elsewhere"))
+    assert Path(DM.load_manifest(manifest)["roots"]["r"]) == tmp_path / "elsewhere"
+    monkeypatch.delenv("LIVE_BASELINE_ROOT_R")
+    assert DM.main(["--out", str(tmp_path / "out"), "prepare", "--manifest", str(manifest)]) == 0

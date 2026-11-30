@@ -112,11 +112,14 @@ def test_meta_report_autofix_cuts_latin_and_keeps_nicks_urls() -> None:
     # Каменный Очаг», «Провокация держите». С T2.1c русское название ставится,
     # только где падеж определён и склонение надёжно; остальные вхождения —
     # latin_in_body для переплавки (грамматика важнее метрики). Факт: 322 → 260
-    # (в 1,24 раза), 44 замены, разбивка — docs/text-gates-calibration.md.
-    # Порог — достигнутый уровень, не ниже.
-    assert after_left <= 260
-    assert before_left / after_left >= 322 / 260
-    assert result.metrics["latin_replaced"] >= 44
+    # (в 1,24 раза), 44 замены. T2.1d: запятая без союза не переносит падеж
+    # («двигатель: Glambot, Warcry Totem с …» — второе название не заменяется):
+    # 322 → 264, 42 замены. Составные слова («combo-раса», «Reborn-…»,
+    # «Glambot-мидгейм») не заменяются: 322 → 273, 33 замены; разбивка —
+    # docs/text-gates-calibration.md. Порог — достигнутый уровень, не ниже.
+    assert after_left <= 273
+    assert before_left / after_left >= 322 / 273
+    assert result.metrics["latin_replaced"] >= 33
     assert all(r["case"] for r in result.replacements)
     for nick in ("Jeef", "Shadybunny", "Slyders"):
         assert result.text.count(nick) == text.count(nick)
@@ -127,15 +130,50 @@ def test_meta_report_autofix_cuts_latin_and_keeps_nicks_urls() -> None:
     )
 
 
+CORPUS_FOLDERS = (ROOT / "гайды", ROOT / "corpus" / "guides", ROOT / "corpus-bg" / "guides")
+# латинская «c» вместо кириллического предлога и опечатка «Exoida» (Exodia)
+REAL_TYPOS = {"c", "Exoida"}
+
+
+def _approved_corpus() -> list[tuple[Path, str]]:
+    """Одобренные тексты корпусов: (путь, профиль) из манифестов."""
+    import json
+
+    out = []
+    for corpus in ("corpus", "corpus-bg"):
+        manifest = json.loads((ROOT / corpus / "manifest.json").read_text(encoding="utf-8"))
+        for item in manifest["guides"]:
+            if item["status"] == "approved":
+                out.append((ROOT / item["path"], item["genre"]))
+    return out
+
+
 def test_corpus_guides_get_latin_findings_only_for_real_typos() -> None:
     words: set[str] = set()
-    for folder in (ROOT / "гайды", ROOT / "corpus-bg" / "guides"):
-        for path in sorted(folder.rglob("*.md")):
+    for folder in CORPUS_FOLDERS:
+        paths = sorted(folder.rglob("*.md"))
+        assert paths, folder
+        for path in paths:
             result = G.latin_gate(path.read_text(encoding="utf-8"))
             assert not result.replacements, path.name
             words |= _latin_words(result)
-    # латинская «c» вместо кириллического предлога и опечатка «Exoida» (Exodia)
-    assert words <= {"c", "Exoida"}
+    assert words <= REAL_TYPOS
+
+
+def test_validate_passes_approved_corpus_latin_except_real_typos() -> None:
+    approved = _approved_corpus()
+    assert {genre for _, genre in approved} >= {"constructed-guide", "battlegrounds-guide"}
+    for path, genre in approved:
+        text = path.read_text(encoding="utf-8")
+        result = validate(text, text, "hearthstone", genre)
+        latin = {
+            w["word"]
+            for v in result["violations"]
+            if v["kind"] == "latin_in_body"
+            for w in v["words"]
+        }
+        assert latin <= REAL_TYPOS, (path.name, latin)
+        assert "text_autofix" not in result, path.name
 
 
 # ── регистрация в server.validate ─────────────────────────────────────────
@@ -232,10 +270,76 @@ def test_profile_without_calibrated_threshold_has_no_concrete_warning() -> None:
 
 def test_concrete_thresholds_live_in_profiles() -> None:
     assert P.load("constructed-guide").text_gates["concrete_share_min"] == 0.68
-    assert P.load("battlegrounds-guide").text_gates["concrete_share_min"] == 0.64
+    assert P.load("battlegrounds-guide").text_gates["concrete_share_min"] == 0.61
     assert P.load("battlegrounds-article").text_gates["concrete_share_min"] == 0.52
     assert P.load("battlegrounds-tierlist").text_gates["concrete_share_min"] == 0.57
     assert P.load("meta-report").text_gates == {}
+
+
+# Порог конкретики — только по одобренным текстам вида: от 20 текстов —
+# 5-й процентиль, от 5 до 19 — минимум (5-й процентиль такой выборки не
+# оценивается точнее минимума); меньше 5 одобренных — порог по всем текстам
+# вида (кандидатам) остаётся предупреждением до набора одобренных.
+APPROVED_MIN, PERCENTILE_MIN = 5, 20
+BG_KINDS = {
+    "composition-guide": "battlegrounds-guide",
+    "hero-or-mechanic-guide": "battlegrounds-guide",
+    "battlegrounds-article": "battlegrounds-article",
+    "ranking": "battlegrounds-tierlist",
+}
+
+
+def _p5(values: list[float]) -> float:
+    values = sorted(values)
+    k = (len(values) - 1) * 0.05
+    low = int(k)
+    high = min(low + 1, len(values) - 1)
+    return values[low] + (values[high] - values[low]) * (k - low)
+
+
+def _floor(value: float) -> float:
+    return int(value * 100 + 1e-9) / 100
+
+
+def test_concrete_thresholds_come_from_approved_texts() -> None:
+    import json
+
+    def share(path: Path) -> float:
+        return TM.concrete_share(path.read_text(encoding="utf-8"))["share"]
+
+    approved: dict[str, list[float]] = {}
+    every: dict[str, list[float]] = {}
+    # гайды/ — одобренный корпус по умолчанию (legacy), плюс одобренные corpus/
+    for path in sorted((ROOT / "гайды").glob("*.md")):
+        approved.setdefault("constructed-guide", []).append(share(path))
+    for corpus in ("corpus", "corpus-bg"):
+        manifest = json.loads((ROOT / corpus / "manifest.json").read_text(encoding="utf-8"))
+        for item in manifest["guides"]:
+            kind = item["genre"]
+            if corpus == "corpus-bg":
+                kind = BG_KINDS[re.sub(r"^bg-\d{4}-\d\d-\d\d-|-[0-9a-f]{10}$", "", item["id"])]
+            value = share(ROOT / item["path"])
+            every.setdefault(kind, []).append(value)
+            if item["status"] == "approved":
+                approved.setdefault(kind, []).append(value)
+
+    for profile in (
+        "constructed-guide",
+        "battlegrounds-guide",
+        "battlegrounds-article",
+        "battlegrounds-tierlist",
+    ):
+        own = approved.get(profile, [])
+        if len(own) >= PERCENTILE_MIN:
+            expected = _floor(_p5(own))
+        elif len(own) >= APPROVED_MIN:
+            expected = _floor(min(own))
+        else:
+            expected = _floor(_p5(every[profile]))
+        assert P.load(profile).text_gates["concrete_share_min"] == expected, profile
+        # ни один одобренный текст не получает предупреждения от порога
+        if len(own) >= APPROVED_MIN:
+            assert sum(v < expected for v in own) <= len(own) * 0.05, profile
 
 
 def test_validate_blocks_report_leak() -> None:
@@ -250,20 +354,19 @@ def test_validate_blocks_report_leak() -> None:
 
 
 def test_autofix_replaces_bg_types_terms_and_corpus_jargon() -> None:
-    # падеж каждого слова определён: начало пункта, «и» и «/» перечня, часть
-    # составного слова через дефис
+    # падеж каждого слова определён: начало пункта, «и» и «/» перечня
     text = (
         "Naga и Quilboar остаются в топе.\n- Spell Buff: shop-buff и hand-buff.\n"
-        "- S-tier и combo-раса.\n- economy и comp.\n- Tier 2.\n"
-        "- Magnetics/Spells и spell-триггеры.\n- Golden."
+        "- S-tier и combo.\n- economy и comp.\n- Tier 2.\n"
+        "- Magnetics/Spells.\n- Golden."
     )
 
     result = G.latin_gate(text, NAMES)
 
     assert result.text == (
         "Наги и свинобразы остаются в топе.\n- Бафф заклинаний: бафф таверны и хэндбафф.\n"
-        "- S-тир и комбо-раса.\n- Экономика и композиция.\n- Тир 2.\n"
-        "- Магнетизмы/заклинания и заклинание-триггеры.\n- Золотой."
+        "- S-тир и комбо.\n- Экономика и композиция.\n- Тир 2.\n"
+        "- Магнетизмы/заклинания.\n- Золотой."
     )
     assert result.metrics["latin_in_body"] == 0
     kinds = {r["from"]: r["kind"] for r in result.replacements}
@@ -286,8 +389,8 @@ def test_phrase_without_equivalent_is_not_split_and_stays_violation() -> None:
 
 def test_capitalized_combo_is_keyword_not_jargon() -> None:
     # «Combo» с заглавной — ключевое слово «Серия приемов», а не жаргон «комбо»
-    result = G.latin_gate("Combo-карты и combo-колоды", NAMES)
-    assert result.text == "Combo-карты и комбо-колоды"
+    result = G.latin_gate("Карты с Combo и колоды с combo", NAMES)
+    assert result.text == "Карты с Combo и колоды с комбо"
     assert _latin_words(result) == {"Combo"}
 
 
@@ -307,16 +410,36 @@ def test_alias_from_snapshot_replaces_unambiguous_short_names_only() -> None:
     assert _latin_words(result) == {"Reno", "Brann", "Leeroy"}
 
 
-def test_alias_after_nick_marker_is_a_nick() -> None:
+def test_personal_name_is_not_turned_into_a_card() -> None:
+    # «Magnus» — ник игрока, а не «Магнус Манашторм» (latin.alias_stoplist)
+    text = "Magnus взял первый ранг легенды, Natalie и Jim — топ-10."
+    result = G.latin_gate(text)
+    assert result.text == text
+    assert not result.replacements
+
+
+def test_alias_after_nick_marker_is_not_replaced_but_reported() -> None:
+    # «от Silas» — ник или герой: замены нет (ник не превращается в карту), но
+    # слово из словаря карт ником не считается и остаётся нарушением; ник,
+    # совпадающий с картой, добавляют в latin.whitelist
     names = {**NAMES, "aliases": {"Silas": "Сайлас Новолуний"}}
     result = G.latin_gate("Темпо Маг от Silas. Silas — герой.", names)
     assert result.text == "Темпо Маг от Silas. Сайлас Новолуний — герой."
-    assert not result.violations
+    assert _latin_words(result) == {"Silas"}
+
+
+def test_dictionary_word_after_nick_marker_is_not_a_nick() -> None:
+    # «Урон от Venom»: Venom — слово из названия карты (Volatile Venom), а не ник;
+    # «от Taunt», «от utility» — механика и жаргон; «от Apxvoid2» — ник
+    names = {**NAMES, "names": {**NAMES["names"], "Volatile Venom": "Летучий яд"}}
+    result = G.latin_gate("Урон от Venom. Защита от taunt. Темпо Маг от Apxvoid2.", names)
+    assert _latin_words(result) == {"Venom", "taunt"}
+    assert _latin_words(G.latin_gate("Урон от Venom и от combo.")) >= {"Venom"}
 
 
 def test_new_dictionaries_keep_nicks_urls_deck_codes_and_shortcodes() -> None:
     text = (
-        "Jeef, Shadybunny и Slyders: Silas, shop-buff, 3-on-3.\n"
+        "Jeef, Shadybunny и Slyders: Silas, shop-buff и 3-on-3.\n"
         '[hs_card id="BG_X"]Silas shop-buff[/hs_card] и [3-on-3 guide](https://x.example.com/3-on-3/shop-buff)\n'
         "Код: AAECAZ8FBvoO+w6NFq8Z0xkMtAPlB/0HigIAAA== и `Naga Spell`\n"
         "https://hsreplay.net/battlegrounds/comps/Naga-Spell-Buff\n"
@@ -325,7 +448,7 @@ def test_new_dictionaries_keep_nicks_urls_deck_codes_and_shortcodes() -> None:
     result = G.latin_gate(text)
 
     first, *rest = result.text.split("\n")
-    assert first == "Jeef, Shadybunny и Slyders: Сайлас Новолуний, бафф таверны, 3 на 3."
+    assert first == "Jeef, Shadybunny и Slyders: Сайлас Новолуний, бафф таверны и 3 на 3."
     assert rest == text.split("\n")[1:]
 
 
@@ -432,6 +555,59 @@ def test_case_aware_autofix_keeps_nicks_urls_deck_codes_and_shortcodes() -> None
     first, *rest = result.text.split("\n")
     assert first == "С Гламботом играют Jeef и Slyders."
     assert rest == text.split("\n")[1:]
+
+
+def test_comma_without_enumeration_does_not_carry_case() -> None:
+    # «A, B держите»: запятая разделяет обороты, а не однородные названия.
+    # Первое название решается своим предлогом, второе после запятой — не определено.
+    cases = {
+        "Играйте с Glambot, Taunt держите до 6 хода.": (
+            "Играйте с Гламботом, Taunt держите до 6 хода."
+        ),
+        "Без Glambot, Taunt работает хуже.": "Без Гламбота, Taunt работает хуже.",
+        "Вместо Glambot, Taunt лучше.": "Вместо Гламбота, Taunt лучше.",
+    }
+    for text, expected in cases.items():
+        result = G.latin_gate(text, NAMES)
+        assert result.text == expected, text
+        assert _latin_words(result) == {"Taunt"}, text
+
+
+def test_real_enumeration_keeps_case_of_first_name() -> None:
+    # «A, B и C», «A, B или C», «A, B, и C»: перечень с союзом в конце
+    result = G.latin_gate(
+        "Играйте с Glambot, Battlecry и Taunt. Без Glambot, Taunt или Battlecry стол падает. "
+        "Против Glambot, Taunt, и Battlecry слабо.",
+        NAMES,
+    )
+    assert result.text == (
+        "Играйте с Гламботом, Боевым кличем и Провокацией. "
+        "Без Гламбота, Провокации или Боевого клича стол падает. "
+        "Против Гламбота, Провокации, и Боевого клича слабо."
+    )
+    assert not result.violations
+
+
+def test_comma_after_conjunction_starts_a_new_phrase() -> None:
+    # «с A и B, C держите»: перечень заканчивается на B, C решается отдельно
+    result = G.latin_gate("Играйте с Glambot и Battlecry, Taunt держите до 6 хода.", NAMES)
+    assert result.text == "Играйте с Гламботом и Боевым кличем, Taunt держите до 6 хода."
+    assert _latin_words(result) == {"Taunt"}
+
+
+def test_compound_words_are_not_replaced_and_stay_violations() -> None:
+    # «Натиск-колоду», «Провокация-существа», «заклинание-цикл» — порча
+    text = "Соберите rush-колоду: Taunt-существа держат spell-цикл, а Glambot-мидгейм слабее."
+    result = G.latin_gate(text, NAMES)
+    assert result.text == text
+    assert not result.replacements
+    assert _latin_words(result) == {"rush", "Taunt", "spell", "Glambot"}
+
+
+def test_mechanic_keywords_are_replaced_only_when_capitalized() -> None:
+    result = G.latin_gate("Играйте с Taunt и с taunt, а без Rush и без rush слабее.", NAMES)
+    assert result.text == "Играйте с Провокацией и с taunt, а без Натиска и без rush слабее."
+    assert _latin_words(result) == {"taunt", "rush"}
 
 
 def test_plural_transitive_verb_after_names_is_ambiguous() -> None:

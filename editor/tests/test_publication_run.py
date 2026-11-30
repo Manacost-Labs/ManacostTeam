@@ -75,6 +75,18 @@ def test_draft_instruction_is_positive_author_brief_with_trailing_prohibitions()
     assert draft.rstrip().endswith(prohibitions.rstrip())
 
 
+def test_draft_instruction_always_keeps_keep_spans_over_paragraph_removal():
+    import re
+
+    from editorteam.publication_run import INSTRUCTIONS
+
+    draft = INSTRUCTIONS["draft"]
+    # «абзац без ответа убери» не должен спорить с «keep_spans сохрани»
+    removal = next(s for s in re.split(r"(?<=\.)\s+", draft) if "убери" in s)
+    assert "keep_spans" in removal
+    assert "keep_spans сохраняй всегда" in draft
+
+
 def test_editor_cues_reach_only_revisions_of_an_existing_draft(tmp_path):
     from editorteam.publication_run import continue_research
 

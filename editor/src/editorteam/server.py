@@ -12,7 +12,7 @@ Go-сервис оркеструет и говорит с моделью, но �
     POST /validate {before, after, depth, claims_before, ...}  -> вердикт по правке
     POST /rules    {game, profile, mode, depth, text}   -> правила и образцы для модели
     POST /outline/validate {outline, source, game, profile} -> проверка плана переплавки
-    GET  /health
+    GET  /health                                        -> games, profiles, corpus (warnings)
 
 Глубина правки `depth` (лёгкая | обычная | глубокая | переплавка) меняет
 точку отсчёта затвора: в переплавке результат сравнивается с нормой автора
@@ -839,6 +839,39 @@ def _bg_manifest() -> dict:
         return {}
 
 
+def corpus_health(root: Path | None = None) -> dict:
+    """Корпуса образцов: версия, одобренные записи, отсутствующие файлы, предупреждения.
+
+    Без манифеста или файлов образцы пропадают из промпта молча (образ без
+    corpus-bg), поэтому /health и запуск сервера показывают предупреждение.
+    """
+    root = ROOT if root is None else root
+    out: dict = {"warnings": []}
+    for name in ("corpus", BG_CORPUS):
+        manifest_path = f"{name}/manifest.json"
+        try:
+            manifest = json.loads((root / manifest_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            out[name] = {"version": None, "approved": 0, "missing": []}
+            out["warnings"].append(
+                f"{manifest_path} не прочитан ({type(exc).__name__}): нет образцов"
+            )
+            continue
+        approved = [g for g in manifest.get("guides", []) if g.get("status") == "approved"]
+        missing = [g["path"] for g in approved if not (root / g["path"]).is_file()]
+        out[name] = {
+            "version": manifest.get("current_version"),
+            "approved": len(approved),
+            "missing": missing,
+        }
+        if missing:
+            out["warnings"].append(
+                f"{name}: нет {len(missing)} из {len(approved)} одобренных файлов: "
+                + ", ".join(missing)
+            )
+    return out
+
+
 def _bg_version() -> str:
     return f"{BG_CORPUS}/{_bg_manifest().get('current_version', 'none')}"
 
@@ -879,10 +912,33 @@ def _bg_document_hashes(version: str) -> dict[str, str]:
     }
 
 
+_URL_OR_DOMAIN = re.compile(
+    r"(?:https?://|www\.)\S+|\b[\w-]+\.(?:com|net|org|ru|gg|io|tv|me|info|app|dev)\b", re.I
+)
+
+
+@lru_cache(maxsize=1)
+def _platform_pattern() -> re.Pattern | None:
+    names = [str(n) for n in text_gates.TM.latin_config().get("platforms") or []]
+    if not names:
+        return None
+    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)", re.I)
+
+
+def _platform_or_url(text: str) -> bool:
+    """Абзац называет площадку статистики (latin.platforms) или содержит URL."""
+    pattern = _platform_pattern()
+    return bool(_URL_OR_DOMAIN.search(text) or (pattern and pattern.search(text)))
+
+
 def _good_example(text: str) -> bool:
     C = _scripts()
     words = len(text.split())
     if not EXAMPLE_MIN_WORDS <= words <= EXAMPLE_MAX_WORDS:
+        return False
+    if _platform_or_url(text):
+        # образец голоса не должен учить называть площадки в теле статьи
         return False
     if text.rstrip().endswith(":") or re.search(r"наверх|нажмите на изображение", text, re.I):
         return False
@@ -1131,6 +1187,8 @@ def style_examples(
                 continue
             if reader_level and item.get("reader_level") and item["reader_level"] != reader_level:
                 continue
+            if _platform_or_url(item["text"]):
+                continue
             if text and _document_hashes(_corpus_version()).get(
                 item.get("guide_id")
             ) == _content_hash(text):
@@ -1334,7 +1392,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.resolved_task_context = None
         if self.path == "/health":
-            self._send(200, {"ok": True, "games": G.available(), "profiles": P.available()})
+            self._send(
+                200,
+                {
+                    "ok": True,
+                    "games": G.available(),
+                    "profiles": P.available(),
+                    "corpus": corpus_health(),
+                },
+            )
         else:
             self._send(404, {"error": "нет такого пути"})
 
@@ -1493,6 +1559,8 @@ def main() -> int:
     args = ap.parse_args()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"сайдкар слушает http://{args.host}:{args.port}", file=sys.stderr)
+    for warning in corpus_health()["warnings"]:
+        print(f"ВНИМАНИЕ: корпус образцов: {warning}", file=sys.stderr)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

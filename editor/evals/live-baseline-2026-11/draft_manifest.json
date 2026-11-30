@@ -3,7 +3,7 @@
   "name": "live-baseline-2026-11-draft",
   "note": "Замер T4.1: реальные нативные запуски publication_run с принятым handoff и article_plan. В Git только пути и sha256 артефактов; draft_measure.py prepare собирает копии запусков на стадии draft в игнорируемом build/live-baseline-2026-11/_draft_inputs/. Исходные запуски только читаются.",
   "roots": {
-    "unified": "C:/Users/zulut/Documents/ManacostTeam-unified"
+    "unified": "../../.."
   },
   "items": [
     {

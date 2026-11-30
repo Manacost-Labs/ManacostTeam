@@ -63,14 +63,15 @@ def autofix_latin(text: str, names: dict | None = None) -> tuple[str, list[dict]
     return fixed, applied
 
 
-# Однородные названия: «A, B», «A и B», «A или B», «A/B» — падеж первого
+# Однородные названия: «A и B», «A или B», «A/B», «A, B и C» — падеж первого.
+# Запятая без союза дальше по цепочке разделяет обороты («с A, B держите»).
 _LINK = re.compile(r"[ \t]*(?:,[ \t]*(?:(?:и|или)[ \t]+)?|/[ \t]*|(?:и|или)[ \t]+)")
+_LINK_JOINS = re.compile(r"/|(?<!\w)(?:и|или)(?!\w)")
 _LATIN_BEFORE = re.compile(r"[A-Za-z0-9][ \t]+$")
 _LATIN_AFTER = re.compile(r"[ \t]+[A-Za-z]")
 _CYR_AFTER_HYPHEN = re.compile(r"-[А-Яа-яЁё]")
 _LETTER_HYPHEN_BEFORE = re.compile(r"[А-Яа-яЁёA-Za-z]-$")
 NOT_DECLINED = "не склоняется"
-COMPOUND = "часть составного слова"
 
 
 def _autofix(text: str, names: dict | None) -> tuple[str, list[dict], list[dict]]:
@@ -121,7 +122,7 @@ def _autofix(text: str, names: dict | None) -> tuple[str, list[dict], list[dict]
 
 
 def _is_compound(text: str, hit: TM.NameHit) -> bool:
-    """«Glambot-мидгейм», «combo-раса»: название — первая часть составного слова."""
+    """«rush-колоду», «Taunt-существа»: название внутри составного слова не заменяется."""
     return bool(
         _CYR_AFTER_HYPHEN.match(text, hit.end) or _LETTER_HYPHEN_BEFORE.search(text[: hit.start])
     )
@@ -148,7 +149,20 @@ def _chains(text: str, hits: list, compounds: set) -> list[list]:
             chains[-1].append(hit)
         else:
             chains.append([hit])
-    return chains
+    return [part for chain in chains for part in _enumeration(text, chain)]
+
+
+def _enumeration(text: str, chain: list) -> list[list]:
+    """Перечень «A, B и C»: запятая связывает, только если дальше есть союз или «/».
+
+    «с Glambot, Taunt держите» — два оборота: названия после последней связки
+    с союзом решаются каждое отдельно.
+    """
+    last = -1
+    for i, (a, b) in enumerate(zip(chain, chain[1:])):
+        if _LINK_JOINS.search(text[a.end : b.start]):
+            last = i
+    return [chain[: last + 2]] + [[hit] for hit in chain[last + 2 :]]
 
 
 def _chain_subject(text: str, chain: list) -> tuple[str | None, str | None]:
@@ -179,7 +193,8 @@ def _decide(text: str, masked: str, hits: list, patterns: set):
             elif _english_compound(masked, hit):
                 yield hit, None, None
             elif id(hit) in compounds:
-                yield (hit, ru, COMPOUND) if " " not in ru else (hit, None, None)
+                # «Натиск-колоду», «заклинание-цикл»: русская часть не согласуется
+                yield hit, None, None
             elif NC.indeclinable(ru):
                 yield hit, _capital(ru, ctx, i), case or NOT_DECLINED
             elif ctx.case is None:
@@ -217,30 +232,54 @@ def _after_nick_marker(masked: str, start: int) -> bool:
     return bool(marker and marker.search(masked, max(0, start - 12), start))
 
 
-def _allowed_token(masked: str, token: TM.Token, official: frozenset) -> bool:
+def _dictionary_words(names: dict) -> frozenset:
+    """Слова английских названий карт, механик, типов, терминов и жаргона (casefold).
+
+    Такое слово после «от» — не ник: «Урон от Venom» (Volatile Venom), «от taunt».
+    """
+    lat = TM.latin_config()
+    sources = [names.get(key) or {} for key in ("names", "ambiguous", "aliases")]
+    sources += [lat.get(key) or {} for key in ("mechanics", "types", "terms", "jargon")]
+    sources.append(lat.get("no_equivalent") or [])
+    return frozenset(w.casefold() for src in sources for en in src for w in TM._LATIN.findall(en))
+
+
+@lru_cache(maxsize=1)
+def _default_dictionary_words() -> frozenset:
+    return _dictionary_words(TM.card_names())
+
+
+def _allowed_token(
+    masked: str, token: TM.Token, official: frozenset, dictionary: frozenset
+) -> bool:
     if token.word in official:
         return True
     # «S-тир», «B-тира»: буква тира, пристёгнутая к русскому слову
     if len(token.word) == 1 and token.word.isupper() and _TIER_TAIL.match(masked, token.end):
         return True
-    return _after_nick_marker(masked, token.start)
+    return token.word.casefold() not in dictionary and _after_nick_marker(masked, token.start)
 
 
 _TIER_TAIL = re.compile(r"-[А-Яа-яЁё]")
 
 
 def leftover_latin(text: str, names: dict | None = None) -> Counter:
-    """Латинские слова тела вне белого списка, ников и официальных названий."""
+    """Латинские слова тела вне белого списка, ников и официальных названий.
+
+    Ник — одно латинское слово после «от», которого нет в словарях названий
+    карт, механик и жаргона.
+    """
     masked = TM.mask(text)
     allowed = [
         (h.start, h.end) for h in TM.find_names(text, names, masked) if h.entry.kind in ALLOWED
     ]
     official = _default_official() if names is None else _official_latin_words(names)
+    dictionary = _default_dictionary_words() if names is None else _dictionary_words(names)
     left: Counter = Counter()
     for token in TM._latin(masked):
         if any(start <= token.start and token.end <= end for start, end in allowed):
             continue
-        if not _allowed_token(masked, token, official):
+        if not _allowed_token(masked, token, official, dictionary):
             left[token.word] += 1
     return left
 
@@ -270,7 +309,9 @@ def latin_gate(text: str, names: dict | None = None) -> GateResult:
             names_shown = ", ".join(
                 f"{r['from']} → {r['to']} ×{r['count']}" for r in unresolved[:SHOWN_WORDS]
             )
-            message += f"; без автозамены, падеж не определён: {names_shown}"
+            message += (
+                f"; без автозамены (падеж не определён или часть составного слова): {names_shown}"
+            )
         result.violations.append(
             {
                 "kind": "latin_in_body",

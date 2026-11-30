@@ -186,3 +186,48 @@ def test_render_harness_builds_only_with_tag():
     head = (HERE / "render_harness_test.go").read_text(encoding="utf-8").splitlines()
     assert head[0] == "//go:build livebaseline"
     assert "package editor" in head
+
+
+# ── корни источников: без личных абсолютных путей в Git ─────────────────
+
+
+def test_relative_root_resolves_against_manifest_directory(tmp_path):
+    manifest = _manifest(tmp_path)
+    manifest["roots"] = {"r": "src"}
+    path = _write(tmp_path / "manifest.json", manifest)
+    loaded = LB.load_manifest(path)
+    assert Path(loaded["roots"]["r"]) == (tmp_path / "src").resolve()
+    assert LB.build_request(loaded, loaded["items"][0], "текст")["claims"]
+
+
+def test_env_and_cli_override_manifest_root(tmp_path, monkeypatch):
+    manifest = _manifest(tmp_path)
+    manifest["roots"] = {"r": "missing"}
+    path = _write(tmp_path / "manifest.json", manifest)
+    monkeypatch.setenv("LIVE_BASELINE_ROOT_R", str(tmp_path / "src"))
+    assert Path(LB.load_manifest(path)["roots"]["r"]) == tmp_path / "src"
+    cli = LB.load_manifest(path, {"r": str(tmp_path / "cli")})
+    assert Path(cli["roots"]["r"]) == tmp_path / "cli"
+
+
+def test_old_absolute_root_format_still_reads(tmp_path):
+    # прогоны в других worktree используют прежний формат: абсолютный путь
+    manifest = _manifest(tmp_path)
+    assert Path(manifest["roots"]["r"]).is_absolute()
+    path = _write(tmp_path / "manifest.json", manifest)
+    loaded = LB.load_manifest(path)
+    assert Path(loaded["roots"]["r"]) == tmp_path / "src"
+    assert LB.build_request(loaded, loaded["items"][0], "текст")["claims"]
+
+
+def test_committed_harness_files_have_no_personal_paths():
+    for name in ("manifest.json", "draft_manifest.json"):
+        roots = json.loads((HERE / name).read_text(encoding="utf-8"))["roots"]
+        for root, value in roots.items():
+            assert not Path(value).is_absolute(), (name, root)
+            assert not Path(value).drive, (name, root)
+    personal = "/".join(("", "Users", ""))  # домашний каталог Windows/macOS
+    for path in HERE.iterdir():
+        if path.suffix in {".md", ".json", ".py", ".go"}:
+            text = path.read_text(encoding="utf-8").replace(chr(92), "/")
+            assert personal not in text, path.name

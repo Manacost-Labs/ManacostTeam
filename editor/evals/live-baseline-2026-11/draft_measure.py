@@ -66,7 +66,7 @@ def load_manifest(path: Path = MANIFEST, roots: dict[str, str] | None = None) ->
     manifest = LB.read_json(path)
     if manifest.get("schema") != 1 or not isinstance(manifest.get("items"), list):
         raise ValueError("draft manifest: нужен schema=1 и список items")
-    manifest["roots"] = {**manifest.get("roots", {}), **(roots or {})}
+    manifest["roots"] = LB.resolve_roots(manifest.get("roots", {}), Path(path).parent, roots)
     seen = set()
     for item in manifest["items"]:
         item_id = item.get("id")
