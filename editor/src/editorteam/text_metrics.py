@@ -77,6 +77,8 @@ _PROTECTED = (
     ),
     re.compile(r"\bAAE[A-Za-z0-9+/=]{10,}"),
 )
+# Шорткод с содержимым: «[hs_card id="…"]Glambot[/hs_card]» не меняется и не проверяется
+_SHORTCODE_PAIR = re.compile(r"\[(hs_[A-Za-z]+)\b[^\]\n]*\][^\n]*?\[/\1\]")
 _QUOTED = re.compile(r"«[^«»\n]*»|“[^“”\n]*”|\"[^\"\n]*\"")
 _CYR = re.compile(r"[А-Яа-яЁё]")
 _LATIN = re.compile(
@@ -130,18 +132,23 @@ def _blank(chars: list[str], start: int, end: int) -> None:
             chars[i] = " "
 
 
-def mask(text: str) -> str:
+def mask(text: str, *, shortcode_text: bool = False) -> str:
     """Текст той же длины, где служебные зоны заменены пробелами.
 
     Фронтматтер, код, HTML, ссылки Markdown целиком, теги шорткодов, URL,
     домены, почта, коды колод и иноязычные цитаты (`_foreign`) не входят
     в тело статьи.
     Смещения совпадают с исходным текстом, поэтому замены делаются по ним.
+    Шорткод с содержимым закрыт целиком; `shortcode_text=True` оставляет
+    видимое название карты (для конкретики и подсчёта слов).
     """
     chars = list(text)
     head = _FRONTMATTER.match(text)
     if head:
         _blank(chars, 0, head.end())
+    if not shortcode_text:
+        for found in _SHORTCODE_PAIR.finditer(text):
+            _blank(chars, found.start(), found.end())
     for pattern in _PROTECTED:
         for found in pattern.finditer(text):
             _blank(chars, found.start(), found.end())
@@ -388,7 +395,7 @@ def _is_concrete(sentence: str) -> bool:
 
 
 def concrete_share(text: str) -> dict:
-    sentences = _sentences(mask(text))
+    sentences = _sentences(mask(text, shortcode_text=True))
     concrete = sum(1 for s in sentences if _is_concrete(s))
     share = round(concrete / len(sentences), 3) if sentences else None
     return {"sentences": len(sentences), "concrete": concrete, "share": share}
@@ -405,7 +412,7 @@ def _hedge_pattern() -> re.Pattern:
 
 
 def hedge_density(text: str) -> dict:
-    body = _norm(mask(text))
+    body = _norm(mask(text, shortcode_text=True))
     words = len(_WORD.findall(body))
     found = Counter(" ".join(m.group(0).split()) for m in _hedge_pattern().finditer(body))
     count = sum(found.values())

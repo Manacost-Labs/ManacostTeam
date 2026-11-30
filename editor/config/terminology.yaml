@@ -198,7 +198,7 @@ latin:
   # Ключевые слова: заменяются до валидации, каждая замена пишется в лог.
   # Русские названия сняты с ruRU HearthstoneJSON (latest от 2026-11-03):
   # жирное ключевое слово того же текста карты в enUS и ruRU; «тёмный дар» —
-  # docs/TEAM_STANDARD.md. Совпадающие с обычными английскими словами
+  # docs/TEAM_STANDARD.md («дар», «дары» — там же). Совпадающие с обычными английскими словами
   # (Combo, Secret, Echo, Charge, Titan, Forge) не заменяются.
   mechanics:
     Battlecry: Боевой клич
@@ -231,6 +231,8 @@ latin:
     Spell Damage: Урон от заклинаний
     Dark Gift: тёмный дар
     Dark Gifts: тёмные дары
+    Gift: дар
+    Gifts: дары
     Blood Gem: кровавый самоцвет
     Blood Gems: кровавые самоцветы
     Trinket: аксессуар
@@ -268,6 +270,7 @@ latin:
     - DeckTracker
     - Track-o-bot
     - Vicious Syndicate
+    - Syndicate                 # «Vicious Syndicate», разорванный переносом строки в гайды/
     - Data Reaper
     - BobsTavern
     - Blizzard
@@ -275,6 +278,8 @@ latin:
     - Battle.net
     - Hearthstone
     - HS
+    - Battlegrounds
+    - Shadowlands
     - Warcraft
     - WoW
     - YouTube
@@ -286,7 +291,9 @@ latin:
     - Telegram
     - VK
     - Masters
+    - Masters Tour
     - Grandmasters
+    - VS
     # ники игроков и авторов
     - Jeef
     - JeefHS
@@ -315,9 +322,19 @@ latin:
     - Lezzemos
     - Nohandsgamer
     - wiRer
+    - Babybear
+    - Boarcontrol
+    - dogdog
+    - Fenrir112
     # устоявшиеся аббревиатуры и сленг автора
     - APM
     - MMR
     - OTK
     - f2p
     - Exodia
+    - Cheese
+    - Menagerie                 # сборка из разных типов существ, corpus-bg
+    - Jeef curve
+  # Одно латинское слово сразу после этих слов — ник автора колоды:
+  # «Темпо Маг от Apxvoid», «Шадоу Жрец от Luker» (в гайды/ 30 разных ников).
+  nick_after: [от]
