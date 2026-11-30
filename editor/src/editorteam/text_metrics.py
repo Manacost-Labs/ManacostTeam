@@ -528,7 +528,11 @@ def _word_key(word: str) -> str:
     return _POSSESSIVE.sub("", word).casefold()
 
 
-def _aliases(entities: list[tuple[str, str, bool]], common: frozenset[str]) -> dict[str, str]:
+def _aliases(
+    entities: list[tuple[str, str, bool]],
+    common: frozenset[str],
+    stop: frozenset[str] = frozenset(),
+) -> dict[str, str]:
     """Первое слово имени персонажа → русское название, если оно однозначно.
 
     Имя дают только персонажи (`named=True`): герои Полей сражений,
@@ -537,7 +541,8 @@ def _aliases(entities: list[tuple[str, str, bool]], common: frozenset[str]) -> d
     не встречается строчными в текстах и подписях карт enUS (не обычное
     английское слово) и не служебное. «Silas» → «Сайлас Новолуний»; у «Reno»,
     «Brann», «Titus» несколько сущностей — короткого имени нет. Скины героев
-    и прочие карты участвуют только в проверке коллизий.
+    и прочие карты участвуют только в проверке коллизий. Личное имя из
+    `stop` («Magnus», «Natalie» — ники игроков) короткого имени не даёт.
     """
     owners: dict[str, set[str]] = {}
     first: dict[str, str] = {}
@@ -550,7 +555,7 @@ def _aliases(entities: list[tuple[str, str, bool]], common: frozenset[str]) -> d
     aliases = {}
     for key, surface in first.items():
         proper = surface.isalpha() and surface[:1].isupper() and surface[1:].islower()
-        if not proper or len(key) < 3 or key in common or key in _EN_FUNCTION:
+        if not proper or len(key) < 3 or key in common or key in _EN_FUNCTION or key in stop:
             continue
         ru = next(iter(owners[key]))
         if len(owners[key]) == 1 and _CYR.search(ru):
@@ -558,12 +563,19 @@ def _aliases(entities: list[tuple[str, str, bool]], common: frozenset[str]) -> d
     return dict(sorted(aliases.items()))
 
 
-def build_names(en_cards: list[dict], ru_cards: list[dict]) -> dict:
+def build_names(
+    en_cards: list[dict], ru_cards: list[dict], alias_stop: Iterable[str] | None = None
+) -> dict:
     """`{names: {en: ru}, ambiguous: {en: [ru…]}, aliases: {en: ru}}` по ID карты.
 
     Для коротких имён скин героя Полей сражений (`battlegroundsSkinParentId`)
     — тот же герой: «Carny Silas» не делает «Silas» неоднозначным.
+    `alias_stop` — личные имена без короткого имени; по умолчанию
+    `latin.alias_stoplist` из `config/terminology.yaml`.
     """
+    if alias_stop is None:
+        alias_stop = latin_config().get("alias_stoplist") or []
+    stop = frozenset(str(word).casefold() for word in alias_stop)
     ru_by_id = {c.get("id"): c.get("name") for c in ru_cards if c.get("id")}
     by_dbf = {c.get("dbfId"): c for c in en_cards if c.get("dbfId")}
     variants: dict[str, set[str]] = {}
@@ -588,7 +600,7 @@ def build_names(en_cards: list[dict], ru_cards: list[dict]) -> dict:
     )
     names = {en: next(iter(v)) for en, v in sorted(variants.items()) if len(v) == 1}
     ambiguous = {en: sorted(v) for en, v in sorted(variants.items()) if len(v) > 1}
-    return {"names": names, "ambiguous": ambiguous, "aliases": _aliases(entities, common)}
+    return {"names": names, "ambiguous": ambiguous, "aliases": _aliases(entities, common, stop)}
 
 
 def cache_dir() -> Path:

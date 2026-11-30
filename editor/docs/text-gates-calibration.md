@@ -5,7 +5,8 @@
 `config/text_metrics.yaml` и раздел `latin` в `config/terminology.yaml`.
 Английские названия карт — снимок HearthstoneJSON enUS/ruRU
 `src/editorteam/card_names_en_ru.json` (снят 2026-11-30: 9670 названий с
-одним русским вариантом, 21 неоднозначное, 258 коротких имён). Пересборка:
+одним русским вариантом, 21 неоднозначное, 214 коротких имён; T2.1d убрал 44
+личных имени из `latin.alias_stoplist`). Пересборка:
 `python -m editorteam.text_metrics --update-names --download` (кеш
 `~/.cache/manacost/hearthstonejson` или `HEARTHSTONEJSON_CACHE`, общий с ResearchTeam).
 Еженедельный workflow `.github/workflows/editor-cards.yml` пересобирает снимок
@@ -30,7 +31,10 @@
   русское название. Скины героев Полей сражений
   (`battlegroundsSkinParentId`) считаются тем же героем. «Silas» → «Сайлас
   Новолуний», «Balinda» → «Балинда Каменный Очаг»; «Reno», «Brann», «Leeroy»,
-  «Titus» («Titus' Tribute») неоднозначны. Короткое имя после «от» не
+  «Titus» («Titus' Tribute») неоднозначны. Распространённые личные имена
+  (`latin.alias_stoplist`: Magnus, Orion, Natalie, Karl, Jim, Greta, Lyra…)
+  короткими именами не становятся: «Magnus взял первый ранг легенды» — ник,
+  а не «Магнус Манашторм». Короткое имя после «от» не
   заменяется (может быть ником) и остаётся нарушением, пока ник не внесён в
   белый список;
 - ключевые слова (только с заглавной: «Taunt», но не «taunt»), типы существ

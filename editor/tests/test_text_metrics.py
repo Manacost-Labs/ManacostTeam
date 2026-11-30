@@ -333,6 +333,30 @@ def test_build_names_aliases_only_unambiguous_first_words() -> None:
     assert snap["aliases"] == {"Silas": "Сайлас Новолуний", "Balinda": "Балинда Каменный Очаг"}
 
 
+def test_build_names_skips_personal_names_from_config_stoplist() -> None:
+    def hero(card_id: str, name: str) -> dict:
+        return {"id": card_id, "name": name, "type": "MINION", "elite": True, "collectible": True}
+
+    en = [hero("M1", "Magnus Manastorm"), hero("S1", "Silas Darkmoon")]
+    ru = [{"id": "M1", "name": "Магнус Манашторм"}, {"id": "S1", "name": "Сайлас Новолуний"}]
+
+    # стоп-лист из config/terminology.yaml (latin.alias_stoplist): ник «Magnus»
+    # не должен становиться картой
+    assert TM.build_names(en, ru)["aliases"] == {"Silas": "Сайлас Новолуний"}
+    assert TM.build_names(en, ru, alias_stop=())["aliases"] == {
+        "Magnus": "Магнус Манашторм",
+        "Silas": "Сайлас Новолуний",
+    }
+
+
+def test_committed_snapshot_has_no_personal_name_aliases() -> None:
+    stop = [str(w) for w in TM.latin_config()["alias_stoplist"]]
+    for name in ("Magnus", "Orion", "Natalie", "Karl", "Jim", "Greta", "Lyra"):
+        assert name in stop, name
+    aliases = {key.casefold() for key in TM.card_names()["aliases"]}
+    assert not aliases & {w.casefold() for w in stop}
+
+
 def test_alias_matches_only_capitalized_short_name() -> None:
     names = {**NAMES, "aliases": {"Silas": "Сайлас Новолуний"}}
     rows = {row["en"]: row for row in TM.en_card_names("Silas и silas", names=names)}

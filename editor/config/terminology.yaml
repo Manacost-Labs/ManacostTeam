@@ -382,6 +382,58 @@ latin:
     - Cheese
     - Menagerie                 # сборка из разных типов существ, corpus-bg
     - Jeef curve
+  # Личные имена, которые носят реальные люди (ники игроков и стримеров):
+  # короткое имя персонажа из них не строится, чтобы «Magnus взял первый ранг
+  # легенды» не стал «Магнус Манашторм взял…». Лучше пропустить замену, чем
+  # превратить ник в карту. Отобраны вручную из 258 коротких имён снимка
+  # 2026-11-30: распространённые личные имена разных языков; имена персонажей
+  # Warcraft (Silas, Balinda, Cairne) не входят. Регистр не учитывается.
+  # Пересборка снимка: python -m editorteam.text_metrics --update-names
+  alias_stoplist:
+    - Alexandros
+    - Anka
+    - Asher
+    - Barak
+    - Catrina
+    - Cornelius
+    - Darius
+    - Electra
+    - Eliza
+    - Eydis
+    - Finja
+    - Fjola
+    - Flint
+    - Gaia
+    - Genzo
+    - Glinda
+    - Gorm
+    - Greta
+    - Haleh
+    - Harrison
+    - Hobart
+    - Ido
+    - Inara
+    - Irida
+    - Jace
+    - Jim
+    - Karl
+    - Kotori
+    - Lyra
+    - Magnus
+    - Mathias
+    - Maxima
+    - Moira
+    - Nadina
+    - Natalie
+    - Neeru
+    - Orion
+    - Raj
+    - Serena
+    - Stewart
+    - Talya
+    - Wilfred
+    - Yorik
+    - Zola
   # Одно латинское слово сразу после этих слов — ник автора колоды:
   # «Темпо Маг от Apxvoid», «Шадоу Жрец от Luker» (в гайды/ 30 разных ников).
   # Слово из английских названий карт, механик, типов и жаргона ником не
