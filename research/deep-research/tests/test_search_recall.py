@@ -260,7 +260,7 @@ class PlayerTemplatesTest(unittest.TestCase):
         self.assertNotIn("developer interview", text)
         self.assertNotIn("methodology sample size", text)
         self.assertEqual(query_lane(queries["Dragon Warrior mulligan"]), "statistics")
-        self.assertEqual(query_lane(queries["Воин на драконах муллиган"]), "web")
+        self.assertEqual(query_lane(queries["Воин на драконах муллиган"]), "ru_community")
 
     def test_background_family_stays_for_other_genres_and_off_for_meta_reports(self) -> None:
         self.assertIn("developer interview", " ".join(record["query"] for record in self.plan(None)))
@@ -298,6 +298,61 @@ class PlayerTemplatesTest(unittest.TestCase):
                                    "language": "zh"}, 1)
 
 
+class RussianCommunityTest(unittest.TestCase):
+    def test_russian_venues_are_their_own_lane(self) -> None:
+        for url in ("https://t.me/massamunGroup/1403", "https://t.me/s/shKOTnik",
+                    "https://eu.forums.blizzard.com/ru/hearthstone/t/slug/41460",
+                    "https://www.cybersport.ru/hearthstone", "https://cyber.sports.ru/games/hearthstone/"):
+            self.assertEqual(source_class(url), "ru_community", url)
+        self.assertEqual(source_class("https://eu.forums.blizzard.com/en/hearthstone/t/slug/1"), "official")
+        self.assertEqual(source_class("https://www.youtube.com/watch?v=abc"), "youtube")
+        self.assertEqual(query_lane({"family": "mulligan", "language": "ru"}), "ru_community")
+        self.assertEqual(query_lane({"family": "mulligan", "language": "en"}), "statistics")
+
+    def test_registry_lists_verified_russian_venues_outside_the_owner_set(self) -> None:
+        registry = json.loads((ROOT / "references/domains/hearthstone-sources.json").read_text(encoding="utf-8"))
+        russian = [entry for section in ("hosts", "creators") for entry in registry[section] if entry.get("language") == "ru"]
+        self.assertTrue(8 <= len(russian) <= 15, len(russian))
+        for entry in russian:
+            self.assertEqual(entry.get("verified_at"), "2026-11-30", entry["id"])
+            self.assertTrue(entry.get("activity"), entry["id"])
+            self.assertIn("ru_community", entry["use_for"], entry["id"])
+            self.assertFalse(entry.get("owner_required"), entry["id"])
+            urls = entry.get("entry_urls") or entry.get("observed_urls")
+            self.assertTrue(urls and all(url.startswith("https://") for url in urls), entry["id"])
+        self.assertEqual(sum(bool(entry.get("owner_required")) for section in ("hosts", "creators", "communities", "chinese")
+                             for entry in registry[section]), 39)
+
+    def test_russian_lane_seeds_russian_queries_on_russian_venues(self) -> None:
+        seed = search_waves.plan_wave(context(), 1, root=None, queries=[], sources=[], claims=[], planned=[], candidates=[])
+        lane = [record for record in seed if record["executor"] == "ru_community"]
+        self.assertTrue(lane)
+        self.assertEqual({record["language"] for record in lane}, {"ru"})
+        domains = {domain for record in lane for domain in record["include_domains"]}
+        self.assertTrue({"t.me", "eu.forums.blizzard.com"} <= domains)
+        self.assertIn("ru_community", search_waves.READ_LANES)
+
+    def test_russian_case_opens_a_russian_community_page(self) -> None:
+        class RussianIndex(DeepIndexSearcher):
+            INDEX = {**DeepIndexSearcher.INDEX, "t.me": "https://t.me/massamunGroup/140{}",
+                     "eu.forums.blizzard.com": "https://eu.forums.blizzard.com/ru/hearthstone/t/meta/4146{}"}
+
+        case = json.loads(json.dumps(LiveRecallTest.CASE))
+        case["gold_sources"] = [
+            {"match": "host_prefix", "host": "t.me", "path_prefix": "/massamunGroup", "source_class": "ru_community", "why": "RU decks"},
+            {"match": "host_prefix", "host": "eu.forums.blizzard.com", "path_prefix": "/ru/hearthstone/t/",
+             "source_class": "ru_community", "why": "RU forum"},
+            {"match": "url", "url": "https://hearthstone.blizzard.com/en-us/news/24303864", "source_class": "official", "why": "o"},
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            live = run_recall.LiveRun(case, "waves", Path(temp), RussianIndex(), budget=36, threshold=2, min_new=1,
+                                      max_waves=4, max_opens=3, names=None)
+            live.run_waves()
+            live.write()
+            report = validate_recall.score_bundle(case, Path(temp))
+        self.assertGreaterEqual(report["by_class"]["ru_community"]["found"], 1)
+
+
 class CoverageMapTest(unittest.TestCase):
     def test_map_statuses_reasons_and_staleness(self) -> None:
         queries = [
@@ -316,7 +371,7 @@ class CoverageMapTest(unittest.TestCase):
         self.assertEqual(lanes["podcast"]["status"], "not_searched")
         problems = platform_coverage.check_map(document, queries, sources)
         self.assertTrue(any("podcast is not_searched without a reason" in item for item in problems))
-        reasoned = platform_coverage.build_map(queries, sources, document, {lane: "out of scope" for lane in ("statistics", "x", "youtube", "podcast", "web")})
+        reasoned = platform_coverage.build_map(queries, sources, document, {lane: "out of scope" for lane in ("statistics", "x", "youtube", "podcast", "ru_community", "web")})
         self.assertEqual(platform_coverage.check_map(reasoned, queries, sources), [])
         kept = platform_coverage.build_map(queries, sources, reasoned)
         self.assertEqual(kept["lanes"]["podcast"]["reason"], "out of scope", "an unchanged status keeps its reason")

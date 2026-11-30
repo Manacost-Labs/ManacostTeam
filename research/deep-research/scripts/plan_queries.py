@@ -46,6 +46,7 @@ DEFAULT_FAMILIES_BY_DEPTH: dict[str, tuple[str, ...]] = {
         "counterargument",
         "freshness",
         "background",
+        "ru_community",
     ),
     "exhaustive": (
         "general",
@@ -60,6 +61,7 @@ DEFAULT_FAMILIES_BY_DEPTH: dict[str, tuple[str, ...]] = {
         "counterargument",
         "freshness",
         "background",
+        "ru_community",
     ),
 }
 
@@ -164,6 +166,14 @@ TEMPLATES: dict[str, dict[str, tuple[str, ...]]] = {
         "matchup": ("{entity} против {opponent}",),
         # Reddit is an English venue: Russian queries there return noise.
         "reddit": (),
+        # Russian community line: Telegram channels, the Russian Blizzard forum, Russian media.
+        "ru_community": (
+            "site:t.me {topic}",
+            "site:eu.forums.blizzard.com {topic}",
+            "site:t.me {topic} {version}",
+            "site:cybersport.ru {topic}",
+            "site:t.me {entity}",
+        ),
         "x": (
             "site:x.com {topic} {version}",
             "site:twitter.com {topic} {version}",

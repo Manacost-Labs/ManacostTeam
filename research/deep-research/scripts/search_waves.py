@@ -64,7 +64,7 @@ DEFAULT_MAX_READS = 3
 DEFAULT_LANGUAGES = ("en", "ru", "zh")
 SEED_FAMILIES = (
     "general", "primary", "statistics", "experts", "reddit", "x", "youtube",
-    "mistakes", "counterargument", "freshness", "localized",
+    "mistakes", "counterargument", "freshness", "localized", "ru_community",
 )
 FAILED = {"blocked", "failed", "error", "unavailable"}
 DONE = {"executed", "completed", "partial", "no_results"} | FAILED | {"skipped"}
@@ -81,6 +81,7 @@ EXECUTOR_DOMAINS: dict[str, tuple[str, ...]] = {
         "vicioussyndicate.com", "coinconcede.com", "hearthstonecommute.libsyn.com",
         "borntobewildhs.com", "podcasts.apple.com", "open.spotify.com",
     ),
+    "ru_community": ("t.me", "eu.forums.blizzard.com", "cybersport.ru", "cyber.sports.ru", "vgtimes.ru"),
     "web": (),
 }
 PODCAST_TEMPLATES = {
@@ -95,9 +96,11 @@ ANCHOR_TEMPLATES = {
     "ru": (),
     "zh": (("chinese", "炉石传说 {version} 补丁说明"),),
 }
-REFUTATION_EXECUTORS = ("web", "reddit")
+REFUTATION_EXECUTORS = ("web", "reddit", "ru_community")
 # English-language venues: Russian and Chinese queries are not sent there.
 ENGLISH_ONLY_LANES = frozenset({"reddit"})
+# Lanes that take queries in one language only.
+LANE_LANGUAGE = {"chinese": "zh", "ru_community": "ru"}
 GAP_TEMPLATES = {"en": ("{entity} {version}", "{entity}"), "ru": ("{entity} {version}", "{entity}"), "zh": ("{entity}",)}
 SKIPPED_LINK_RE = re.compile(
     r"\.(?:css|js|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|mp4|mp3|zip)(?:$|\?)"
@@ -105,9 +108,9 @@ SKIPPED_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>\"')\]]+")
-LANE_PRIORITY = ("official", "statistics", "chinese", "podcast", "reddit", "youtube", "x", "web")
+LANE_PRIORITY = ("official", "statistics", "chinese", "podcast", "reddit", "youtube", "ru_community", "x", "web")
 # Lanes whose surfaced pages open without a login wall; X and the open web stay search-only.
-READ_LANES = ("official", "statistics", "chinese", "podcast", "reddit", "youtube")
+READ_LANES = ("official", "statistics", "chinese", "podcast", "reddit", "youtube", "ru_community")
 PAGE_KINDS = ("follow_link", "read_candidate")
 
 
@@ -490,7 +493,8 @@ def refutation_wave(ctx: WaveContext, wave: int, claims: list[dict[str, Any]], p
                     if not query:
                         continue
                     lanes = REFUTATION_EXECUTORS if language != "zh" else ("chinese",)
-                    for lane in (lane for lane in lanes if language == "en" or lane not in ENGLISH_ONLY_LANES):
+                    for lane in (lane for lane in lanes if (language == "en" or lane not in ENGLISH_ONLY_LANES)
+                                 and LANE_LANGUAGE.get(lane, language) == language):
                         key = (lane, normalize_query(query))
                         if key in seen:
                             continue
@@ -528,7 +532,7 @@ def gap_wave(ctx: WaveContext, wave: int, queries: list[dict[str, Any]], sources
     for lane in SOURCE_CLASSES:
         if lane == "web" or found[lane] or lane not in tried:
             continue
-        languages = ["zh"] if lane == "chinese" else ["en"] if lane in ENGLISH_ONLY_LANES else [
+        languages = [LANE_LANGUAGE[lane]] if lane in LANE_LANGUAGE else ["en"] if lane in ENGLISH_ONLY_LANES else [
             language for language in ctx.languages if language != "zh"]
         for language in languages:
             if language not in ctx.languages:

@@ -5,7 +5,7 @@ The release benchmark under `../benchmark` proves that a finished bundle is trac
 ## Files
 
 - `cases.jsonl`: Hearthstone cases, oracle version `1.1`, across meta reports, deck guides, Battlegrounds, Arena, patches, news and esports. Each gold source is an exact page (canonical URL, optional `aliases`) or a venue (host and path prefix with a `probe_url` inside it), with a `why`, a `source_class` and the date and route it was opened (`verified_at`, `verified_via`: `direct`, `tinyfish` or `browser`). Blizzard articles match across `hearthstone.blizzard.com`, `playhearthstone.com` and `news.blizzard.com` by article id; the Chinese mirror on `hs.blizzard.cn` is a separate `chinese` gold.
-- Source classes: `official`, `statistics`, `reddit`, `x`, `youtube`, `chinese`, `podcast`, `web` (from `deep-research/scripts/source_classes.py`).
+- Source classes: `official`, `statistics`, `reddit`, `x`, `youtube`, `chinese`, `podcast`, `ru_community`, `web` (from `deep-research/scripts/source_classes.py`). `ru_community` covers Telegram, the Russian Blizzard forum and Russian media; RECALL-038 and RECALL-039 hold Russian community gold opened on 2026-11-30.
 - `results.jsonl`: links from cases to local research bundles. Bundles under `work/` are not tracked, so bundle scoring runs locally; CI validates only the case definitions.
 - `history.jsonl`: every recorded run with its label, mode, planner, git commit, overall and per-class recall, and per-case results.
 

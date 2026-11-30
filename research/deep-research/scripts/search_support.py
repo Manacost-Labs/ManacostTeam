@@ -39,6 +39,7 @@ QUERY_FAMILIES: frozenset[str] = frozenset(
         "decklist",
         "matchup",
         "mulligan",
+        "ru_community",
     }
 )
 

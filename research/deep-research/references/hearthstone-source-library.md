@@ -174,6 +174,28 @@ CUDA/float16, batch 8. `source_library.py transcribe --device cuda --model large
 CLI сохраняет также стабильный `.md` рядом с хешированной JSON-записью; cache
 HIT не переписывает уже существующий читаемый экспорт.
 
+## Русская линия сообщества
+
+Сайт русскоязычный, поэтому у русских игроков своя линия `ru_community`
+(`source_classes.py`, семейство `ru_community` в `plan_queries.py`, отдельный
+исполнитель в `search_waves.py`). Площадки ниже проверены 30.11.2026: живой
+адрес, тематика Hearthstone, публикации в 2026 году. Они не входят в 39
+источников владельца. Записи хранятся в
+[реестре](domains/hearthstone-sources.json) с `language: ru`, маршрутом
+доступа (`access`) и следом активности (`activity`).
+
+| Площадка | Маршрут и что брать |
+|---|---|
+| Русский форум Blizzard `eu.forums.blizzard.com/ru/hearthstone` | Без входа читается Discourse JSON: `latest.json`, раздел «Колоды и стратегии» `c/kolody-i-strategii/8.json`, тема `t/<id>.json`. Анонимный `search.json` пуст, поэтому темы ищи запросом `site:eu.forums.blizzard.com/ru/hearthstone <тема>`. Тема с жалобой показывает настроение, а не винрейт. |
+| Telegram: `t.me/massamunGroup`, `t.me/Hearthstone_Akula_HS`, `t.me/shKOTnik` (Поля сражений), `t.me/manacost_ru` | Публичный предпросмотр без входа: `https://t.me/s/<канал>`, поиск `?q=<слово>`, листание `?before=<id>`; пост открывается по `https://t.me/<канал>/<id>`. Сохраняй id поста, дату, автора и код колоды. `manacost_ru` — собственный канал Manacost: прошлые выпуски и реакция читателей, но не независимое подтверждение. |
+| YouTube: `@Plag1atiwe`, `@Massamun`, `@RedRabbitHearthstone`, `@GhostBios`, `@akula_hs`, `@shkotnik` (Поля сражений), `@SilverName` | Поиск по каналу, затем описание, код колоды и расшифровка через TranscriptAPI и архив `research/library/transcripts/`, как у остальных каналов. У SilverName последние ролики также про другие игры: проверяй тему и дату. Список колоды автора — не винрейт. |
+| `cybersport.ru/hearthstone`, `cyber.sports.ru/games/hearthstone`, `vgtimes.ru/games/hearthstone` | Новости, интервью и пересказы заявлений стримеров. Каждый факт доводи до первоисточника, на который ссылается заметка; блог читателя — мнение одного игрока. |
+
+VK-сообщества авторов (`vk.com/massamunclub`, `vk.com/redrabbiths`,
+`vk.com/manacost`) и Twitch-каналы не внесены: без входа VK не показывает
+стену, поисковый робот VK закрыт, а активность Twitch не удалось проверить
+публичным маршрутом. Добавляй их только после такой проверки.
+
 ## Решения сильных игроков для обзоров стратегий
 
 Обязательную дорожку для Полей сражений и колод веди по
