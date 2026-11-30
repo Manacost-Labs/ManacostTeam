@@ -1818,12 +1818,12 @@
     "tiers": {
       "core": {
         "count": 6,
-        "required": "every Hearthstone research run",
+        "required": "every Hearthstone research run (quick, deep, exhaustive)",
         "covers": "official (Blizzard, hs.blizzard.cn) and the key streamers; official news, statistics (step 0 stats-bundle) and Reddit stay required by their own rules"
       },
       "extended": {
         "count": 33,
-        "required": "depth deep or exhaustive, or a quick run whose topic touches the source (its extended_when tag: language or region, podcast, decks, forum, wild, or the creator's id)",
+        "required": "depth exhaustive, or a quick or deep run whose topic touches the source (its extended_when tag: language or region, podcast, decks, forum, wild, or the creator's id)",
         "covers": "fr, ja, ko, zh-TW and zh-CN community sites, podcasts, English deck sites and forums, the other owner-selected YouTube channels"
       }
     },
