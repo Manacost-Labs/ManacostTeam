@@ -63,8 +63,10 @@ def autofix_latin(text: str, names: dict | None = None) -> tuple[str, list[dict]
     return fixed, applied
 
 
-# Однородные названия: «A, B», «A и B», «A или B», «A/B» — падеж первого
+# Однородные названия: «A и B», «A или B», «A/B», «A, B и C» — падеж первого.
+# Запятая без союза дальше по цепочке разделяет обороты («с A, B держите»).
 _LINK = re.compile(r"[ \t]*(?:,[ \t]*(?:(?:и|или)[ \t]+)?|/[ \t]*|(?:и|или)[ \t]+)")
+_LINK_JOINS = re.compile(r"/|(?<!\w)(?:и|или)(?!\w)")
 _LATIN_BEFORE = re.compile(r"[A-Za-z0-9][ \t]+$")
 _LATIN_AFTER = re.compile(r"[ \t]+[A-Za-z]")
 _CYR_AFTER_HYPHEN = re.compile(r"-[А-Яа-яЁё]")
@@ -148,7 +150,20 @@ def _chains(text: str, hits: list, compounds: set) -> list[list]:
             chains[-1].append(hit)
         else:
             chains.append([hit])
-    return chains
+    return [part for chain in chains for part in _enumeration(text, chain)]
+
+
+def _enumeration(text: str, chain: list) -> list[list]:
+    """Перечень «A, B и C»: запятая связывает, только если дальше есть союз или «/».
+
+    «с Glambot, Taunt держите» — два оборота: названия после последней связки
+    с союзом решаются каждое отдельно.
+    """
+    last = -1
+    for i, (a, b) in enumerate(zip(chain, chain[1:])):
+        if _LINK_JOINS.search(text[a.end : b.start]):
+            last = i
+    return [chain[: last + 2]] + [[hit] for hit in chain[last + 2 :]]
 
 
 def _chain_subject(text: str, chain: list) -> tuple[str | None, str | None]:

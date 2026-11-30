@@ -112,11 +112,13 @@ def test_meta_report_autofix_cuts_latin_and_keeps_nicks_urls() -> None:
     # Каменный Очаг», «Провокация держите». С T2.1c русское название ставится,
     # только где падеж определён и склонение надёжно; остальные вхождения —
     # latin_in_body для переплавки (грамматика важнее метрики). Факт: 322 → 260
-    # (в 1,24 раза), 44 замены, разбивка — docs/text-gates-calibration.md.
+    # (в 1,24 раза), 44 замены. T2.1d: запятая без союза не переносит падеж
+    # («двигатель: Glambot, Warcry Totem с …» — второе название не заменяется):
+    # 322 → 264, 42 замены; разбивка — docs/text-gates-calibration.md.
     # Порог — достигнутый уровень, не ниже.
-    assert after_left <= 260
-    assert before_left / after_left >= 322 / 260
-    assert result.metrics["latin_replaced"] >= 44
+    assert after_left <= 264
+    assert before_left / after_left >= 322 / 264
+    assert result.metrics["latin_replaced"] >= 42
     assert all(r["case"] for r in result.replacements)
     for nick in ("Jeef", "Shadybunny", "Slyders"):
         assert result.text.count(nick) == text.count(nick)
@@ -316,7 +318,7 @@ def test_alias_after_nick_marker_is_a_nick() -> None:
 
 def test_new_dictionaries_keep_nicks_urls_deck_codes_and_shortcodes() -> None:
     text = (
-        "Jeef, Shadybunny и Slyders: Silas, shop-buff, 3-on-3.\n"
+        "Jeef, Shadybunny и Slyders: Silas, shop-buff и 3-on-3.\n"
         '[hs_card id="BG_X"]Silas shop-buff[/hs_card] и [3-on-3 guide](https://x.example.com/3-on-3/shop-buff)\n'
         "Код: AAECAZ8FBvoO+w6NFq8Z0xkMtAPlB/0HigIAAA== и `Naga Spell`\n"
         "https://hsreplay.net/battlegrounds/comps/Naga-Spell-Buff\n"
@@ -325,7 +327,7 @@ def test_new_dictionaries_keep_nicks_urls_deck_codes_and_shortcodes() -> None:
     result = G.latin_gate(text)
 
     first, *rest = result.text.split("\n")
-    assert first == "Jeef, Shadybunny и Slyders: Сайлас Новолуний, бафф таверны, 3 на 3."
+    assert first == "Jeef, Shadybunny и Slyders: Сайлас Новолуний, бафф таверны и 3 на 3."
     assert rest == text.split("\n")[1:]
 
 
@@ -432,6 +434,44 @@ def test_case_aware_autofix_keeps_nicks_urls_deck_codes_and_shortcodes() -> None
     first, *rest = result.text.split("\n")
     assert first == "С Гламботом играют Jeef и Slyders."
     assert rest == text.split("\n")[1:]
+
+
+def test_comma_without_enumeration_does_not_carry_case() -> None:
+    # «A, B держите»: запятая разделяет обороты, а не однородные названия.
+    # Первое название решается своим предлогом, второе после запятой — не определено.
+    cases = {
+        "Играйте с Glambot, Taunt держите до 6 хода.": (
+            "Играйте с Гламботом, Taunt держите до 6 хода."
+        ),
+        "Без Glambot, Taunt работает хуже.": "Без Гламбота, Taunt работает хуже.",
+        "Вместо Glambot, Taunt лучше.": "Вместо Гламбота, Taunt лучше.",
+    }
+    for text, expected in cases.items():
+        result = G.latin_gate(text, NAMES)
+        assert result.text == expected, text
+        assert _latin_words(result) == {"Taunt"}, text
+
+
+def test_real_enumeration_keeps_case_of_first_name() -> None:
+    # «A, B и C», «A, B или C», «A, B, и C»: перечень с союзом в конце
+    result = G.latin_gate(
+        "Играйте с Glambot, Battlecry и Taunt. Без Glambot, Taunt или Battlecry стол падает. "
+        "Против Glambot, Taunt, и Battlecry слабо.",
+        NAMES,
+    )
+    assert result.text == (
+        "Играйте с Гламботом, Боевым кличем и Провокацией. "
+        "Без Гламбота, Провокации или Боевого клича стол падает. "
+        "Против Гламбота, Провокации, и Боевого клича слабо."
+    )
+    assert not result.violations
+
+
+def test_comma_after_conjunction_starts_a_new_phrase() -> None:
+    # «с A и B, C держите»: перечень заканчивается на B, C решается отдельно
+    result = G.latin_gate("Играйте с Glambot и Battlecry, Taunt держите до 6 хода.", NAMES)
+    assert result.text == "Играйте с Гламботом и Боевым кличем, Taunt держите до 6 хода."
+    assert _latin_words(result) == {"Taunt"}
 
 
 def test_plural_transitive_verb_after_names_is_ambiguous() -> None:
