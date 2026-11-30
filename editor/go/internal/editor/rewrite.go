@@ -71,8 +71,8 @@ func (s *Service) rewrite(ctx context.Context, req Request, rules *analyzer.Rule
 			analyzer.ValidationContext{
 				Mode: req.EditorialMode, Depth: DepthRewrite, DeclaredMissing: declared,
 				EvidenceRequested: req.EvidenceRequested,
-				ClaimsBefore:      claims, ClaimsAfter: claims,
-				CurrentPatch: req.CurrentPatch, CurrentMetaEpoch: req.CurrentMetaEpoch,
+				ClaimsBefore:      claims,
+				CurrentPatch:      req.CurrentPatch, CurrentMetaEpoch: req.CurrentMetaEpoch,
 			})
 		if err != nil {
 			return nil, fmt.Errorf("проверка переплавки %d: %w", attempt, err)

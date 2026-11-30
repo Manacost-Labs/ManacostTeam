@@ -319,8 +319,18 @@ def _claim_map(claims: list[dict] | None) -> dict[str, dict]:
     }
 
 
+def claim_contract_status(before: list[dict] | None, after: list[dict] | None) -> str:
+    """Was the claim contract compared, and against what."""
+    if not before:
+        return "no_claims"
+    return "not_performed" if after is None else "checked"
+
+
 def claim_contract_drift(before: list[dict] | None, after: list[dict] | None) -> list[dict]:
-    if before is None and after is None:
+    # Without a post-edit snapshot there is nothing to compare: the caller
+    # reports the contract as not checked (claim_contract_status) instead of
+    # comparing claims_before with itself or treating every claim as lost.
+    if before is None or after is None:
         return []
     old, new = _claim_map(before), _claim_map(after)
     issues: list[dict] = []
@@ -465,7 +475,18 @@ def main() -> int:
     )
     import common as C
 
-    print(json.dumps({**C.diagnostic_scope(), "accepted": not issues, "violations": issues}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {
+                **C.diagnostic_scope(),
+                "accepted": not issues,
+                "claim_contract": claim_contract_status(before_claims, after_claims),
+                "violations": issues,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     return 1 if issues else 0
 
 

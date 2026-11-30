@@ -33,6 +33,10 @@ const (
 	DepthRewrite = "переплавка"
 )
 
+// ClaimContractNotPerformed — затвор не получил снимок утверждений кандидата
+// и дрейф контракта (claim_contract_drift) не проверял.
+const ClaimContractNotPerformed = "not_performed"
+
 // NormalizeDepth принимает «Переплавка», «легкая:» или «ЛЁГКАЯ» и возвращает
 // каноническое слово. Второе значение false — глубина неизвестна.
 func NormalizeDepth(value string) (string, bool) {
@@ -93,6 +97,10 @@ type Result struct {
 	ReviewScope        string               `json:"review_scope"`
 	SourceVerification string               `json:"source_verification"`
 	EditorialReview    *pipeline.EditReview `json:"editorial_review,omitempty"`
+	// Сверка контракта утверждений (действие, условие, исключение) после
+	// правки. Шлюз не извлекает утверждения из кандидата, поэтому при
+	// переданных claims здесь честное not_performed, а не «пройдено».
+	ClaimContract string `json:"claim_contract,omitempty"`
 	// Безопасная корректура из последней отклонённой попытки; Text остаётся исходником.
 	ProofreadSalvage *pipeline.ProofreadSalvage `json:"proofread_salvage,omitempty"`
 
@@ -156,6 +164,14 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 	}
 
 	claims := safeClaims(req.Claims)
+	if len(claims) > 0 {
+		// Снимка утверждений кандидата нет: claims_after не передаётся, и
+		// затвор не выдаёт сравнение claims_before с самим собой за проверку.
+		res.ClaimContract = ClaimContractNotPerformed
+		res.Caveats = append(res.Caveats,
+			"контракт утверждений после правки не сверялся: шлюз не извлекает утверждения из текста модели — "+
+				"действие, условие и исключение каждого утверждения проверьте вручную")
+	}
 	if req.Mode == DepthRewrite {
 		return s.rewrite(ctx, req, rules, claims, res)
 	}
@@ -201,7 +217,7 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 		verdict, err := s.an.ValidateWithContext(ctx, validationText, candidate, req.Game, req.Profile,
 			analyzer.ValidationContext{
 				Mode: req.EditorialMode, EvidenceRequested: req.EvidenceRequested,
-				ClaimsBefore: claims, ClaimsAfter: claims,
+				ClaimsBefore: claims,
 				CurrentPatch: req.CurrentPatch, CurrentMetaEpoch: req.CurrentMetaEpoch,
 			})
 		if err != nil {
@@ -280,7 +296,7 @@ func (s *Service) reviewFacts(ctx context.Context, source, candidate string, cla
 		var corrected *analyzer.Verdict
 		corrected, err = s.an.ValidateWithContext(ctx, report.PreservationSource(source), candidate, req.Game, req.Profile,
 			analyzer.ValidationContext{Mode: req.EditorialMode, Depth: res.Depth, DeclaredMissing: res.MissingSections,
-				EvidenceRequested: req.EvidenceRequested, ClaimsBefore: claims, ClaimsAfter: claims,
+				EvidenceRequested: req.EvidenceRequested, ClaimsBefore: claims,
 				CurrentPatch: req.CurrentPatch, CurrentMetaEpoch: req.CurrentMetaEpoch})
 		if err == nil {
 			*verdict = *corrected
