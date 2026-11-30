@@ -646,6 +646,62 @@ class ReadingPriorityTest(unittest.TestCase):
         skipped = [c for c in live.candidates if c.get("decision_reason") == "host refused 2 earlier opens in this run"]
         self.assertTrue(skipped and all("reddit.com" in c["url"] or "youtube.com" in c["url"] for c in skipped))
 
+    def test_brave_backend_reads_youtube_through_ytdlp_and_keeps_provenance(self) -> None:
+        from unittest.mock import patch
+
+        transcripts: list[str] = []
+
+        def transcript(video: str) -> dict[str, Any]:
+            transcripts.append(video)
+            return {"provider": "yt-dlp", "results": [{
+                "source_url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "Top decks", "channel": "Creator",
+                "published_at": "2026-10-22", "description": "Decks: https://example.org/list " + "notes " * 60,
+                "segments": [{"start": 65.0, "text": "Rogue is the best deck"}],
+                "evidence_windows": [{"start": 65.0, "text": "Rogue is the best deck"}],
+                "caption_track": {"language": "en-orig", "automatic": True},
+                "retrieval": {"route": "yt-dlp", "tool_version": "2026.08.19", "media_downloaded": False},
+            }]}
+
+        video = "https://www.youtube.com/watch?v=abcdefghijk"
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(run_recall.shutil, "which", return_value="yt-dlp"), \
+                patch.object(community_sources, "ytdlp_youtube_transcript", side_effect=transcript), \
+                patch.object(run_recall, "direct_page", side_effect=AssertionError("direct HTTP used for a video")):
+            searcher = run_recall.Searcher(Path(temp), backend="brave")
+            page = searcher.fetch(video)
+            again = searcher.fetch(video)
+        self.assertEqual(transcripts, [video], "the second open is served from the cache")
+        self.assertEqual(page, again)
+        self.assertEqual((page["route"], page["access_integrity"]), ("yt-dlp", "transcript"))
+        self.assertIn("[1:05] Rogue is the best deck", page["content"])
+        self.assertEqual(page["links"], ["https://example.org/list"])
+
+        class VideoIndex(DeepIndexSearcher):
+            def fetch(self, url: str) -> dict[str, Any] | None:
+                return page if "youtube.com" in url else super().fetch(url)
+
+        with tempfile.TemporaryDirectory() as temp:
+            live = run_recall.LiveRun(self.CASE, "waves", Path(temp), VideoIndex(), budget=30, threshold=2, min_new=1,
+                                      max_waves=3, max_opens=3, names=None)
+            live.run_waves()
+            videos = [source for source in live.sources if source["retrieved_by"] == "yt-dlp"]
+            self.assertTrue(videos)
+            snapshot = (Path(temp) / videos[0]["snapshot_path"]).read_bytes()
+        self.assertEqual(videos[0]["access_integrity"], "transcript")
+        self.assertEqual(videos[0]["content_sha256"], __import__("hashlib").sha256(snapshot).hexdigest())
+        self.assertTrue(all(source["retrieved_by"] for source in live.sources))
+
+    def test_without_ytdlp_a_video_opens_over_direct_http(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(run_recall.shutil, "which", return_value=None), \
+                patch.object(run_recall, "direct_page", return_value={"source_url": "u", "content": None}) as direct:
+            page = run_recall.Searcher(Path(temp), backend="brave").fetch("https://www.youtube.com/watch?v=abcdefghijk")
+        self.assertIsNone(page)
+        direct.assert_called_once()
+        self.assertEqual(run_recall.page_route("https://hearthstone.blizzard.com/en-us/news/1"), "direct")
+
     def test_reading_order_prefers_pages_several_queries_surfaced_then_rank(self) -> None:
         candidates = [
             {"candidate_id": "C1", "query_id": "Q1", "url": "https://a.example/one", "rank": 1, "decision": "deferred"},
