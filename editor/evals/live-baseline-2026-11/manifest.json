@@ -3,7 +3,7 @@
   "name": "live-baseline-2026-11",
   "note": "Входы — непубличные материалы владельца; в Git только пути и sha256. Тексты копирует prepare в игнорируемый build/live-baseline-2026-11/_inputs/.",
   "roots": {
-    "unified": "C:/Users/zulut/Documents/ManacostTeam-unified"
+    "unified": "../../.."
   },
   "defaults": {
     "game": "hearthstone",

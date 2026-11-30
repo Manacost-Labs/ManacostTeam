@@ -60,9 +60,12 @@ sha256 входа — без текстов), `draft_manifest.json` (то же �
 
 ## Входы
 
-`manifest.json`: 10 текстов, `root=unified` →
-`C:/Users/zulut/Documents/ManacostTeam-unified` (переопределяется
-`prepare --root unified=<путь>`). `prepare` проверяет sha256 каждого входа и
+`manifest.json`: 10 текстов, `root=unified` → `../../..` относительно каталога
+manifest, то есть корень checkout, где лежит `build/` со входами (основной
+рабочий каталог `<unified>`). Из другого worktree корень задаётся
+`$env:LIVE_BASELINE_ROOT_UNIFIED = '<unified>'` или `prepare --root unified=<путь>`
+(флаг важнее переменной). Прежний формат с абсолютным путём в `roots` читается
+как раньше. `prepare` проверяет sha256 каждого входа и
 handoff, копирует текст в `_inputs/<id>/source.md` и собирает
 `_inputs/<id>/request.json` (тело запроса шлюза).
 
@@ -70,17 +73,18 @@ handoff, копирует текст в `_inputs/<id>/source.md` и собира
 
 ```powershell
 $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'
-$py  = 'C:\Users\zulut\Documents\ManacostTeam-unified\editor\.venv\Scripts\python.exe'
-$go  = 'C:\Users\zulut\Documents\ManacostTeam-unified\build\toolchains\go\bin\go.exe'
-$lb  = 'C:\Users\zulut\Documents\mct-wt\eval\editor\evals\live-baseline-2026-11\live_baseline.py'
-$out = 'C:\Users\zulut\Documents\mct-wt\eval\build\live-baseline-2026-11'
+$py  = '<unified>\editor\.venv\Scripts\python.exe'
+$go  = '<unified>\build\toolchains\go\bin\go.exe'
+$lb  = '<worktree>\editor\evals\live-baseline-2026-11\live_baseline.py'
+$out = '<worktree>\build\live-baseline-2026-11'
+$env:LIVE_BASELINE_ROOT_UNIFIED = '<unified>'   # входы из build/ основного checkout
 
 # 1. Входы (уже выполнено для run before)
 & $py $lb --out $out prepare
 
 # 2. Рендер следующего промпта каждого текста кодом измеряемого worktree.
 #    Повторять после каждой порции ответов, пока все тексты не станут complete.
-& $py $lb --out $out render --run before --system-worktree C:\Users\zulut\Documents\mct-wt\before --model 'claude-sonnet-5-5 (агент T3 по подписке)' --go $go
+& $py $lb --out $out render --run before --system-worktree <checkout базового кода> --model 'claude-sonnet-5-5 (агент T3 по подписке)' --go $go
 & $py $lb --out $out render --run after  --system-worktree <checkout финального кода> --model 'claude-sonnet-5-5 (агент T3 по подписке)' --go $go
 & $py $lb --out $out status --run after
 
@@ -106,8 +110,8 @@ after-gemini-4-neon ...` и `blind --a after --b after-gemini-4-neon`.
 Оценки ставит только владелец:
 
 ```powershell
-node C:\Users\zulut\Documents\mct-wt\eval\editor\evals\blind_review.js rate $out\blind-before-vs-after --reviewer <имя>
-node C:\Users\zulut\Documents\mct-wt\eval\editor\evals\blind_review.js import $out\blind-before-vs-after\ratings.json --key <перенесённый key.json> --out $out\blind-before-vs-after\human
+node <worktree>\editor\evals\blind_review.js rate $out\blind-before-vs-after --reviewer <имя>
+node <worktree>\editor\evals\blind_review.js import $out\blind-before-vs-after\ratings.json --key <перенесённый key.json> --out $out\blind-before-vs-after\human
 ```
 
 `key.json` перенесите из каталога пар до передачи набора владельцу.
@@ -216,10 +220,10 @@ draft: принятые `sources` и `research` (handoff), последний п
 прочитанного может различаться; промпт `bg-tier1-first-drop` около 450 КБ.
 
 ```powershell
-$dm = 'C:\Users\zulut\Documents\mct-wt\eval41\editor\evals\live-baseline-2026-11\draft_measure.py'
-$out = 'C:\Users\zulut\Documents\mct-wt\eval41\build\live-baseline-2026-11'
+$dm = '<worktree>\editor\evals\live-baseline-2026-11\draft_measure.py'
+$out = '<worktree>\build\live-baseline-2026-11'
 & $py $dm --out $out prepare
-& $py $dm --out $out render --run draft-before --system-worktree C:\Users\zulut\Documents\mct-wt\before --model 'claude-sonnet-5-5 (агент T3 по подписке)'
+& $py $dm --out $out render --run draft-before --system-worktree <checkout базового кода> --model 'claude-sonnet-5-5 (агент T3 по подписке)'
 & $py $dm --out $out render --run draft-after  --system-worktree <checkout финального кода> --model 'claude-sonnet-5-5 (агент T3 по подписке)'
 # агенты по RUNNER.md: 01-draft.prompt.md → 01-draft.answer.md
 & $py $dm --out $out status --run draft-after
@@ -237,7 +241,7 @@ $out = 'C:\Users\zulut\Documents\mct-wt\eval41\build\live-baseline-2026-11'
 ## Проверка harness
 
 ```powershell
-cd C:\Users\zulut\Documents\mct-wt\eval\editor
+cd <worktree>\editor
 & $py -m pytest evals\live-baseline-2026-11\test_live_baseline.py evals\live-baseline-2026-11\test_draft_measure.py -q
 node --test evals\tests\pairs.test.js
 ```

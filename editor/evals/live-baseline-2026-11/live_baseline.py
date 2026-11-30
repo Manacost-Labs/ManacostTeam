@@ -108,11 +108,25 @@ def commit_info(worktree: Path) -> dict:
 # ── manifest и входы ────────────────────────────────────────────────────
 
 
+def resolve_roots(declared: dict, base: Path, overrides: dict[str, str] | None = None) -> dict:
+    """Корни источников: --root name=path, затем LIVE_BASELINE_ROOT_<NAME>, затем manifest.
+
+    В manifest корень — путь относительно каталога manifest («../../..» — корень
+    репозитория); прежний формат с абсолютным путём читается как раньше.
+    """
+    roots = {}
+    for name, value in declared.items():
+        env = os.environ.get(f"LIVE_BASELINE_ROOT_{name.upper().replace('-', '_')}")
+        path = Path(env or value).expanduser()
+        roots[name] = str(path if path.is_absolute() else (base / path).resolve())
+    return {**roots, **(overrides or {})}
+
+
 def load_manifest(path: Path = MANIFEST, roots: dict[str, str] | None = None) -> dict:
     manifest = read_json(path)
     if manifest.get("schema") != 1 or not isinstance(manifest.get("items"), list):
         raise ValueError("manifest: нужен schema=1 и список items")
-    manifest["roots"] = {**manifest.get("roots", {}), **(roots or {})}
+    manifest["roots"] = resolve_roots(manifest.get("roots", {}), Path(path).parent, roots)
     seen = set()
     for item in manifest["items"]:
         item_id = item.get("id")
