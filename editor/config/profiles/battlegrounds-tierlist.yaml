@@ -38,3 +38,8 @@ lexicon:
   skip_unknown_cards: true
   warn_pct: 4.6
   fail_pct: 8.8
+# Гейт конкретики (editorteam.text_gates): ниже порога — предупреждение.
+# Порог — 5-й процентиль corpus-bg, рейтинги (0,578 на 11 текстах),
+# docs/text-gates-calibration.md
+text_gates:
+  concrete_share_min: 0.57

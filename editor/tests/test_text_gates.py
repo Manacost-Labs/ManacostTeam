@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from editorteam import profiles as P
 from editorteam import text_gates as G
 from editorteam import text_metrics as TM
 from editorteam.server import validate
@@ -169,3 +170,69 @@ def test_validate_without_latin_has_no_autofix_payload() -> None:
 
 def test_text_metrics_snapshot_is_shared() -> None:
     assert TM.card_names()["names"]["Tasty Lobster"] == "Вкусный омар"
+
+
+# ── T2.2: служебный язык и конкретика ─────────────────────────────────────
+
+ABSTRACT = "Это важно понимать каждому игроку в любой ситуации. "
+CONCRETE = "Ставьте Глимбота на 3-м ходу. "
+
+
+def test_report_leak_is_violation_with_lines() -> None:
+    text = "Наги держат топ-4.\nИсточник — публичный endpoint, фильтр TOP_50_PERCENT.\n"
+    result = G.run(text, game="hearthstone", names=NAMES)
+    leaks = [v for v in result.violations if v["kind"] == "report_leak"]
+    assert {v["signal"] for v in leaks} == {"endpoint", "stat_filter"}
+    assert all(v["severity"] == "error" and v["lines"] == [2] for v in leaks)
+    assert result.metrics["report_leak"] == 2
+
+
+def test_meta_report_gets_report_leak() -> None:
+    result = G.run(META_REPORT.read_text(encoding="utf-8"), game="hearthstone")
+    signals = {v["signal"] for v in result.violations if v["kind"] == "report_leak"}
+    assert {"endpoint", "stat_filter", "survivorship", "api", "trend_label"} <= signals
+
+
+def test_no_corpus_guide_gets_report_leak() -> None:
+    for folder in (ROOT / "гайды", ROOT / "corpus-bg" / "guides"):
+        for path in sorted(folder.rglob("*.md")):
+            assert TM.report_leaks(path.read_text(encoding="utf-8")) == [], path.name
+
+
+def test_low_concrete_share_is_warning_not_violation() -> None:
+    profile = P.load("constructed-guide")
+    text = ABSTRACT * 12 + CONCRETE * 4
+    result = G.run(text, game="hearthstone", profile=profile, names=NAMES)
+    warning = next(w for w in result.warnings if w["kind"] == "concrete_share_low")
+    assert warning["severity"] == "review"
+    assert "concrete_share_low" not in _kinds(result.violations)
+    assert result.metrics["concrete_share"] == 0.25
+
+
+def test_concrete_text_and_short_text_get_no_concrete_warning() -> None:
+    profile = P.load("constructed-guide")
+    concrete = G.run(CONCRETE * 16, game="hearthstone", profile=profile, names=NAMES)
+    short = G.run(ABSTRACT * 5, game="hearthstone", profile=profile, names=NAMES)
+    assert "concrete_share_low" not in _kinds(concrete.warnings)
+    assert "concrete_share_low" not in _kinds(short.warnings)
+
+
+def test_profile_without_calibrated_threshold_has_no_concrete_warning() -> None:
+    result = G.run(ABSTRACT * 20, game="hearthstone", profile=P.load("news"), names=NAMES)
+    assert "concrete_share_low" not in _kinds(result.warnings)
+
+
+def test_concrete_thresholds_live_in_profiles() -> None:
+    assert P.load("constructed-guide").text_gates["concrete_share_min"] == 0.68
+    assert P.load("battlegrounds-guide").text_gates["concrete_share_min"] == 0.64
+    assert P.load("battlegrounds-article").text_gates["concrete_share_min"] == 0.52
+    assert P.load("battlegrounds-tierlist").text_gates["concrete_share_min"] == 0.57
+    assert P.load("meta-report").text_gates == {}
+
+
+def test_validate_blocks_report_leak() -> None:
+    before = "Наги держат топ-4 и лидируют по среднему месту."
+    after = "Наги держат топ-4 по данным endpoint и лидируют по среднему месту."
+    result = validate(before, after, "hearthstone", "battlegrounds-guide")
+    assert "report_leak" in _kinds(result["violations"])
+    assert result["accepted"] is False

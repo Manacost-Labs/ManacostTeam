@@ -8,8 +8,17 @@
    валидации; каждая замена попадает в лог. Оставшаяся латиница вне белого
    списка — нарушение с перечнем слов. Шорткоды, коды колод, URL, ссылки,
    код и иноязычные цитаты не меняются и не проверяются.
+2. Служебный язык отчёта (`report_leak`): API, endpoint, TOP_50_PERCENT,
+   survivorship bias, методика, «Уверенность:», «Тренд:» — нарушение.
+   В гайды/ и corpus-bg вхождений нет.
+3. Конкретика (`concrete_share_low`): доля конкретных предложений ниже
+   порога профиля (`text_gates.concrete_share_min`, снят с корпуса жанра) —
+   предупреждение, пока порог не подтверждён живым замером. Плотность
+   оговорок только пишется в метрики: она не отделяет воду от нормы автора
+   (docs/OWNER_EVAL.md, R04).
 
-Метрики и словари — `editorteam.text_metrics`.
+Метрики и словари — `editorteam.text_metrics`; калибровка —
+`docs/text-gates-calibration.md`.
 """
 
 from __future__ import annotations
@@ -24,6 +33,8 @@ from editorteam import text_metrics as TM
 REPLACEABLE = {"card", "mechanic", "type"}
 ALLOWED = {"whitelist", "official_latin"}
 SHOWN_WORDS = 30
+# Доля конкретики на нескольких предложениях — шум (как ритм в server.py)
+CONCRETE_MIN_SENTENCES = 15
 
 
 @dataclass
@@ -149,4 +160,62 @@ def run(text: str, *, game: str, profile=None, names: dict | None = None) -> Gat
     """Все гейты текста; `profile` — `profiles.Profile` правки."""
     if game != "hearthstone":
         return GateResult(text=text)
-    return latin_gate(text, names)
+    result = latin_gate(text, names)
+    result.violations.extend(report_leak_gate(result.text))
+    warning, metrics = concrete_gate(result.text, profile)
+    result.warnings.extend(warning)
+    result.metrics.update(metrics)
+    result.metrics["report_leak"] = sum(
+        len(v["lines"]) for v in result.violations if v["kind"] == "report_leak"
+    )
+    return result
+
+
+def report_leak_gate(text: str) -> list[dict]:
+    """Одно нарушение на вид служебного слова, со всеми строками."""
+    grouped: dict[str, dict] = {}
+    for hit in TM.report_leaks(text):
+        row = grouped.setdefault(
+            hit["id"],
+            {
+                "kind": "report_leak",
+                "signal": hit["id"],
+                "severity": "error",
+                "line": hit["line"],
+                "lines": [],
+                "context": hit["evidence"],
+                "found": hit["shown"],
+            },
+        )
+        row["lines"].append(hit["line"])
+    for row in grouped.values():
+        row["message"] = (
+            f"служебный язык отчёта в тексте: {row['found']} (строки {', '.join(map(str, row['lines']))})"
+        )
+        row["suggestion"] = (
+            "фильтры, методику и уровень уверенности держите в рабочих материалах; "
+            "читателю — вывод и условие, которое меняет решение"
+        )
+    return list(grouped.values())
+
+
+def concrete_gate(text: str, profile=None) -> tuple[list[dict], dict]:
+    conc = TM.concrete_share(text)
+    hedge = TM.hedge_density(text)
+    metrics = {"concrete_share": conc["share"], "hedge_per_1000": hedge["per_1000"]}
+    floor = (getattr(profile, "text_gates", None) or {}).get("concrete_share_min")
+    if floor is None or conc["share"] is None or conc["sentences"] < CONCRETE_MIN_SENTENCES:
+        return [], metrics
+    if conc["share"] >= floor:
+        return [], metrics
+    return [
+        {
+            "kind": "concrete_share_low",
+            "severity": "review",
+            "message": (
+                f"конкретных предложений {conc['share']:.0%} ({conc['concrete']} из "
+                f"{conc['sentences']}), у корпуса жанра не ниже {floor:.0%}"
+            ),
+            "suggestion": "назовите карту, ход, число или действие там, где совет звучит общо",
+        }
+    ], metrics
