@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "name": "live-baseline-2026-11-draft",
+  "note": "Замер T4.1: реальные нативные запуски publication_run с принятым handoff и article_plan. В Git только пути и sha256 артефактов; draft_measure.py prepare собирает копии запусков на стадии draft в игнорируемом build/live-baseline-2026-11/_draft_inputs/. Исходные запуски только читаются.",
+  "roots": {
+    "unified": "C:/Users/zulut/Documents/ManacostTeam-unified"
+  },
+  "items": [
+    {
+      "id": "bg-tierlist-top-minions",
+      "t0_1_id": "bg-tierlist-top-minions",
+      "genre": "тир-лист Полей сражений (все уровни таверны)",
+      "run": {"root": "unified", "path": "build/bg-top-minions-2026-11-20-publish"},
+      "sources": {
+        "path": "artifacts/001-sources-f910f0fc.json",
+        "sha256": "5c61b398437057648fed0dda8c2dd6950da263e63174dd5e9de8d83671ed2578"
+      },
+      "research": {
+        "path": "artifacts/002-research-7024c4a0.json",
+        "sha256": "9591967c22371fbbf39baaaf970a45a91ddb7c38e7472b64c0caedfece75b827"
+      },
+      "context": {
+        "path": "artifacts/context-002-9806cd96.json",
+        "sha256": "fee57ecef27af261c6bac4cc1be0b196eb67c26421899ce13aeb83bccb5278fe"
+      },
+      "stats_insights": null,
+      "original_draft": {
+        "path": "artifacts/003-draft-9bcf5e1d.md",
+        "sha256": "9d4776d7e2c159d8c5cd3d17f6a25286ac7984dbd86c1596eeeeeba06768f13a"
+      }
+    },
+    {
+      "id": "bg-season15-overview",
+      "t0_1_id": "bg-season15-overview",
+      "genre": "обзор сезона Полей сражений (топ стратегий)",
+      "run": {"root": "unified", "path": "build/publication-runs/season15-top10-2026-11-29"},
+      "sources": {
+        "path": "artifacts/001-sources-dc251bac.json",
+        "sha256": "30cec493f2755e079b66e1d6cc24d471c9a092f24fc0e4f40362c8340e7e8497"
+      },
+      "research": {
+        "path": "artifacts/002-research-8be9de00.json",
+        "sha256": "74588a6d096c615b30c1c9468f05231b77d2f1fa394f840b492bb4f18edf13e3"
+      },
+      "context": {
+        "path": "artifacts/context-001-81c9dc9d.json",
+        "sha256": "52083eda86d1f920e7c5a378ea9d0e5b7271e2d62278f49f91ea35f6bd7ab80a"
+      },
+      "stats_insights": null,
+      "original_draft": {
+        "path": "artifacts/003-draft-5b205ee3.md",
+        "sha256": "738bed131061f0bf78e1a397494a8621835471476c7bf73d3cb53fc1f7413e72"
+      }
+    },
+    {
+      "id": "bg-tier1-first-drop",
+      "t0_1_id": null,
+      "genre": "тир-лист существ 1-го уровня таверны Полей сражений",
+      "run": {"root": "unified", "path": "build/publication-runs/bg-tier1-2026-11-18d"},
+      "sources": {
+        "path": "artifacts/001-sources-5604ba90.json",
+        "sha256": "a00bc128ab98a736c1543c4b98368ef7d67c372f5e25f2f264d61059fbc12f17"
+      },
+      "research": {
+        "path": "artifacts/002-research-6487fea6.json",
+        "sha256": "cdae680468029c5d90092576f462161dd1a19fad5373d20d919d3f2200fe9d39"
+      },
+      "context": {
+        "path": "artifacts/context-001-167d9c54.json",
+        "sha256": "4d7644f4eed79d7cd42254132edd32bb73cce523ddabbc146d1526cbbe9cf53a"
+      },
+      "stats_insights": {
+        "path": "stats-insights.json",
+        "sha256": "ca32f94261fc760c0711dc58d9acf68207aa43c8bbeb848f83386b0fc22922e9"
+      },
+      "original_draft": {
+        "path": "artifacts/003-draft-ed1f8a37.md",
+        "sha256": "5dee1c693c145ec4c74cac3a8556b22396f58f51b555ad8e065e006c747e5a65"
+      }
+    }
+  ]
+}
