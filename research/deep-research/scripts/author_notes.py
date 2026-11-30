@@ -51,6 +51,8 @@ _COIN = re.compile(r"\b(?:с|без|на)\s+моне\w+", _FLAGS)
 _STAGE = re.compile(r"\bв\s+(?:мулиган\w*|начале\s+(?:партии|игры)|конце\s+(?:партии|игры)"
                     r"|(?:ранней|поздней|долгой|затяжной)\s+(?:игре|стадии)|(?:раннюю|позднюю)\s+игру)", _FLAGS)
 _WALK_MARKERS = re.compile(r"\b(?:против|при|в\s+лобби\s+(?:с|без)|в\s+матчапе\s+(?:с|против))\b", _FLAGS)
+# «При этом», «при всём», «при том» без существительного — связки, а не условие.
+_CONNECTIVE_WORDS = {"этом", "том", "всём", "всем", "чём", "чем"}
 _STOP_WORDS = {"не", "ни", "сначала", "затем", "потом", "всегда", "лучше", "обычно", "часто", "только",
                "сразу", "никогда", "нельзя", "можно", "стоит", "надо", "нужно", "ловушка", "ошибка",
                "если", "когда", "пока", "иначе", "чтобы", "потому", "так", "ведь", "а", "но", "уже"}
@@ -77,8 +79,9 @@ _NUMBER = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*\+?\s*(?:-?(?:м|й|го|�
                      r"|хп\b|золот\w*|урон\w*|уров\w*|существ\w*|заклинан\w*|брон\w*|таверн\w*|монет\w*)", _FLAGS)
 _FALLBACK = re.compile(r"\bесли\s+(?:[\wё-]+\s+){0,3}?(?:не|нет|сорвал\w*|потерял\w*|сломал\w*|убили)\b"
                        r"|\bзапасн\w*|\bв\s+крайнем\s+случае\b|\bплан\s+б\b|\bвместо\b", _FLAGS)
-_PROHIBITION = re.compile(r"\b(?:не|нельзя|никогда|ни\s+в\s+коем\s+случае)\b|\b(?:держ|оставля|оставл|берег|бере[гж]"
-                          r"|выкид|сбрас|выбрас|меня|мулиган)\w*", _FLAGS)
+_BAN = re.compile(r"\b(?:не|нельзя|никогда|ни\s+в\s+коем\s+случае)\b", _FLAGS)
+# Запрет — отрицание или то, что отдают в мулигане. «Держу/оставляю» — что сохранить, это не запрет.
+_PROHIBITION = re.compile(_BAN.pattern + r"|\b(?:выкид|сбрас|выбрас|меня|мулиган)\w*", _FLAGS)
 
 
 class AuthorNotesError(ValueError):
@@ -122,7 +125,8 @@ def _spans(text: str) -> list[tuple[int, int]]:
     for marker in _WALK_MARKERS.finditer(text):
         lowered = marker.group(0).lower()
         end = _walk(text, marker.end(), max_words=4 if lowered == "при" else 3, numbers=lowered == "при")
-        if end > marker.end():
+        words = {word.lower() for word in _WORD.findall(text[marker.end():end])}
+        if end > marker.end() and not (lowered == "при" and words <= _CONNECTIVE_WORDS):
             spans.append((marker.start(), end))
     merged: list[tuple[int, int]] = []
     for start, end in sorted(spans):
@@ -192,6 +196,8 @@ def analyse_line(thesis: str, line: int) -> tuple[dict | None, list[str]]:
     audience = tag_value if forced == "skill_gated" and tag_value else next(
         (name for pattern, name in _AUDIENCE if pattern.search(core)), "")
     trap, fallback, prohibition = (pattern.search(core) for pattern in (_TRAP, _FALLBACK, _PROHIBITION))
+    # Отрицание в самом действии — запрет, даже если «нет» стоит в условии («если у них нет зачистки»).
+    ban = _BAN.search(action)
     if forced:
         form, basis = forced, f"метка [{tag.group(1).lower()}]"
     elif trap:
@@ -202,6 +208,8 @@ def analyse_line(thesis: str, line: int) -> tuple[dict | None, list[str]]:
         form, basis = "order", "шаги через «сначала/затем/потом/→»"
     elif threshold:
         form, basis = "threshold", f"число с единицей «{threshold_text.strip()}»"
+    elif ban:
+        form, basis = "prohibition", f"отрицание в действии «{ban.group(0)}»"
     elif fallback:
         form, basis = "fallback", f"маркер «{fallback.group(0)}»"
     elif prohibition:
