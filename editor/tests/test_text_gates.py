@@ -309,11 +309,23 @@ def test_alias_from_snapshot_replaces_unambiguous_short_names_only() -> None:
     assert _latin_words(result) == {"Reno", "Brann", "Leeroy"}
 
 
-def test_alias_after_nick_marker_is_a_nick() -> None:
+def test_alias_after_nick_marker_is_not_replaced_but_reported() -> None:
+    # «от Silas» — ник или герой: замены нет (ник не превращается в карту), но
+    # слово из словаря карт ником не считается и остаётся нарушением; ник,
+    # совпадающий с картой, добавляют в latin.whitelist
     names = {**NAMES, "aliases": {"Silas": "Сайлас Новолуний"}}
     result = G.latin_gate("Темпо Маг от Silas. Silas — герой.", names)
     assert result.text == "Темпо Маг от Silas. Сайлас Новолуний — герой."
-    assert not result.violations
+    assert _latin_words(result) == {"Silas"}
+
+
+def test_dictionary_word_after_nick_marker_is_not_a_nick() -> None:
+    # «Урон от Venom»: Venom — слово из названия карты (Volatile Venom), а не ник;
+    # «от Taunt», «от utility» — механика и жаргон; «от Apxvoid2» — ник
+    names = {**NAMES, "names": {**NAMES["names"], "Volatile Venom": "Летучий яд"}}
+    result = G.latin_gate("Урон от Venom. Защита от taunt. Темпо Маг от Apxvoid2.", names)
+    assert _latin_words(result) == {"Venom", "taunt"}
+    assert _latin_words(G.latin_gate("Урон от Venom и от combo.")) >= {"Venom"}
 
 
 def test_new_dictionaries_keep_nicks_urls_deck_codes_and_shortcodes() -> None:

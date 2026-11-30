@@ -232,30 +232,54 @@ def _after_nick_marker(masked: str, start: int) -> bool:
     return bool(marker and marker.search(masked, max(0, start - 12), start))
 
 
-def _allowed_token(masked: str, token: TM.Token, official: frozenset) -> bool:
+def _dictionary_words(names: dict) -> frozenset:
+    """Слова английских названий карт, механик, типов, терминов и жаргона (casefold).
+
+    Такое слово после «от» — не ник: «Урон от Venom» (Volatile Venom), «от taunt».
+    """
+    lat = TM.latin_config()
+    sources = [names.get(key) or {} for key in ("names", "ambiguous", "aliases")]
+    sources += [lat.get(key) or {} for key in ("mechanics", "types", "terms", "jargon")]
+    sources.append(lat.get("no_equivalent") or [])
+    return frozenset(w.casefold() for src in sources for en in src for w in TM._LATIN.findall(en))
+
+
+@lru_cache(maxsize=1)
+def _default_dictionary_words() -> frozenset:
+    return _dictionary_words(TM.card_names())
+
+
+def _allowed_token(
+    masked: str, token: TM.Token, official: frozenset, dictionary: frozenset
+) -> bool:
     if token.word in official:
         return True
     # «S-тир», «B-тира»: буква тира, пристёгнутая к русскому слову
     if len(token.word) == 1 and token.word.isupper() and _TIER_TAIL.match(masked, token.end):
         return True
-    return _after_nick_marker(masked, token.start)
+    return token.word.casefold() not in dictionary and _after_nick_marker(masked, token.start)
 
 
 _TIER_TAIL = re.compile(r"-[А-Яа-яЁё]")
 
 
 def leftover_latin(text: str, names: dict | None = None) -> Counter:
-    """Латинские слова тела вне белого списка, ников и официальных названий."""
+    """Латинские слова тела вне белого списка, ников и официальных названий.
+
+    Ник — одно латинское слово после «от», которого нет в словарях названий
+    карт, механик и жаргона.
+    """
     masked = TM.mask(text)
     allowed = [
         (h.start, h.end) for h in TM.find_names(text, names, masked) if h.entry.kind in ALLOWED
     ]
     official = _default_official() if names is None else _official_latin_words(names)
+    dictionary = _default_dictionary_words() if names is None else _dictionary_words(names)
     left: Counter = Counter()
     for token in TM._latin(masked):
         if any(start <= token.start and token.end <= end for start, end in allowed):
             continue
-        if not _allowed_token(masked, token, official):
+        if not _allowed_token(masked, token, official, dictionary):
             left[token.word] += 1
     return left
 
