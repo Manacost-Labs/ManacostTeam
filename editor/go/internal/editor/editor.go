@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/Manacost-Labs/EditorTeam/go/internal/analyzer"
+	"github.com/Manacost-Labs/EditorTeam/go/internal/claimfilter"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/editorialreview"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/llm"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/pipeline"
@@ -178,7 +179,7 @@ func (s *Service) Edit(ctx context.Context, req Request) (*Result, error) {
 			"нормы для этой игры заимствованы: оценки голоса и ритма — ориентир, не эталон")
 	}
 
-	claims := safeClaims(req.Claims)
+	claims := claimfilter.ForPrompt(req.Claims)
 	if len(claims) > 0 {
 		// Снимка утверждений кандидата нет: claims_after не передаётся, и
 		// затвор не выдаёт сравнение claims_before с самим собой за проверку.
@@ -589,76 +590,6 @@ func writeTypography(b *strings.Builder, r *analyzer.Rules) {
 func writeForbiddenPhrases(b *strings.Builder) {
 	b.WriteString("ПРОВЕРЯЙ КОНТЕКСТНЫЕ РИСКИ\n")
 	b.WriteString("Шаблонное вступление, рекламная рамка, повтор вывода или связка без новой информации требуют локальной проверки читательской пользы; отдельное слово или конструкция сами по себе не запрещены. Новые факты, числа и выводы без источника добавлять нельзя.\n")
-}
-
-// noReason — заглушка research для утверждения без причины
-// (claim_semantics.NO_REASON); причиной для модели она не является.
-const noReason = "в источниках не найдено"
-
-// Закулисье исследования: ссылки, площадки и размеры выборок. Текстовое поле,
-// где оно встречается, модели не передаётся целиком — обрывок фразы без
-// источника исказил бы утверждение сильнее, чем его отсутствие.
-var backstagePattern = regexp.MustCompile(`(?i)https?://|www\.|\b[a-z0-9-]+\.(?:com|net|org|gg|io|tv|ru|cn|kr|jp)\b|` +
-	`hsguru|hsreplay|hearthpwn|top ?decks|d0nkey|firestone|vicious ?syndicate|data ?reaper|tempo ?storm|metastats|` +
-	`reddit|youtube|twitch|twitter|bilibili|\bnga\b|реддит|ютуб|твич|` +
-	`replays?|репле[йяюеи]|выборк|sample`)
-
-func safeClaimText(value any) (string, bool) {
-	text, ok := value.(string)
-	text = strings.TrimSpace(text)
-	if !ok || text == "" || backstagePattern.MatchString(text) {
-		return "", false
-	}
-	return text, true
-}
-
-// safeClaimTexts принимает строку или список строк и оставляет только
-// пункты без закулисья исследования.
-func safeClaimTexts(value any) (any, bool) {
-	if text, ok := safeClaimText(value); ok {
-		return text, true
-	}
-	items, ok := value.([]any)
-	if !ok {
-		return nil, false
-	}
-	out := []any{}
-	for _, item := range items {
-		if text, ok := safeClaimText(item); ok {
-			out = append(out, text)
-		}
-	}
-	return out, len(out) > 0
-}
-
-// safeClaims не передаёт модели backstage sources и replay analytics.
-// Она видит неизменяемый смысловой контракт (meaning строкой или объектом,
-// действие, условие, исключение, причину) и из research_context — только
-// пример, контрпример и цену решения.
-func safeClaims(claims []map[string]any) []map[string]any {
-	out := make([]map[string]any, 0, len(claims))
-	for _, claim := range claims {
-		clean := map[string]any{}
-		for _, key := range []string{"claim_id", "meaning", "confidence", "patch", "meta_epoch"} {
-			if value, ok := claim[key]; ok {
-				clean[key] = value
-			}
-		}
-		for _, key := range []string{"action", "condition", "exception", "reason"} {
-			if text, ok := safeClaimText(claim[key]); ok && text != noReason {
-				clean[key] = text
-			}
-		}
-		if context, ok := claim["research_context"].(map[string]any); ok {
-			for _, key := range []string{"example", "counterexample", "tradeoff"} {
-				if value, ok := safeClaimTexts(context[key]); ok {
-					clean[key] = value
-				}
-			}
-		}
-		out = append(out, clean)
-	}
-	return out
 }
 
 func retryPrompt(vs []analyzer.Violation) string {

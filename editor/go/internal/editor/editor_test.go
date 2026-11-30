@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Manacost-Labs/EditorTeam/go/internal/analyzer"
+	"github.com/Manacost-Labs/EditorTeam/go/internal/claimfilter"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/llm"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/reviewfixture"
 )
@@ -362,7 +363,7 @@ func TestSystemPromptCarriesRules(t *testing.T) {
 }
 
 func TestClaimContractKeepsMeaningButHidesSources(t *testing.T) {
-	claims := safeClaims([]map[string]any{{
+	claims := claimfilter.ForPrompt([]map[string]any{{
 		"claim_id":   "m1",
 		"meaning":    map[string]any{"action": "KEEP", "card": "X", "context": "VS_ROGUE"},
 		"confidence": "LOW",
@@ -420,7 +421,7 @@ func handoffClaim() map[string]any {
 }
 
 func TestClaimContractCarriesHandoffConditionsWithoutSources(t *testing.T) {
-	claims := safeClaims([]map[string]any{handoffClaim()})
+	claims := claimfilter.ForPrompt([]map[string]any{handoffClaim()})
 	var b strings.Builder
 	writeClaimContract(&b, claims)
 	got := b.String()
@@ -452,7 +453,7 @@ func TestClaimContractDropsNoReasonSentinelAndLeakyFields(t *testing.T) {
 	claim := handoffClaim()
 	claim["reason"] = "в источниках не найдено"
 	claim["condition"] = "по данным HSReplay, против агро"
-	claims := safeClaims([]map[string]any{claim})
+	claims := claimfilter.ForPrompt([]map[string]any{claim})
 	if _, ok := claims[0]["reason"]; ok {
 		t.Fatalf("заглушка «в источниках не найдено» не причина: %v", claims[0])
 	}
@@ -465,7 +466,7 @@ func TestClaimContractDropsNoReasonSentinelAndLeakyFields(t *testing.T) {
 }
 
 func TestClaimContractKeepsObjectMeaning(t *testing.T) {
-	claims := safeClaims([]map[string]any{{
+	claims := claimfilter.ForPrompt([]map[string]any{{
 		"claim_id": "m1",
 		"meaning":  map[string]any{"action": "KEEP", "card": "X", "context": "VS_ROGUE", "condition": "ON_COIN"},
 	}})

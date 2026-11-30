@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Manacost-Labs/EditorTeam/go/internal/analyzer"
+	"github.com/Manacost-Labs/EditorTeam/go/internal/claimfilter"
 )
 
 type RuleBundle struct {
@@ -41,7 +42,7 @@ func Build(r *analyzer.Rules, mode, depth, language string, claims []map[string]
 		profile, genre = r.Profile, r.Profile
 	}
 	b := RuleBundle{Game: valueOr(rGame(r), "hearthstone"), Genre: genre, AuthorProfile: profile,
-		Mode: mode, Depth: depth, Language: language, SourceClaims: safeClaims(claims),
+		Mode: mode, Depth: depth, Language: language, SourceClaims: claimfilter.ForPrompt(claims),
 		ProtectedEntities: []string{"названия карт и персонажей", "классы, архетипы и типы существ", "числа, проценты, стоимость и характеристики", "ссылки, deck codes и Markdown-разметка", "цитаты, отрицания и осторожные условия"},
 		StyleRules:        []string{"сохраняй авторский голос и неровный ритм", "один абзац — одна мысль; вывод ставь рядом с объяснением", "для GUIDE скрывай исследовательскую методику и давай читателю прямой совет", "не добавляй факты, карты, цифры или выводы от себя"},
 		TerminologyRules:  []string{"используй официальные названия карт", "Темные дары / Темный дар — не «подарки»", "на Полях сражений говори «тип существа», а не «племя»"},
@@ -95,20 +96,6 @@ func (b RuleBundle) WithQA(findings []string) RuleBundle {
 func (b RuleBundle) Prompt() string {
 	raw, _ := json.Marshal(b)
 	return "КОНТЕКСТ РЕДАКТОРА (служебные метрики скрыты). Corrections: required — обязательная применимая норма; advisory — пример только в указанном контексте, не глобальный запрет. Fact corrections и стилевые примеры не доказывают текущие игровые факты:\n" + string(raw)
-}
-
-func safeClaims(claims []map[string]any) []map[string]any {
-	out := make([]map[string]any, 0, len(claims))
-	for _, claim := range claims {
-		clean := map[string]any{}
-		for _, key := range []string{"claim_id", "meaning", "action", "condition", "exception", "confidence", "patch", "meta_epoch", "evidence_refs", "status", "research_context"} {
-			if value, ok := claim[key]; ok {
-				clean[key] = value
-			}
-		}
-		out = append(out, clean)
-	}
-	return out
 }
 
 func taskFor(mode, depth string) string {

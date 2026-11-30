@@ -27,6 +27,7 @@ import (
 
 	"github.com/Manacost-Labs/EditorTeam/go/internal/analyzer"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/analyzers"
+	"github.com/Manacost-Labs/EditorTeam/go/internal/claimfilter"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/editorialreview"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/guards"
 	"github.com/Manacost-Labs/EditorTeam/go/internal/llm"
@@ -569,7 +570,7 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 				critic, cerr = s.critic(ctx, bundle, criticInput{
 					Source: verifiedText, Candidate: candidate, Diff: diff(verifiedText, candidate), Mode: mode, RevisionBrief: req.RevisionBrief, RevisionBase: revisionBase,
 					NewArticle: mode == "reconstruct" && req.Text == "" && req.CandidateText == "",
-					Analysis:   analysis, Handoff: req.Handoff, SourceSnapshots: req.SourceSnapshots, SourceClaims: bundle.SourceClaims, ProtectedEntities: bundle.ProtectedEntities,
+					Analysis:   analysis, Handoff: req.Handoff, SourceSnapshots: req.SourceSnapshots, SourceClaims: claimfilter.ForFactReview(claims), ProtectedEntities: bundle.ProtectedEntities,
 					KeepSpans:    analysis.Strengths,
 					ToolFindings: criticToolFindings(repairable(findings)), StyleExamples: promptExamples(examples),
 				}, result.Attempts)
