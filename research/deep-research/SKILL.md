@@ -6,8 +6,11 @@ description: Conduct evidence-first internet research, source discovery, fact-ch
 # Deep Research
 
 For every Hearthstone research run, load [the owner's permanent source library](references/hearthstone-source-library.md).
-Attempt topic discovery across all 39 owner-required sources and retain actual
-per-source outcomes; never infer completed coverage from registry seeds. Reuse
+Attempt topic discovery across the owner-required sources your run's tier
+requires: the 6 `core` sources in every run, the 33 `extended` ones at deep or
+exhaustive depth or when the topic touches them (`scripts/source_library.py plan`
+decides and keeps the rest listed as `not_required` with the reason). Retain
+actual per-source outcomes; never infer completed coverage from registry seeds. Reuse
 the project's durable podcast/video transcript archive before any provider call
 or ASR; preserve original-language timed segments for subsequent research.
 

@@ -76,7 +76,8 @@
       ],
       "language": "zh-CN",
       "source_kind": "official",
-      "extraction_notes": "CN announcements; distinguish CN availability from global rules."
+      "extraction_notes": "CN announcements; distinguish CN availability from global rules.",
+      "tier": "core"
     },
     {
       "id": "playhearthstone-x",
@@ -264,7 +265,11 @@
       ],
       "language": "fr",
       "source_kind": "decks",
-      "extraction_notes": "List, code, author, format, patch; votes are not win rates."
+      "extraction_notes": "List, code, author, format, patch; votes are not win rates.",
+      "tier": "extended",
+      "extended_when": [
+        "fr"
+      ]
     },
     {
       "id": "judgehype",
@@ -286,7 +291,11 @@
       ],
       "language": "fr",
       "source_kind": "media",
-      "extraction_notes": "News and guides; follow primary announcement links."
+      "extraction_notes": "News and guides; follow primary announcement links.",
+      "tier": "extended",
+      "extended_when": [
+        "fr"
+      ]
     },
     {
       "id": "ptt-hearthstone",
@@ -308,7 +317,11 @@
       ],
       "language": "zh-TW",
       "source_kind": "forum",
-      "extraction_notes": "Read thread and replies; retain local date and original Traditional Chinese."
+      "extraction_notes": "Read thread and replies; retain local date and original Traditional Chinese.",
+      "tier": "extended",
+      "extended_when": [
+        "zh-TW"
+      ]
     },
     {
       "id": "gamer-hearthstone",
@@ -330,7 +343,11 @@
       ],
       "language": "zh-TW",
       "source_kind": "forum",
-      "extraction_notes": "Read opening post and substantive replies; distinguish quoted reposts."
+      "extraction_notes": "Read opening post and substantive replies; distinguish quoted reposts.",
+      "tier": "extended",
+      "extended_when": [
+        "zh-TW"
+      ]
     },
     {
       "id": "outofgames",
@@ -352,7 +369,11 @@
       ],
       "language": "en",
       "source_kind": "media",
-      "extraction_notes": "News, decks and guides; inspect dates and original sources."
+      "extraction_notes": "News, decks and guides; inspect dates and original sources.",
+      "tier": "extended",
+      "extended_when": [
+        "decks"
+      ]
     },
     {
       "id": "hearthpwn-decks",
@@ -374,7 +395,11 @@
       ],
       "language": "en",
       "source_kind": "decks",
-      "extraction_notes": "Full list, code, author and updates; check legality independently."
+      "extraction_notes": "Full list, code, author and updates; check legality independently.",
+      "tier": "extended",
+      "extended_when": [
+        "decks"
+      ]
     },
     {
       "id": "hearthpwn-forums",
@@ -396,7 +421,11 @@
       ],
       "language": "en",
       "source_kind": "forum",
-      "extraction_notes": "Original thread plus replies and contrary cases."
+      "extraction_notes": "Original thread plus replies and contrary cases.",
+      "tier": "extended",
+      "extended_when": [
+        "forum"
+      ]
     },
     {
       "id": "note-hearthstone",
@@ -418,7 +447,11 @@
       ],
       "language": "ja",
       "source_kind": "community",
-      "extraction_notes": "Topic-scoped Japanese author search; home feed is not Hearthstone evidence."
+      "extraction_notes": "Topic-scoped Japanese author search; home feed is not Hearthstone evidence.",
+      "tier": "extended",
+      "extended_when": [
+        "ja"
+      ]
     },
     {
       "id": "coin-concede",
@@ -444,7 +477,11 @@
       "feed_urls": [
         "https://feeds.libsyn.com/70241/rss"
       ],
-      "feed_verified_at": "2026-10-21"
+      "feed_verified_at": "2026-10-21",
+      "tier": "extended",
+      "extended_when": [
+        "podcast"
+      ]
     },
     {
       "id": "born-to-be-wild",
@@ -470,7 +507,12 @@
       "feed_urls": [
         "https://anchor.fm/s/14c0b64c/podcast/rss"
       ],
-      "feed_verified_at": "2026-10-21"
+      "feed_verified_at": "2026-10-21",
+      "tier": "extended",
+      "extended_when": [
+        "podcast",
+        "wild"
+      ]
     },
     {
       "id": "beerbrick",
@@ -492,7 +534,11 @@
       ],
       "language": "ja",
       "source_kind": "decks",
-      "extraction_notes": "Ranked lists with player, region, date and code; author results are not aggregate statistics."
+      "extraction_notes": "Ranked lists with player, region, date and code; author results are not aggregate statistics.",
+      "tier": "extended",
+      "extended_when": [
+        "ja"
+      ]
     },
     {
       "id": "inven",
@@ -514,7 +560,11 @@
       ],
       "language": "ko",
       "source_kind": "community",
-      "extraction_notes": "Korean deck and forum search; retain author, date, deck code and original text."
+      "extraction_notes": "Korean deck and forum search; retain author, date, deck code and original text.",
+      "tier": "extended",
+      "extended_when": [
+        "ko"
+      ]
     },
     {
       "id": "vs-podcast",
@@ -540,7 +590,11 @@
       "feed_urls": [
         "https://anchor.fm/s/e47aa0/podcast/rss"
       ],
-      "feed_verified_at": "2026-10-21"
+      "feed_verified_at": "2026-10-21",
+      "tier": "extended",
+      "extended_when": [
+        "podcast"
+      ]
     },
     {
       "id": "hearthstone-commute",
@@ -566,7 +620,11 @@
         "https://hearthstonecommute.libsyn.com/rss"
       ],
       "feed_verified_at": "2026-10-21",
-      "extraction_notes": "Walk to Work - A Mobile Hearthstone Podcast (blisterguy). Preserve episode GUID, date, game context and timestamped transcript. Libsyn homepage is a SPA; use verified RSS for discovery."
+      "extraction_notes": "Walk to Work - A Mobile Hearthstone Podcast (blisterguy). Preserve episode GUID, date, game context and timestamped transcript. Libsyn homepage is a SPA; use verified RSS for discovery.",
+      "tier": "extended",
+      "extended_when": [
+        "podcast"
+      ]
     },
     {
       "id": "ru-blizzard-forum",
@@ -860,7 +918,8 @@
         "https://www.youtube.com/@JeefHS"
       ],
       "channel_url": "https://www.youtube.com/@JeefHS",
-      "language": "und"
+      "language": "und",
+      "tier": "core"
     },
     {
       "id": "shadybunny",
@@ -883,7 +942,8 @@
         "https://www.youtube.com/@Shadybunny"
       ],
       "channel_url": "https://www.youtube.com/@Shadybunny",
-      "language": "und"
+      "language": "und",
+      "tier": "core"
     },
     {
       "id": "xqn",
@@ -906,7 +966,8 @@
         "https://www.youtube.com/@xqn_thesad"
       ],
       "channel_url": "https://www.youtube.com/@xqn_thesad",
-      "language": "und"
+      "language": "und",
+      "tier": "core"
     },
     {
       "id": "kris-o-five",
@@ -929,7 +990,8 @@
         "https://www.youtube.com/@KrisOFiveHearthstone"
       ],
       "channel_url": "https://www.youtube.com/@KrisOFiveHearthstone",
-      "language": "und"
+      "language": "und",
+      "tier": "core"
     },
     {
       "id": "zeddy",
@@ -952,7 +1014,8 @@
         "https://www.youtube.com/@ZeddyHearthstone"
       ],
       "channel_url": "https://www.youtube.com/@ZeddyHearthstone",
-      "language": "und"
+      "language": "und",
+      "tier": "core"
     },
     {
       "id": "clarkhellscream",
@@ -989,7 +1052,11 @@
         "https://www.youtube.com/@HearthTech7354"
       ],
       "channel_url": "https://www.youtube.com/@HearthTech7354",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-hearthtech7354"
+      ]
     },
     {
       "id": "youtube-breadandbutterhs",
@@ -1011,7 +1078,11 @@
         "https://www.youtube.com/@BreadandButterHs"
       ],
       "channel_url": "https://www.youtube.com/@BreadandButterHs",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-breadandbutterhs"
+      ]
     },
     {
       "id": "youtube-guddumpog",
@@ -1033,7 +1104,11 @@
         "https://www.youtube.com/@guddumpog"
       ],
       "channel_url": "https://www.youtube.com/@guddumpog",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-guddumpog"
+      ]
     },
     {
       "id": "youtube-shadybunny2",
@@ -1055,7 +1130,11 @@
         "https://www.youtube.com/@Shadybunny2"
       ],
       "channel_url": "https://www.youtube.com/@Shadybunny2",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-shadybunny2"
+      ]
     },
     {
       "id": "youtube-rduhs",
@@ -1077,7 +1156,11 @@
         "https://www.youtube.com/@RduHS"
       ],
       "channel_url": "https://www.youtube.com/@RduHS",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-rduhs"
+      ]
     },
     {
       "id": "youtube-slyders_hs",
@@ -1099,7 +1182,11 @@
         "https://www.youtube.com/@Slyders_HS"
       ],
       "channel_url": "https://www.youtube.com/@Slyders_HS",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-slyders_hs"
+      ]
     },
     {
       "id": "youtube-dogdogtwitch",
@@ -1121,7 +1208,11 @@
         "https://www.youtube.com/@dogdogtwitch"
       ],
       "channel_url": "https://www.youtube.com/@dogdogtwitch",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-dogdogtwitch"
+      ]
     },
     {
       "id": "youtube-sevel07",
@@ -1143,7 +1234,11 @@
         "https://www.youtube.com/@Sevel07"
       ],
       "channel_url": "https://www.youtube.com/@Sevel07",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-sevel07"
+      ]
     },
     {
       "id": "youtube-guddummit",
@@ -1165,7 +1260,11 @@
         "https://www.youtube.com/@guddummit"
       ],
       "channel_url": "https://www.youtube.com/@guddummit",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-guddummit"
+      ]
     },
     {
       "id": "youtube-asmodaitv",
@@ -1187,7 +1286,11 @@
         "https://www.youtube.com/@AsmodaiTV"
       ],
       "channel_url": "https://www.youtube.com/@AsmodaiTV",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-asmodaitv"
+      ]
     },
     {
       "id": "youtube-rechotgames",
@@ -1209,7 +1312,11 @@
         "https://www.youtube.com/@RechotGames/videos"
       ],
       "channel_url": "https://www.youtube.com/@RechotGames/videos",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-rechotgames"
+      ]
     },
     {
       "id": "youtube-markmckz",
@@ -1231,7 +1338,11 @@
         "https://www.youtube.com/@MarkMcKz"
       ],
       "channel_url": "https://www.youtube.com/@MarkMcKz",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-markmckz"
+      ]
     },
     {
       "id": "youtube-thijstcg",
@@ -1253,7 +1364,11 @@
         "https://www.youtube.com/@ThijsTCG"
       ],
       "channel_url": "https://www.youtube.com/@ThijsTCG",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-thijstcg"
+      ]
     },
     {
       "id": "youtube-funkimonki",
@@ -1275,7 +1390,11 @@
         "https://www.youtube.com/@FunkiMonki"
       ],
       "channel_url": "https://www.youtube.com/@FunkiMonki",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-funkimonki"
+      ]
     },
     {
       "id": "youtube-hearthstonemathematics",
@@ -1297,7 +1416,11 @@
         "https://www.youtube.com/@HearthstoneMathematics"
       ],
       "channel_url": "https://www.youtube.com/@HearthstoneMathematics",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-hearthstonemathematics"
+      ]
     },
     {
       "id": "youtube-chumphs",
@@ -1319,7 +1442,11 @@
         "https://www.youtube.com/@ChumpHS"
       ],
       "channel_url": "https://www.youtube.com/@ChumpHS",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-chumphs"
+      ]
     },
     {
       "id": "youtube-regishearthbin",
@@ -1341,7 +1468,11 @@
         "https://www.youtube.com/@RegisHearthbin"
       ],
       "channel_url": "https://www.youtube.com/@RegisHearthbin",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-regishearthbin"
+      ]
     },
     {
       "id": "youtube-warshack",
@@ -1363,7 +1494,11 @@
         "https://www.youtube.com/@Warshack"
       ],
       "channel_url": "https://www.youtube.com/@Warshack",
-      "language": "und"
+      "language": "und",
+      "tier": "extended",
+      "extended_when": [
+        "youtube-warshack"
+      ]
     },
     {
       "id": "youtube-plag1at",
@@ -1621,7 +1756,11 @@
       ],
       "language": "zh-CN",
       "source_kind": "video",
-      "extraction_notes": "Search Hearthstone topic, preserve BV/av ID, part and subtitle timing. TranscriptAPI is YouTube-only."
+      "extraction_notes": "Search Hearthstone topic, preserve BV/av ID, part and subtitle timing. TranscriptAPI is YouTube-only.",
+      "tier": "extended",
+      "extended_when": [
+        "zh-CN"
+      ]
     },
     {
       "id": "nga",
@@ -1674,8 +1813,20 @@
     }
   ],
   "owner_policy": {
-    "required_every_hearthstone_research": true,
     "source_count": 39,
-    "scope": "Discovery attempt for every owner URL; inspect relevant items; explicitly record blocked, no relevant results or exclusions. No invented coverage."
+    "decided_at": "2026-11-30",
+    "tiers": {
+      "core": {
+        "count": 6,
+        "required": "every Hearthstone research run",
+        "covers": "official (Blizzard, hs.blizzard.cn) and the key streamers; official news, statistics (step 0 stats-bundle) and Reddit stay required by their own rules"
+      },
+      "extended": {
+        "count": 33,
+        "required": "depth deep or exhaustive, or a quick run whose topic touches the source (its extended_when tag: language or region, podcast, decks, forum, wild, or the creator's id)",
+        "covers": "fr, ja, ko, zh-TW and zh-CN community sites, podcasts, English deck sites and forums, the other owner-selected YouTube channels"
+      }
+    },
+    "scope": "Discovery attempt for every required owner URL; inspect relevant items; explicitly record blocked, no relevant results or exclusions. A source the tier does not require stays listed as not_required with its reason. No invented coverage."
   }
 }

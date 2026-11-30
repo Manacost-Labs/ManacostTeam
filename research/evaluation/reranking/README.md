@@ -54,8 +54,8 @@ build/reranker/.venv/bin/python research/evaluation/reranking/rerank_search.py \
 Дальше исследователь открывает выбранные URL прежними Collector/
 `fetch_source.py`, фиксирует реально просмотренные результаты через
 `candidates.py` и ведёт охват источников. Не подменяйте SERP `rank` в журнале
-новой позицией. Scrape.do-first, RedditAPI-first для Reddit, все 39 источников
-владельца, cooldown, проверка свежести и доказательств остаются обязательными.
+новой позицией. Scrape.do-first, RedditAPI-first для Reddit, обязательные источники
+владельца по уровням core/extended, cooldown, проверка свежести и доказательств остаются обязательными.
 Высокая оценка BGE не снимает ни одного из этих требований.
 
 ## Проверки
