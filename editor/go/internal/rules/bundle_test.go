@@ -25,16 +25,21 @@ func TestWoWTaskContextSeparatesGenreAndEditorialProfile(t *testing.T) {
 	}
 }
 
-func TestAdviceConditionsAndEvidenceSurvivePromptFiltering(t *testing.T) {
-	claim := map[string]any{"claim_id": "CLM-1", "meaning": "совет", "action": "сохранить ресурс", "condition": "слабая позиция", "exception": "риск поражения", "evidence_refs": []string{"SRC-1"}, "status": "supported_with_conditions", "source": "private-token"}
-	got := Build(nil, "GUIDE", "обычная", "ru-RU", []map[string]any{claim}).SourceClaims[0]
-	for _, key := range []string{"action", "condition", "exception", "evidence_refs", "status"} {
+// Связь с источниками остаётся у проверки фактов (claimfilter.ForFactReview),
+// а не в контексте модели-автора.
+func TestAdviceConditionsSurvivePromptFilteringWithoutEvidence(t *testing.T) {
+	claim := map[string]any{"claim_id": "CLM-1", "meaning": "совет", "action": "сохранить ресурс", "condition": "слабая позиция", "exception": "риск поражения", "reason": "ресурс нужен позже", "evidence_refs": []string{"SRC-1"}, "status": "supported_with_conditions", "source": "private-token"}
+	b := Build(nil, "GUIDE", "обычная", "ru-RU", []map[string]any{claim})
+	got := b.SourceClaims[0]
+	for _, key := range []string{"action", "condition", "exception", "reason"} {
 		if !reflect.DeepEqual(got[key], claim[key]) {
 			t.Errorf("lost %s: %#v", key, got)
 		}
 	}
-	if _, ok := got["source"]; ok {
-		t.Fatal("private source field leaked")
+	for _, hidden := range []string{"private-token", "SRC-1", "evidence_refs", "supported_with_conditions"} {
+		if strings.Contains(b.Prompt(), hidden) {
+			t.Fatalf("backstage %q leaked into prompt", hidden)
+		}
 	}
 }
 

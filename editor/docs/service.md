@@ -163,7 +163,9 @@ curl -X POST localhost:8080/edit -H 'Content-Type: application/json' -d '{
 
 Если попытки кончились, а в лучшем варианте остались только замечания формы и
 голоса (`structure_*`, `form_*`, `voice_*`, `rhythm_*`, `markers_*`,
-`lexicon_*`, `elegance_*`, `term_replace`), он проходит независимую проверку
+`lexicon_*`, `elegance_*`, `term_replace`, `text_below_min_words`,
+`matchups_incomplete`, `opening_missing`, `latin_in_body`, `report_leak`;
+список — `formViolation` в `go/internal/editor/rewrite.go`), он проходит независимую проверку
 фактов и при успехе возвращается вместо исходника: `accepted: false`,
 `best_effort: {attempt, unresolved}` и предупреждение в `caveats`. Любое другое
 нарушение — отрицания и числа, патч, уверенность, покрытие и контракт
@@ -172,8 +174,10 @@ curl -X POST localhost:8080/edit -H 'Content-Type: application/json' -d '{
 
 Списки маркеров на удаление и на плотность в промпт переплавки не входят: затвор
 находит их сам (`markers_remove_present`, `markers_above_norm`). Остаются
-маркеры с готовым способом исправления и блок оформления (ё, кавычки, архетипы):
-его ни затвор, ни Typograf не проверяют.
+маркеры с готовым способом исправления и блок оформления (ё, кавычки, архетипы;
+`writeTypography`). Блок оформления оставлен в промпте сознательно: затвор его не
+проверяет, а шлюз не применяет типографику (Typograf) к тексту модели, поэтому
+оформление может задать только сам промпт.
 
 В ответе появляются `depth`, `outline`, `missing_sections`, `missing_titles`.
 Разделы без материала не пишутся; в AG-UI это блок «Не хватает в исходнике».
