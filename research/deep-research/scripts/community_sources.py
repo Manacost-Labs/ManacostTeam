@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -932,6 +933,155 @@ def public_youtube_transcript(
     return normalized
 
 
+YTDLP_PROVIDER = "yt-dlp"
+YTDLP_TIMEOUT_SECONDS = 120.0
+# Spoken languages whose caption tracks are read when the video language is unknown.
+YTDLP_CAPTION_LANGUAGES = ("en", "ru")
+VTT_TIMING_RE = re.compile(
+    r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})\s+-->\s+(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})"
+)
+VTT_TAG_RE = re.compile(r"<[^>]*>")
+YtdlpRunner = Callable[[list[str], float], tuple[int, str, str]]
+
+
+def _run_ytdlp(argv: list[str], timeout: float) -> tuple[int, str, str]:
+    try:
+        done = subprocess.run(
+            argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ProviderError(YTDLP_PROVIDER, "yt-dlp did not finish.") from exc
+    return done.returncode, done.stdout, done.stderr
+
+
+def parse_vtt(text: str) -> list[dict[str, Any]]:
+    """WebVTT cues as transcript rows.
+
+    Rolling automatic captions repeat the previous line in every cue; a line equal
+    to the one just kept is dropped, so each spoken line appears once.
+    """
+    from html import unescape
+
+    rows: list[dict[str, Any]] = []
+    last = None
+    for block in re.split(r"\r?\n[ \t]*\r?\n", text):
+        lines = block.splitlines()
+        timing = next((index for index, line in enumerate(lines) if "-->" in line), None)
+        match = VTT_TIMING_RE.search(lines[timing]) if timing is not None else None
+        if not match:
+            continue
+        values = [int(value or 0) for value in match.groups()]
+        start = values[0] * 3600 + values[1] * 60 + values[2] + values[3] / 1000
+        end = values[4] * 3600 + values[5] * 60 + values[6] + values[7] / 1000
+        for line in lines[timing + 1:]:
+            clean = " ".join(unescape(VTT_TAG_RE.sub("", line)).split())
+            if not clean or clean == last:
+                continue
+            rows.append({"start": start, "duration": max(0.0, end - start), "text": clean})
+            last = clean
+    return rows
+
+
+def ytdlp_caption_track(info: dict[str, Any]) -> tuple[str, bool] | None:
+    """(track key, automatic) to read, or None.
+
+    Manual subtitles in the spoken language come first, then the automatic
+    captions of the spoken language, then creator subtitles in English or
+    Russian. A machine-translated automatic track is never chosen: it is not
+    what was said.
+    """
+    spoken = str(info.get("language") or "").split("-")[0].lower()
+    manual = info.get("subtitles") if isinstance(info.get("subtitles"), dict) else {}
+    automatic = info.get("automatic_captions") if isinstance(info.get("automatic_captions"), dict) else {}
+
+    def manual_in(code: str) -> str | None:
+        return next((key for key in manual if key.split("-")[0].lower() == code), None)
+
+    if spoken and manual_in(spoken):
+        return str(manual_in(spoken)), False
+    for key in ((f"{spoken}-orig", spoken) if spoken else ()):
+        if key in automatic:
+            return key, True
+    for code in YTDLP_CAPTION_LANGUAGES:
+        if manual_in(code):
+            return str(manual_in(code)), False
+    if not spoken:
+        for code in YTDLP_CAPTION_LANGUAGES:
+            if f"{code}-orig" in automatic:
+                return f"{code}-orig", True
+    return None
+
+
+def ytdlp_youtube_transcript(
+    video: str,
+    *,
+    executable: str | None = None,
+    runner: YtdlpRunner = _run_ytdlp,
+    timeout: float = YTDLP_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Free route through a local yt-dlp: metadata, description and one caption track.
+
+    No media is downloaded. The first call reads the video metadata, the second
+    writes only the chosen caption track from that metadata. Without ``yt-dlp``
+    on PATH the route is unavailable and raises ``ProviderError``.
+    """
+
+    video_id = youtube_video_id(video)
+    program = executable or shutil.which("yt-dlp")
+    if not program:
+        raise ProviderError(YTDLP_PROVIDER, "yt-dlp is not installed or is not on PATH.")
+    base = [program, "--ignore-config", "--no-warnings", "--no-playlist", "--skip-download"]
+    code, output, _ = runner([*base, "--dump-single-json", youtube_url(video_id)], timeout)
+    try:
+        info = json.loads(output) if code == 0 else None
+    except json.JSONDecodeError:
+        info = None
+    if not isinstance(info, dict):
+        raise ProviderError(YTDLP_PROVIDER, "yt-dlp could not read this video.")
+    track = ytdlp_caption_track(info)
+    rows: list[dict[str, Any]] = []
+    if track:
+        key, automatic = track
+        with tempfile.TemporaryDirectory(prefix="ytdlp-") as temp:
+            info_path = Path(temp) / "info.json"
+            info_path.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+            runner([
+                *base, "--load-info-json", str(info_path),
+                "--write-auto-subs" if automatic else "--write-subs", "--sub-langs", key,
+                "--sub-format", "vtt", "-o", str(Path(temp) / "captions.%(ext)s"),
+            ], timeout)
+            files = sorted(Path(temp).glob("captions*.vtt"))
+            if files:
+                rows = parse_vtt(files[0].read_text(encoding="utf-8", errors="replace"))
+    warnings = [
+        "yt-dlp is a free local reserve route, not TranscriptAPI; record which route produced the text.",
+        "Only metadata, the description and one caption track are read; no media is downloaded.",
+    ]
+    if not rows:
+        warnings.append("yt-dlp found no caption track in the spoken language; only the description was read.")
+    normalized = normalize_youtube_transcript(
+        {"transcript": rows}, video_id, language=track[0] if track and rows else None,
+        provider=YTDLP_PROVIDER, operation="youtube_ytdlp_transcript", extra_warnings=warnings,
+    )
+    description = str(info.get("description") or "")
+    upload = str(info.get("upload_date") or "")
+    version = info.get("_version") if isinstance(info.get("_version"), dict) else {}
+    normalized["results"][0].update({
+        "title": info.get("title"),
+        "channel": info.get("channel") or info.get("uploader"),
+        "published_at": f"{upload[:4]}-{upload[4:6]}-{upload[6:8]}" if re.fullmatch(r"\d{8}", upload) else None,
+        "duration_seconds": info.get("duration"),
+        "description": description,
+        "description_sha256": hashlib.sha256(description.encode("utf-8")).hexdigest(),
+        "caption_track": {"language": track[0], "automatic": track[1]} if track and rows else None,
+        "retrieval": {"route": YTDLP_PROVIDER, "tool_version": version.get("version"), "media_downloaded": False},
+        "fallback_role": "free_reserve",
+    })
+    normalized["query_context"]["fallback_role"] = "free_reserve"
+    return normalized
+
+
 def default_cache_dir() -> Path:
     configured = os.environ.get("DEEP_RESEARCH_CACHE_DIR", "").strip()
     if configured:
@@ -1636,6 +1786,13 @@ def doctor() -> dict[str, Any]:
             "available": importlib.util.find_spec("youtube_transcript_api") is not None,
             "credential_required": False,
         },
+        "youtube_ytdlp": {
+            "role": "free_reserve_transcript_route",
+            "optional_program": "yt-dlp",
+            "available": shutil.which("yt-dlp") is not None,
+            "credential_required": False,
+            "media_downloaded": False,
+        },
         "tinyfish": {
             "role": "optional_discovery_and_fetch",
             "cli_available": shutil.which("tinyfish") is not None,
@@ -1750,6 +1907,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--video", required=True, help="YouTube URL or 11-character video id."
     )
     youtube_public_transcript.add_argument("--language")
+
+    youtube_ytdlp_transcript = subparsers.add_parser(
+        "youtube-ytdlp-transcript",
+        help="Free route: description and one caption track through a local yt-dlp, no media download.",
+    )
+    youtube_ytdlp_transcript.add_argument(
+        "--video", required=True, help="YouTube URL or 11-character video id."
+    )
 
     tinyfish_search = subparsers.add_parser(
         "tinyfish-search", help="Search the web through the installed TinyFish CLI."
@@ -1903,6 +2068,8 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "youtube-public-transcript":
         video_id = youtube_video_id(args.video)
         return public_youtube_transcript(video_id, language=args.language)
+    if args.command == "youtube-ytdlp-transcript":
+        return ytdlp_youtube_transcript(args.video)
     if args.command == "tinyfish-search":
         reserve_rate_capacity("tinyfish-search", 1, TINYFISH_SEARCH_LIMIT)
         payload = tinyfish_search(

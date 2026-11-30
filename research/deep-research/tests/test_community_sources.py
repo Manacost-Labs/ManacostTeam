@@ -392,6 +392,105 @@ class CommunitySourcesTest(unittest.TestCase):
         self.assertEqual(raised.exception.provider, "youtube_public_captions")
         self.assertNotIn("sensitive", str(raised.exception))
 
+    YTDLP_INFO = {
+        "id": "dQw4w9WgXcQ",
+        "title": "Best decks to climb",
+        "channel": "Some Creator",
+        "upload_date": "20261022",
+        "duration": 620,
+        "language": "en-US",
+        "description": "Deck codes and timestamps. Full list: https://example.org/decks",
+        "subtitles": {},
+        "automatic_captions": {"en-orig": [{"ext": "vtt"}], "en": [{"ext": "vtt"}], "ru": [{"ext": "vtt"}]},
+        "_version": {"version": "2026.08.19"},
+    }
+    ROLLING_VTT = (
+        "WEBVTT\nKind: captions\nLanguage: en\n\n"
+        "00:00:00.500 --> 00:00:02.490 align:start position:0%\n \n"
+        "Unfortunately,<00:00:01.400><c> we've</c><00:00:01.700><c> lost</c>\n\n"
+        "00:00:02.490 --> 00:00:02.500 align:start position:0%\nUnfortunately, we've lost\n \n\n"
+        "00:00:02.500 --> 00:00:04.090 align:start position:0%\nUnfortunately, we've lost\n"
+        "the&nbsp;ability<00:00:02.700><c> to</c>\n\n"
+        "01:00:04.090 --> 01:00:05.100\nthe ability to\nplay Rogue.\n"
+    )
+
+    def ytdlp_runner(self, calls: list[list[str]], *, info: dict | None = None, vtt: str | None = None,
+                     first_code: int = 0):
+        def runner(argv: list[str], timeout: float) -> tuple[int, str, str]:
+            calls.append(list(argv))
+            if "--dump-single-json" in argv:
+                return first_code, json.dumps(info or self.YTDLP_INFO), "ERROR: secret upstream detail"
+            if vtt is not None:
+                template = Path(argv[argv.index("-o") + 1])
+                language = argv[argv.index("--sub-langs") + 1]
+                template.with_name(f"captions.{language}.vtt").write_text(vtt, encoding="utf-8")
+            return 0, "", ""
+
+        return runner
+
+    def test_ytdlp_route_reads_description_and_original_captions_without_media(self) -> None:
+        calls: list[list[str]] = []
+        result = community_sources.ytdlp_youtube_transcript(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", executable="yt-dlp",
+            runner=self.ytdlp_runner(calls, vtt=self.ROLLING_VTT),
+        )
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all("--skip-download" in argv and "--ignore-config" in argv for argv in calls))
+        self.assertFalse([argv for argv in calls if "-f" in argv or "--format" in argv])
+        captions = calls[1]
+        self.assertIn("--load-info-json", captions)
+        self.assertEqual(captions[captions.index("--sub-langs") + 1], "en-orig")
+        self.assertIn("--write-auto-subs", captions)
+        self.assertEqual(result["provider"], "yt-dlp")
+        self.assertEqual(result["query_context"]["fallback_role"], "free_reserve")
+        item = result["results"][0]
+        self.assertEqual(item["source_url"], "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        self.assertEqual(item["caption_track"], {"language": "en-orig", "automatic": True})
+        self.assertEqual(
+            [segment["text"] for segment in item["segments"]],
+            ["Unfortunately, we've lost", "the ability to", "play Rogue."],
+        )
+        self.assertEqual(item["segments"][2]["start"], 3604.09)
+        self.assertEqual(item["title"], "Best decks to climb")
+        self.assertEqual(item["published_at"], "2026-10-22")
+        self.assertIn("https://example.org/decks", item["description"])
+        self.assertEqual(len(item["description_sha256"]), 64)
+        self.assertEqual(item["retrieval"], {"route": "yt-dlp", "tool_version": "2026.08.19", "media_downloaded": False})
+        self.assertEqual(len(item["content_hash"]), 64)
+
+    def test_ytdlp_track_choice_never_takes_a_machine_translation(self) -> None:
+        choose = community_sources.ytdlp_caption_track
+        self.assertEqual(choose({"language": "ru", "subtitles": {"ru": [], "en": []}}), ("ru", False))
+        self.assertEqual(choose({"language": "ru", "subtitles": {"en": []}, "automatic_captions": {"en": [], "ru": []}}),
+                         ("ru", True))
+        self.assertEqual(choose({"language": "ru", "subtitles": {"en": [], "live_chat": []}}), ("en", False))
+        self.assertIsNone(choose({"language": "en", "automatic_captions": {"ru": [], "de-orig": []}}))
+        self.assertEqual(choose({"automatic_captions": {"en": [], "ru-orig": []}}), ("ru-orig", True))
+        self.assertIsNone(choose({"automatic_captions": {"en": []}}))
+
+    def test_ytdlp_route_keeps_the_description_when_captions_fail(self) -> None:
+        calls: list[list[str]] = []
+        result = community_sources.ytdlp_youtube_transcript(
+            "dQw4w9WgXcQ", executable="yt-dlp", runner=self.ytdlp_runner(calls, vtt=None)
+        )
+        item = result["results"][0]
+        self.assertIsNone(item["caption_track"])
+        self.assertEqual(item["segments"], [])
+        self.assertIn("Deck codes", item["description"])
+        self.assertTrue(any("no caption track" in warning for warning in result["warnings"]))
+
+    def test_ytdlp_route_is_optional_and_redacts_failures(self) -> None:
+        with patch.object(community_sources.shutil, "which", return_value=None):
+            with self.assertRaises(community_sources.ProviderError) as missing:
+                community_sources.ytdlp_youtube_transcript("dQw4w9WgXcQ")
+        self.assertEqual(missing.exception.provider, "yt-dlp")
+        self.assertIn("not on PATH", str(missing.exception))
+        with self.assertRaises(community_sources.ProviderError) as failed:
+            community_sources.ytdlp_youtube_transcript(
+                "dQw4w9WgXcQ", executable="yt-dlp", runner=self.ytdlp_runner([], first_code=1)
+            )
+        self.assertNotIn("secret", str(failed.exception))
+
     def test_local_tinyfish_rate_limiter_is_fail_fast(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             cache_dir = Path(temp)

@@ -155,6 +155,26 @@ def url_host(url: str) -> str:
     return (urlsplit(canonical_url(url)).hostname or "").lower()
 
 
+# Blizzard serves one article under several hosts and slugs; the numeric
+# article id is the identity (registry note: news.blizzard.com mirrors it).
+BLIZZARD_ARTICLE_HOSTS = frozenset(
+    {"hearthstone.blizzard.com", "playhearthstone.com", "news.blizzard.com", "hs.blizzard.cn"}
+)
+BLIZZARD_ARTICLE_RE = re.compile(r"/(?:[a-z]{2}-[a-z]{2}/)?(?:news|blog|article)/(?:[a-z]+/)?(\d{7,9})(?:/|$)")
+
+
+def page_identity(url: str) -> str:
+    """One identity for every mirror of a page: a Blizzard article id per region, else the canonical URL."""
+    canonical = canonical_url(url)
+    host = url_host(url)
+    if host in BLIZZARD_ARTICLE_HOSTS:
+        match = BLIZZARD_ARTICLE_RE.search(urlsplit(canonical).path)
+        if match:
+            region = "cn" if host == "hs.blizzard.cn" else "global"
+            return f"blizzard-article:{region}:{match.group(1)}"
+    return canonical
+
+
 def lineage_hint(url: str) -> str:
     """Derive a default lineage ID from the canonical URL.
 

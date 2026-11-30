@@ -7,14 +7,19 @@ carry ``search_setup``: the ``baseline`` planner executes the old en/ru query
 matrix in plan order; the ``waves`` planner runs ``search_waves.py`` waves with
 one executor per source class (in parallel), en/ru/zh queries, link following,
 a refutation pass and the saturation stop. Reading comes before new queries:
-each lane opens up to ``--max-opens`` surfaced pages per wave, and results an
-earlier wave left unread are opened before the next wave's queries within the
-same ``--budget``. Before the first wave the statistics lane reads the
+a wave's results are opened best page of every lane first, then the strongest
+unread pages across lanes (most agreeing queries, then rank), up to
+``--max-opens`` pages per read lane on average per wave within ``--budget``;
+mirrors of one article are one page; results an earlier wave left unread are
+opened before the next wave's queries, and a host that refused two opens and
+served none is not read again in the run. Before the first wave the statistics lane reads the
 registry's first-party ``koloda-*`` datasets for the case mode from the free
 Koloda statistics API (the step 0 of every Hearthstone research run), at one
 budget action each. Search goes through the existing
 TinyFish adapter in ``community_sources.py`` or, with ``--search-backend brave``,
-through Brave Search with pages opened over direct HTTP; responses are cached so
+through Brave Search with pages opened over direct HTTP and YouTube videos read
+through a local ``yt-dlp`` when it is on PATH (description and spoken captions,
+no media); responses are cached so
 planners are compared on identical results. A 401/403 from the search provider
 stops the run; a run with a failed search is not recorded. ``--record`` appends the result to
 ``history.jsonl``; ``history`` prints the trend. ``check-gold`` re-opens every
@@ -31,6 +36,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -45,7 +52,7 @@ from urllib.request import Request, urlopen
 
 import validate_recall
 from plan_queries import DEFAULT_FAMILIES_BY_DEPTH, build_plan
-from search_support import canonical_url, next_id
+from search_support import canonical_url, next_id, page_identity
 from search_waves import (
     DEFAULT_MAX_LINKS,
     DEFAULT_MAX_READS,
@@ -67,7 +74,7 @@ BUILD_DIR = RESEARCH.parent / "build/recall"
 HISTORY_FILE = "history.jsonl"
 RESULTS_PER_QUERY = 10
 MIN_WAVE_ACTIONS = 16
-# A host that refused this many opens and served none is not read again in the case.
+# A host that refused this many opens and served none is not read again in the run.
 REFUSED_HOST_OPENS = 2
 REFUSED_HOST_REASON = f"host refused {REFUSED_HOST_OPENS} earlier opens in this run"
 # Same budget as the recorded baselines; reading gets more of it, not more budget.
@@ -131,7 +138,8 @@ class Searcher:
     """Search through TinyFish or Brave, cached on disk.
 
     TinyFish also opens pages; with Brave pages open over free direct HTTP
-    (``fetch_source.py``), so Brave requests are the only paid calls.
+    (``fetch_source.py``) and YouTube videos through a local ``yt-dlp``, so
+    Brave requests are the only paid calls.
     """
 
     def __init__(self, cache_dir: Path, *, offline: bool = False, backend: str = "tinyfish") -> None:
@@ -237,8 +245,10 @@ class Searcher:
 
     def fetch(self, url: str) -> dict[str, Any] | None:
         if self.backend == "brave":
-            page = self._cached("fetch", {"url": url, "route": "direct"}, lambda: direct_page(url))
-            return page if page.get("content") else None
+            route = page_route(url)
+            page = self._cached("fetch", {"url": url, "route": route},
+                                lambda: youtube_page(url) if route == "yt-dlp" else direct_page(url))
+            return dict(page, route=page.get("route") or route) if page.get("content") else None
         from community_sources import TINYFISH_FETCH_URL_LIMIT, normalize_tinyfish_fetch, tinyfish_fetch
 
         def produce() -> dict[str, Any]:
@@ -249,7 +259,7 @@ class Searcher:
 
         envelope = self._guarded("fetch", lambda: self._cached("fetch", {"url": url}, produce))
         results = envelope["results"]
-        return results[0] if results and results[0].get("content") else None
+        return dict(results[0], route="tinyfish") if results and results[0].get("content") else None
 
     def stats(self, url: str) -> dict[str, Any] | None:
         """One first-party statistics route, read from the free Koloda API (no search provider)."""
@@ -260,7 +270,7 @@ class Searcher:
                     "content": stats_api_get_bytes(url).decode("utf-8")}
 
         page = self._cached("stats", {"url": url}, produce)
-        return page if page.get("content") else None
+        return dict(page, route="koloda-stats-api") if page.get("content") else None
 
 
 def direct_page(url: str) -> dict[str, Any]:
@@ -293,6 +303,53 @@ def direct_page(url: str) -> dict[str, Any]:
     return {"source_url": fetched["final_url"], "title": title, "content": text, "links": links}
 
 
+YOUTUBE_HOSTS = frozenset({"youtube.com", "m.youtube.com", "youtu.be"})
+URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>\"')\]]+")
+
+
+def page_route(url: str) -> str:
+    """``yt-dlp`` for a YouTube video when the program is on PATH; ``direct`` HTTP otherwise."""
+    import community_sources
+
+    if (urlsplit(url).hostname or "").lower().removeprefix("www.") not in YOUTUBE_HOSTS:
+        return "direct"
+    try:
+        community_sources.youtube_video_id(url)
+    except community_sources.ProviderError:
+        return "direct"
+    return "yt-dlp" if shutil.which("yt-dlp") else "direct"
+
+
+def youtube_page(url: str) -> dict[str, Any]:
+    """Read one video through the free ``yt-dlp`` route: title, description and spoken captions.
+
+    The page text is what a viewer reads and hears; a video without a caption track
+    is a partial read of its description. A route failure is an empty page, cached
+    like a refusal.
+    """
+    import community_sources
+    import fetch_source
+
+    try:
+        item = community_sources.ytdlp_youtube_transcript(url)["results"][0]
+    except community_sources.ProviderError as exc:
+        return {"source_url": url, "content": None, "error": f"yt-dlp: {exc}", "route": "yt-dlp"}
+    description = str(item.get("description") or "")
+    lines = [str(item.get("title") or ""), f"Channel: {item.get('channel') or 'unknown'}",
+             f"Published: {item.get('published_at') or 'unknown'}", "", description]
+    track = item.get("caption_track")
+    if track:
+        lines += ["", f"Captions ({track['language']}, {'automatic' if track['automatic'] else 'creator'}):"]
+        lines += [f"[{int(window['start']) // 60}:{int(window['start']) % 60:02d}] {window['text']}"
+                  for window in item.get("evidence_windows", [])]
+    text = "\n".join(lines).strip() + "\n"
+    if len(text.strip()) < fetch_source.MIN_READABLE_CHARS:
+        return {"source_url": url, "content": None, "error": "too little readable text", "route": "yt-dlp"}
+    return {"source_url": item["source_url"], "title": item.get("title"), "content": text,
+            "links": URL_IN_TEXT_RE.findall(description), "route": "yt-dlp",
+            "access_integrity": "transcript" if track else "partial", "retrieval": item.get("retrieval")}
+
+
 def stats_datasets(mode: str | None) -> list[dict[str, Any]]:
     """Registry ``koloda-*`` statistics datasets that serve a case mode."""
     wanted = STATS_MODES.get(str(mode))
@@ -311,13 +368,15 @@ class LiveRun:
 
     def __init__(self, case: dict[str, Any], planner: str, root: Path, searcher: Searcher, *,
                  budget: int, threshold: int, min_new: int, max_waves: int, max_opens: int,
-                 names: Callable[[int], dict[str, Any]] | None) -> None:
+                 names: Callable[[int], dict[str, Any]] | None,
+                 refusals: dict[str, list[int]] | None = None) -> None:
         self.case, self.planner, self.root, self.searcher = case, planner, root, searcher
         self.budget, self.max_opens = budget, max_opens
         self.actions = 0
         self.wave = 0
         self.opened_in_wave: dict[tuple[int, str], int] = {}
-        self.host_opens: dict[str, list[int]] = {}
+        # host -> [served, refused] opens; shared by the cases of one run when given.
+        self.host_opens: dict[str, list[int]] = {} if refusals is None else refusals
         self.queries: list[dict[str, Any]] = []
         self.candidates: list[dict[str, Any]] = []
         self.sources: list[dict[str, Any]] = []
@@ -382,7 +441,9 @@ class LiveRun:
         final = page.get("source_url") or url
         self.sources.append({
             "source_id": source_id, "title": page.get("title") or final, "requested_url": url, "final_url": final,
-            "canonical_url": canonical_url(final), "access_integrity": "full", "source_type": source_type,
+            "canonical_url": canonical_url(final), "access_integrity": page.get("access_integrity") or "full",
+            "retrieved_by": str(page.get("route") or "unspecified"),
+            "content_sha256": hashlib.sha256(snapshot.read_bytes()).hexdigest(), "source_type": source_type,
             "lineage_id": f"LIN-{hashlib.sha256(canonical_url(final).encode()).hexdigest()[:10]}",
             "snapshot_path": f"snapshots/{source_id}.txt", "outbound_links": page.get("links", [])[:300],
             "found_by_query_ids": [record["query_id"]], "opened_wave": self.wave,
@@ -496,34 +557,45 @@ class LiveRun:
                        claims=[], evidence=[], novelty=lambda source: True)
 
     def _decide(self, url: str, opened: bool, *, reason: str = "open returned no page content") -> None:
-        """Mark every unread result of one page as opened, or rejected when the open failed or was skipped."""
-        page = canonical_url(url)
+        """Mark every unread result of one page (any mirror) as opened, or rejected when the open failed or was skipped."""
+        page = page_identity(url)
         for candidate in self.candidates:
-            if candidate["decision"] == "deferred" and canonical_url(str(candidate["url"])) == page:
+            if candidate["decision"] == "deferred" and page_identity(str(candidate["url"])) == page:
                 candidate["decision"] = "opened" if opened else "rejected"
                 if not opened:
                     candidate["decision_reason"] = reason
 
     def _open_new(self, wave: int) -> None:
-        """Open this wave's best results, up to ``max_opens`` pages per lane including the wave's reads.
+        """Open this wave's results, ``max_opens`` pages per read lane on average.
 
-        Whatever stays unread is picked up by the next wave's read pass before its queries.
+        Every lane first reads its best unread page (lanes in priority order), so
+        one class cannot take the reads of the others. The rest of the wave's
+        reads go to the strongest unread pages across lanes: most agreeing
+        queries, then the best rank, then lane priority. Mirrors of an opened
+        article count as read. Whatever stays unread is picked up by the next
+        wave's read pass.
         """
         by_query = {record["query_id"]: record for record in self.queries}
-        opened = {canonical_url(source[field]) for source in self.sources for field in ("requested_url", "final_url")}
-        for lane in READ_LANES:
-            pool = [
+        opened = {page_identity(source[field]) for source in self.sources for field in ("requested_url", "final_url")}
+        queues = {
+            lane: reading_order([
                 candidate for candidate in self.candidates
                 if by_query.get(candidate["query_id"], {}).get("executor") == lane
                 and by_query[candidate["query_id"]].get("wave") == wave
-            ]
-            for group in reading_order(pool):
-                if self.actions >= self.budget:
-                    return
-                if self.opened_in_wave.get((wave, lane), 0) >= self.max_opens:
-                    break
-                url = str(group[0]["url"])
-                if canonical_url(url) in opened:
+            ])
+            for lane in READ_LANES
+        }
+
+        limit = min(self.budget, self.actions + self.max_opens * len(READ_LANES)
+                    - sum(count for (number, _), count in self.opened_in_wave.items() if number == wave))
+
+        def read_next(lane: str) -> None:
+            """Open the lane's best unread page; skipped pages do not cost an action."""
+            while queues[lane] and self.actions < limit:
+                group = queues[lane].pop(0)
+                best = min(group, key=lambda item: item["rank"] if type(item.get("rank")) is int else 10**6)
+                url = str(best["url"])
+                if page_identity(url) in opened:
                     self._decide(url, True)
                     continue
                 if self._refused(url):
@@ -531,10 +603,22 @@ class LiveRun:
                     continue
                 self.actions += 1
                 self.opened_in_wave[(wave, lane)] = self.opened_in_wave.get((wave, lane), 0) + 1
-                success = self._open(url, by_query[group[0]["query_id"]])
+                success = self._open(url, by_query[best["query_id"]])
                 self._decide(url, success)
                 if success:
-                    opened |= {canonical_url(url), canonical_url(self.sources[-1]["final_url"])}
+                    opened.update({page_identity(url), page_identity(self.sources[-1]["final_url"])})
+                return
+
+        def strength(lane: str) -> tuple[int, int, int]:
+            group = queues[lane][0]
+            ranks = [item["rank"] for item in group if type(item.get("rank")) is int and item["rank"] > 0]
+            return (-len({str(item.get("query_id")) for item in group}), min(ranks, default=10**6), READ_LANES.index(lane))
+
+        for lane in READ_LANES:
+            if not self.opened_in_wave.get((wave, lane)):
+                read_next(lane)
+        while self.actions < limit and any(queues.values()):
+            read_next(min((lane for lane in READ_LANES if queues[lane]), key=strength))
 
     def _pseudo_sources(self) -> list[dict[str, Any]]:
         """Discovery novelty: every surfaced URL is a candidate source for saturation."""
@@ -575,12 +659,14 @@ def live_search(args: argparse.Namespace, cases: list[dict[str, Any]]) -> int:
     for planner in planners:
         results: dict[str, Any] = {}
         planner_failed = 0
+        refusals: dict[str, list[int]] = {}
         searched_before = searcher.calls["search"] + searcher.hits["search"]
         failures_before, requests_before = searcher.failures["search"], searcher.provider_requests
         for case in selected:
             root = out / label.replace(" ", "_") / planner / case["case_id"]
             run = LiveRun(case, planner, root, searcher, budget=args.budget, threshold=args.threshold,
-                          min_new=args.min_new, max_waves=args.max_waves, max_opens=args.max_opens, names=names)
+                          min_new=args.min_new, max_waves=args.max_waves, max_opens=args.max_opens, names=names,
+                          refusals=refusals)
             try:
                 (run.run_baseline if planner == "baseline" else run.run_waves)()
             except SearchAborted as exc:
@@ -720,7 +806,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     search.add_argument("--min-new", type=int, default=5, help="New surfaced URLs a wave needs to not be dry")
     search.add_argument("--max-waves", type=int, default=4)
     search.add_argument("--max-opens", type=int, default=DEFAULT_MAX_OPENS,
-                        help="Surfaced pages each lane opens per wave; unread ones are opened before the next wave's queries")
+                        help="Pages per read lane a wave opens on average (best page of every lane first, then "
+                             "the strongest across lanes); later waves read up to this many unread pages per lane "
+                             "before their queries")
     search.add_argument("--label")
     search.add_argument("--record", action="store_true")
     search.add_argument("--offline", action="store_true", help="Use cached provider responses only")
