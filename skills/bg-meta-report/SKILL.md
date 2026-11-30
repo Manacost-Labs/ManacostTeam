@@ -68,7 +68,9 @@ Helper не ищет и не пишет статью; пустая матриц�
   Контраст — повод искать причину на стримах и Reddit, а не готовый вывод; `warnings`
   о несвежем срезе сохраняй в журнале.
 - Запуск ResearchTeam уровня `exhaustive`, профиль `editor-ready`, с
-  `hearthstone-source-library.md` (все `owner_required` источники) и
+  `hearthstone-source-library.md` (обход источников владельца по уровням: core в
+  каждом прогоне, extended — на exhaustive или по теме, поэтому здесь все
+  `owner_required` источники) и
   [broad platform search](../../research/deep-research/references/broad-platform-search.md).
 - **Широта:** официальные заметки и хотфиксы Blizzard; статистика
   (HSReplay BG через Manacost MCP `get_statistics`/`read_records`, Firestone,
