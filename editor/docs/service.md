@@ -67,7 +67,7 @@ python3 -m editorteam.server --port 8731
 # сервис
 export EDITOR_API_KEY=...            # ключ провайдера
 export EDITOR_PROVIDER=openai        # или openrouter, cloudflare, ollama
-export EDITOR_MODEL=anthropic/claude-sonnet-4.5
+export EDITOR_MODEL=google/gemini-4-neon   # по A/B 2026-11-30: evals/live-baseline-2026-11/RESULTS-2026-11-30.md
 go run ./go/cmd/editor-gateway
 ```
 
