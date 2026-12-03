@@ -122,6 +122,7 @@ STATS_INSIGHTS = "stats-insights.json"
 VOICE_CUES = (
     "Пиши как сильный игрок Манакоста, который вчера отыграл 30 партий, а не как энциклопедия.",
     "Начинай от главной идеи патча (meta_thesis) и оценивай каждую карту через неё.",
+    "Веди сквозную мысль через всю статью: каждый раздел и соседние абзацы должны логически вытекать друг из друга (предпосылка → выбор → следствие), без склейки оторванных заметок.",
     "Чередуй развёрнутое объяснение развилки с коротким рубленым выводом (<8 слов) и живыми уточнениями в скобках.",
     "Говори прямо глаголами действия (берите, продавайте, не тратьте монету); границу совета задавай точным "
     "условием или числом, а не словами «нередко/порой».",
@@ -738,7 +739,16 @@ def _voice_packet(run: Path, context: dict | None) -> dict:
     """Компактный пакет голоса для первичного draft; требования владельца остаются в author_context."""
     plan = context.get("article_plan", {}) if context else {}
     examples = context.get("style_examples", []) if context else []
-    return {
+    section_flow = [
+        {
+            key: sec[key]
+            for key in ("id", "question", "contribution", "depends_on")
+            if key in sec and sec[key] not in ("", None, [])
+        }
+        for sec in (plan.get("sections") or [])
+        if isinstance(sec, dict)
+    ]
+    packet = {
         "meta_thesis": plan.get("meta_thesis", ""),
         "voice_cues": list(VOICE_CUES),
         "stats_insights": _stats_insights(run),
@@ -747,6 +757,9 @@ def _voice_packet(run: Path, context: dict | None) -> dict:
             for row in examples
         ],
     }
+    if section_flow:
+        packet["section_flow"] = section_flow
+    return packet
 
 
 def _named(row: dict) -> str:

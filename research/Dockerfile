@@ -1,6 +1,7 @@
 FROM python:3.12-slim
 
 WORKDIR /app
+RUN pip install --no-cache-dir yt-dlp
 COPY deep-research ./deep-research
 
 RUN useradd --create-home --uid 10001 research \

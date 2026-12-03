@@ -38,13 +38,15 @@
           <div class="checks" id="research-providers">
             <label><input type="checkbox" value="web" checked> Веб</label>
             <label><input type="checkbox" value="reddit" checked> Reddit</label>
+            <label><input type="checkbox" value="youtube" checked> YouTube</label>
+            <label><input type="checkbox" value="telegram" checked> Telegram (RU)</label>
             <label><input type="checkbox" value="x"> X</label>
-            <label><input type="checkbox" value="youtube"> YouTube</label>
           </div>
         </fieldset>
         <label class="field">
-          <span>Период (Reddit)</span>
+          <span>Период (Reddit / YouTube / Telegram)</span>
           <select id="research-timeframe">
+            <option value="day">Сутки</option>
             <option value="week">Неделя</option>
             <option value="month" selected>Месяц</option>
             <option value="year">Год</option>
@@ -52,6 +54,10 @@
           </select>
         </label>
       </div>
+      <label class="inline">
+        <input type="checkbox" id="research-deep-read" checked>
+        <span>Дочитывать топ-источники (страницы, комментарии Reddit, субтитры YouTube)</span>
+      </label>
       <div class="actions">
         <button type="button" class="paid" id="research-run">Исследовать <span class="badge">платно</span></button>
         <span class="status" id="research-status" role="status" aria-live="polite"></span>

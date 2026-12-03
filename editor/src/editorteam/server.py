@@ -737,18 +737,21 @@ def validate_outline(outline: dict, source: str, game: str, profile: str | None)
             "missing_sections": [str(x) for x in outline.get("missing_sections") or []],
             "notes": [str(x) for x in outline.get("notes") or []],
         }
+        if isinstance(outline.get("main_thesis"), str) and outline["main_thesis"].strip():
+            normalized["main_thesis"] = outline["main_thesis"].strip()
         for sec in outline["sections"]:
             if not isinstance(sec, dict):
                 continue
             sid = sec.get("id") or structure._section_of(str(sec.get("title", "")), sections)
-            normalized["sections"].append(
-                {
-                    "id": sid,
-                    "title": sec.get("title")
-                    or next((s["title"] for s in sections if s["id"] == sid), sid),
-                    "claims": [str(c) for c in sec.get("claims") or []],
-                }
-            )
+            entry = {
+                "id": sid,
+                "title": sec.get("title")
+                or next((s["title"] for s in sections if s["id"] == sid), sid),
+                "claims": [str(c) for c in sec.get("claims") or []],
+            }
+            if isinstance(sec.get("bridge"), str) and sec["bridge"].strip():
+                entry["bridge"] = sec["bridge"].strip()
+            normalized["sections"].append(entry)
     return {
         "ok": not violations,
         "violations": violations,

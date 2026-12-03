@@ -9,7 +9,9 @@ are never included in output.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import html as html_lib
 import importlib.util
 import json
 import os
@@ -20,7 +22,8 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import datetime, timezone
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from collections.abc import Callable, Mapping
@@ -44,6 +47,19 @@ TRANSCRIPTAPI_BASE_URL = "https://api.transcriptapi.io"
 REDDIT_KEY_ENV = "REDDITAPIS_KEY"
 GETX_KEY_ENV = "GETXAPI_KEY"
 TRANSCRIPTAPI_KEY_ENV = "TRANSCRIPTAPI_TOKEN"
+YOUTUBE_API_KEY_ENV = "YOUTUBE_API_KEY"
+YOUTUBE_DATA_API_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
+YOUTUBE_RSS_URL = "https://www.youtube.com/feeds/videos.xml"
+TELEGRAM_PREVIEW_BASE = "https://t.me/s"
+TIMEFRAME_DAYS = {"day": 1, "week": 7, "month": 31, "year": 365}
+YOUTUBE_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{20,28}$")
+TELEGRAM_CHANNEL_RE = re.compile(r"^[A-Za-z0-9_]{3,64}$")
+HEARTHSTONE_SOURCES_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "references"
+    / "domains"
+    / "hearthstone-sources.json"
+)
 TRANSCRIPTAPI_TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
 TRANSCRIPTAPI_MAX_RETRY_DELAY_SECONDS = 5.0
 TINYFISH_KEY_ENV = "TINYFISH_API_KEY"
@@ -1084,6 +1100,661 @@ def ytdlp_youtube_transcript(
     return normalized
 
 
+def timeframe_cutoff(
+    timeframe: str | None, *, now: datetime | None = None
+) -> datetime | None:
+    """Return a UTC datetime cutoff for day/week/month/year, or None for 'all'."""
+
+    key = (timeframe or "all").strip().lower()
+    days = TIMEFRAME_DAYS.get(key)
+    if days is None:
+        return None
+    base = now or datetime.now(timezone.utc)
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=timezone.utc)
+    return base - timedelta(days=days)
+
+
+def _parse_published_dt(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    raw = value.strip()
+    if re.fullmatch(r"\d{8}", raw):
+        return datetime(
+            int(raw[:4]), int(raw[4:6]), int(raw[6:8]), tzinfo=timezone.utc
+        )
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        return datetime(
+            int(raw[:4]), int(raw[5:7]), int(raw[8:10]), tzinfo=timezone.utc
+        )
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def _query_tokens(query: str) -> list[str]:
+    tokens = [
+        tok.lower()
+        for tok in re.findall(r"[A-Za-zА-Яа-яЁё0-9]+", query)
+        if len(tok) >= 2
+    ]
+    return list(dict.fromkeys(tokens))
+
+
+def _token_match_score(tokens: list[str], title: str, text: str) -> int:
+    if not tokens:
+        return 1
+    hay_title = title.lower()
+    hay_text = text.lower()
+    score = 0
+    for tok in tokens:
+        if tok in hay_title:
+            score += 3
+        elif tok in hay_text:
+            score += 1
+    return score
+
+
+def youtube_data_api_search(
+    query: str,
+    limit: int = 20,
+    *,
+    timeframe: str = "all",
+    now: datetime | None = None,
+    opener: Callable[..., Any] = urlopen,
+) -> dict[str, Any]:
+    """Search YouTube via official Data API v3 with exact publishedAfter filtering."""
+
+    api_key = os.environ.get(YOUTUBE_API_KEY_ENV, "").strip()
+    if not api_key:
+        raise ProviderError(
+            "youtube_data_api",
+            f"Missing {YOUTUBE_API_KEY_ENV} environment variable.",
+        )
+    cutoff = timeframe_cutoff(timeframe, now=now)
+    params: dict[str, Any] = {
+        "part": "snippet",
+        "type": "video",
+        "q": query,
+        "maxResults": min(max(1, limit), 50),
+        "order": "relevance",
+        "key": api_key,
+    }
+    if cutoff is not None:
+        params["publishedAfter"] = cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
+    url = f"{YOUTUBE_DATA_API_SEARCH_URL}?{urlencode(params)}"
+    request = Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "deep-research-youtube/1.0",
+        },
+    )
+    try:
+        with opener(request, timeout=20.0) as response:
+            raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
+    except HTTPError as exc:
+        raise ProviderError(
+            "youtube_data_api",
+            f"YouTube Data API returned HTTP {exc.code}.",
+            status=exc.code,
+        ) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise ProviderError(
+            "youtube_data_api",
+            "YouTube Data API request failed.",
+        ) from exc
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ProviderError(
+            "youtube_data_api", "YouTube Data API returned invalid JSON."
+        ) from exc
+
+    results: list[dict[str, Any]] = []
+    for item in payload.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        vid_obj = item.get("id") if isinstance(item.get("id"), dict) else {}
+        video_id = str(vid_obj.get("videoId") or "").strip()
+        if not YOUTUBE_VIDEO_ID_RE.fullmatch(video_id):
+            continue
+        snippet = item.get("snippet") if isinstance(item.get("snippet"), dict) else {}
+        published_at = snippet.get("publishedAt")
+        pub_dt = _parse_published_dt(published_at)
+        if cutoff is not None and pub_dt is not None and pub_dt < cutoff:
+            continue
+        results.append(
+            {
+                "platform": "youtube",
+                "id": video_id,
+                "video_id": video_id,
+                "source_url": youtube_url(video_id),
+                "title": html_lib.unescape(str(snippet.get("title") or "")).strip(),
+                "channel": html_lib.unescape(
+                    str(snippet.get("channelTitle") or "")
+                ).strip(),
+                "channel_id": snippet.get("channelId"),
+                "published_at": published_at,
+                "snippet": html_lib.unescape(
+                    str(snippet.get("description") or "")
+                ).strip(),
+                "retrieval": {"route": "youtube_data_api"},
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    return envelope(
+        "youtube_data_api",
+        "youtube_search",
+        {"query": query, "limit": limit, "timeframe": timeframe},
+        results,
+        warnings=[
+            "Video publication timestamps come from YouTube Data API v3; verify gameplay patch separately.",
+        ],
+    )
+
+
+def ytdlp_youtube_search(
+    query: str,
+    limit: int = 12,
+    *,
+    timeframe: str = "all",
+    now: datetime | None = None,
+    executable: str | None = None,
+    runner: YtdlpRunner = _run_ytdlp,
+    timeout: float = YTDLP_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Free local yt-dlp YouTube search with real upload dates and timeframe filtering."""
+
+    program = executable or shutil.which("yt-dlp")
+    if not program:
+        raise ProviderError(YTDLP_PROVIDER, "yt-dlp is not installed or is not on PATH.")
+    cutoff = timeframe_cutoff(timeframe, now=now)
+    # Over-fetch slightly when filtering by date so recent matches survive cutoff.
+    fetch_count = min(25, max(limit, limit * 2 if cutoff is not None else limit))
+    prefix = "ytsearchdate" if timeframe in {"day", "week", "month"} else "ytsearch"
+    target = f"{prefix}{fetch_count}:{query}"
+    cmd = [
+        program,
+        "--ignore-config",
+        "--no-warnings",
+        "--skip-download",
+        "--dump-json",
+        target,
+    ]
+    code, output, _ = runner(cmd, timeout)
+    if code != 0 and not output.strip():
+        raise ProviderError(YTDLP_PROVIDER, "yt-dlp search failed.")
+
+    results: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for line in output.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            info = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(info, dict):
+            continue
+        video_id = str(info.get("id") or "").strip()
+        if not YOUTUBE_VIDEO_ID_RE.fullmatch(video_id) or video_id in seen:
+            continue
+        upload = str(info.get("upload_date") or "").strip()
+        published_at: str | None = None
+        pub_dt: datetime | None = None
+        if re.fullmatch(r"\d{8}", upload):
+            published_at = f"{upload[:4]}-{upload[4:6]}-{upload[6:8]}"
+            pub_dt = _parse_published_dt(published_at)
+        elif isinstance(info.get("timestamp"), (int, float)):
+            pub_dt = datetime.fromtimestamp(float(info["timestamp"]), tz=timezone.utc)
+            published_at = pub_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        if cutoff is not None and pub_dt is not None and pub_dt < cutoff:
+            continue
+        seen.add(video_id)
+        desc = str(info.get("description") or "").strip()
+        results.append(
+            {
+                "platform": "youtube",
+                "id": video_id,
+                "video_id": video_id,
+                "source_url": youtube_url(video_id),
+                "title": str(info.get("title") or "").strip(),
+                "channel": str(info.get("channel") or info.get("uploader") or "").strip(),
+                "channel_id": info.get("channel_id"),
+                "published_at": published_at,
+                "duration_seconds": info.get("duration"),
+                "views": info.get("view_count"),
+                "snippet": desc[:800],
+                "retrieval": {"route": "ytdlp_search", "media_downloaded": False},
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    results.sort(key=lambda r: r.get("published_at") or "", reverse=True)
+    return envelope(
+        YTDLP_PROVIDER,
+        "youtube_search",
+        {"query": query, "limit": limit, "timeframe": timeframe},
+        results,
+        warnings=[
+            "yt-dlp search is a free local route with exact upload dates; verify gameplay patch separately.",
+        ],
+    )
+
+
+def _load_hearthstone_registry() -> dict[str, Any]:
+    if not HEARTHSTONE_SOURCES_PATH.is_file():
+        return {}
+    try:
+        data = json.loads(HEARTHSTONE_SOURCES_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def load_default_youtube_handles(*, tier: str | None = "core") -> list[str]:
+    """Return YouTube channel handles/URLs registered in hearthstone-sources.json."""
+
+    registry = _load_hearthstone_registry()
+    handles: list[str] = []
+    seen: set[str] = set()
+    for creator in registry.get("creators") or []:
+        if not isinstance(creator, dict):
+            continue
+        if tier and creator.get("tier") and creator.get("tier") != tier:
+            continue
+        urls: list[str] = []
+        for field in ("entry_urls", "owner_urls"):
+            val = creator.get(field)
+            if isinstance(val, list):
+                urls.extend(str(u) for u in val if isinstance(u, str))
+        for raw_url in urls:
+            if "youtube.com/" not in raw_url:
+                continue
+            cleaned = raw_url.split("?")[0].rstrip("/")
+            if cleaned.endswith("/videos"):
+                cleaned = cleaned[:-7]
+            if cleaned not in seen:
+                seen.add(cleaned)
+                handles.append(cleaned)
+    return handles
+
+
+def _resolve_youtube_channel_id(
+    channel_ref: str,
+    *,
+    cache: dict[str, str] | None = None,
+    opener: Callable[..., Any] = urlopen,
+) -> str | None:
+    ref = channel_ref.strip()
+    if YOUTUBE_CHANNEL_ID_RE.fullmatch(ref):
+        return ref
+    match = re.search(r"/channel/(UC[A-Za-z0-9_-]{20,28})", ref)
+    if match:
+        return match.group(1)
+    if cache is not None and ref in cache and YOUTUBE_CHANNEL_ID_RE.fullmatch(cache[ref]):
+        return cache[ref]
+    url = ref if ref.startswith(("http://", "https://")) else f"https://www.youtube.com/{ref.lstrip('/')}"
+    request = Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (compatible; deep-research-youtube/1.0)",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Cookie": "SOCS=CAISNQgDEitib3FfaWRlbnRpdHlmcm9udGVuZHVpc2VydmVyXzIwMjMwODI5LjA3X3AxGgJlbiACGgYIgJn_pwY",
+        },
+    )
+    try:
+        with opener(request, timeout=12.0) as response:
+            body = response.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+    except (HTTPError, URLError, TimeoutError, OSError):
+        return None
+    for pat in (
+        r'channel_id=(UC[A-Za-z0-9_-]{20,28})',
+        r'"externalId"\s*:\s*"(UC[A-Za-z0-9_-]{20,28})"',
+        r'"browseId"\s*:\s*"(UC[A-Za-z0-9_-]{20,28})"',
+        r'"channelId"\s*:\s*"(UC[A-Za-z0-9_-]{20,28})"',
+    ):
+        found = re.search(pat, body)
+        if found:
+            cid = found.group(1)
+            if cache is not None:
+                cache[ref] = cid
+            return cid
+    return None
+
+
+def parse_youtube_rss(xml_text: str) -> list[dict[str, Any]]:
+    """Parse a public YouTube channel Atom feed into video dicts with exact timestamps."""
+
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+    ns = {
+        "atom": "http://www.w3.org/2005/Atom",
+        "yt": "http://www.youtube.com/xml/schemas/2015",
+        "media": "http://search.yahoo.com/mrss/",
+    }
+    feed_channel = (root.findtext("atom:title", default="", namespaces=ns) or "").strip()
+    feed_cid = (root.findtext("yt:channelId", default="", namespaces=ns) or "").strip() or None
+    rows: list[dict[str, Any]] = []
+    for entry in root.findall("atom:entry", ns):
+        video_id = (entry.findtext("yt:videoId", default="", namespaces=ns) or "").strip()
+        if not YOUTUBE_VIDEO_ID_RE.fullmatch(video_id):
+            continue
+        title = (entry.findtext("atom:title", default="", namespaces=ns) or "").strip()
+        published = (entry.findtext("atom:published", default="", namespaces=ns) or "").strip() or None
+        author = (entry.findtext("atom:author/atom:name", default="", namespaces=ns) or feed_channel).strip()
+        desc = (entry.findtext("media:group/media:description", default="", namespaces=ns) or "").strip()
+        rows.append(
+            {
+                "platform": "youtube",
+                "id": video_id,
+                "video_id": video_id,
+                "source_url": youtube_url(video_id),
+                "title": title,
+                "channel": author,
+                "channel_id": feed_cid,
+                "published_at": published,
+                "snippet": desc[:800],
+                "retrieval": {"route": "youtube_rss"},
+            }
+        )
+    return rows
+
+
+def youtube_rss_search(
+    query: str,
+    *,
+    channels: list[str] | None = None,
+    timeframe: str = "month",
+    limit: int = 20,
+    now: datetime | None = None,
+    cache_dir: Path | None = None,
+    opener: Callable[..., Any] = urlopen,
+) -> dict[str, Any]:
+    """Search recent uploads across trusted Hearthstone YouTube channels via free RSS."""
+
+    refs = list(channels) if channels else load_default_youtube_handles(tier=None)
+    cutoff = timeframe_cutoff(timeframe, now=now)
+    tokens = _query_tokens(query)
+
+    cache_path = (cache_dir or default_cache_dir()) / "yt-channel-ids.json"
+    id_cache: dict[str, str] = {}
+    try:
+        raw_cache = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(raw_cache, dict):
+            id_cache = {str(k): str(v) for k, v in raw_cache.items()}
+    except (OSError, json.JSONDecodeError):
+        id_cache = {}
+    before_cache = dict(id_cache)
+
+    def fetch_one(ref: str) -> list[dict[str, Any]]:
+        cid = _resolve_youtube_channel_id(ref, cache=id_cache, opener=opener)
+        if not cid:
+            return []
+        url = f"{YOUTUBE_RSS_URL}?{urlencode({'channel_id': cid})}"
+        req = Request(url, headers={"User-Agent": "deep-research-youtube-rss/1.0"})
+        try:
+            with opener(req, timeout=12.0) as resp:
+                xml_body = resp.read(1024 * 1024).decode("utf-8", errors="ignore")
+        except (HTTPError, URLError, TimeoutError, OSError):
+            return []
+        return parse_youtube_rss(xml_body)
+
+    all_videos: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(refs)))) as pool:
+        for batch in pool.map(fetch_one, refs):
+            all_videos.extend(batch)
+
+    if id_cache != before_cache:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(
+                json.dumps(id_cache, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except OSError:
+            pass
+
+    scored: list[tuple[int, str, dict[str, Any]]] = []
+    seen: set[str] = set()
+    for row in all_videos:
+        vid = row["video_id"]
+        if vid in seen:
+            continue
+        pub_dt = _parse_published_dt(row.get("published_at"))
+        if cutoff is not None and pub_dt is not None and pub_dt < cutoff:
+            continue
+        score = _token_match_score(tokens, row.get("title", ""), row.get("snippet", ""))
+        if tokens and score == 0:
+            continue
+        seen.add(vid)
+        scored.append((score, row.get("published_at") or "", row))
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    results = [item[2] for item in scored[:limit]]
+    return envelope(
+        "youtube_rss",
+        "youtube_rss_search",
+        {
+            "query": query,
+            "limit": limit,
+            "timeframe": timeframe,
+            "channels_checked": len(refs),
+        },
+        results,
+        warnings=[
+            "YouTube RSS covers the latest ~15 uploads per registered channel with exact publication timestamps.",
+        ],
+    )
+
+
+def youtube_search_dispatch(
+    query: str,
+    limit: int = 20,
+    *,
+    timeframe: str = "all",
+    route: str = "auto",
+) -> dict[str, Any]:
+    """Pick the best freshness-capable YouTube search route."""
+
+    selected = (route or "auto").strip().lower()
+    if selected == "api":
+        return youtube_data_api_search(query, limit, timeframe=timeframe)
+    if selected == "ytdlp":
+        return ytdlp_youtube_search(query, limit, timeframe=timeframe)
+    if selected == "rss":
+        return youtube_rss_search(query, timeframe=timeframe, limit=limit)
+    if selected == "transcriptapi":
+        payload = transcriptapi_get_json("/search", {"q": query, "limit": limit})
+        return normalize_youtube_search(payload, query, limit)
+
+    # Auto mode: when timeframe is constrained, prefer date-aware routes first.
+    errors: list[str] = []
+    if os.environ.get(YOUTUBE_API_KEY_ENV, "").strip():
+        try:
+            return youtube_data_api_search(query, limit, timeframe=timeframe)
+        except ProviderError as exc:
+            errors.append(str(exc))
+
+    if timeframe != "all":
+        if shutil.which("yt-dlp"):
+            try:
+                res = ytdlp_youtube_search(query, limit, timeframe=timeframe)
+                if res.get("results"):
+                    return res
+            except ProviderError as exc:
+                errors.append(str(exc))
+        try:
+            rss_res = youtube_rss_search(query, timeframe=timeframe, limit=limit)
+            if rss_res.get("results"):
+                return rss_res
+        except ProviderError as exc:
+            errors.append(str(exc))
+        if os.environ.get(TRANSCRIPTAPI_KEY_ENV, "").strip():
+            payload = transcriptapi_get_json("/search", {"q": query, "limit": limit})
+            out = normalize_youtube_search(payload, query, limit)
+            out["warnings"].append(
+                f"Fresh YouTube routes returned no matches for timeframe={timeframe}; fell back to undated TranscriptAPI search."
+            )
+            return out
+        return rss_res
+
+    if os.environ.get(TRANSCRIPTAPI_KEY_ENV, "").strip():
+        payload = transcriptapi_get_json("/search", {"q": query, "limit": limit})
+        return normalize_youtube_search(payload, query, limit)
+    if shutil.which("yt-dlp"):
+        return ytdlp_youtube_search(query, limit, timeframe=timeframe)
+    return youtube_rss_search(query, timeframe=timeframe, limit=limit)
+
+
+def load_default_telegram_channels() -> list[str]:
+    """Return Russian Hearthstone Telegram channels from hearthstone-sources.json."""
+
+    registry = _load_hearthstone_registry()
+    channels: list[str] = []
+    seen: set[str] = set()
+    for host in registry.get("hosts") or []:
+        if not isinstance(host, dict):
+            continue
+        for field in ("entry_urls", "owner_urls"):
+            urls = host.get(field)
+            if not isinstance(urls, list):
+                continue
+            for raw in urls:
+                if not isinstance(raw, str):
+                    continue
+                match = re.search(r"t\.me/(?:s/)?([A-Za-z0-9_]{3,64})", raw)
+                if match:
+                    ch = match.group(1)
+                    if ch not in seen:
+                        seen.add(ch)
+                        channels.append(ch)
+    return channels or ["manacost_ru", "massamunGroup", "Hearthstone_Akula_HS", "shKOTnik"]
+
+
+def parse_telegram_preview_html(html_text: str, channel: str) -> list[dict[str, Any]]:
+    """Parse public Telegram web preview HTML (https://t.me/s/<channel>?q=...)."""
+
+    blocks = re.split(r'(?=<div class="tgme_widget_message_wrap\b)', html_text)
+    rows: list[dict[str, Any]] = []
+    for block in blocks:
+        if "tgme_widget_message_wrap" not in block:
+            continue
+        link_match = re.search(
+            r'class="tgme_widget_message_date"[^>]*href="(https://t\.me/[^"]+)"',
+            block,
+        )
+        if not link_match:
+            continue
+        post_url = link_match.group(1).split("?")[0]
+        time_match = re.search(r'<time[^>]*datetime="([^"]+)"', block)
+        published_at = time_match.group(1) if time_match else None
+        text_match = re.search(
+            r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>',
+            block,
+            re.S,
+        )
+        raw_text = text_match.group(1) if text_match else ""
+        clean = re.sub(r"<br\s*/?>", "\n", raw_text)
+        clean = re.sub(r"<[^>]+>", "", clean)
+        clean = html_lib.unescape(clean)
+        clean = re.sub(r"[ \t]+", " ", clean)
+        clean = re.sub(r"\n{3,}", "\n\n", clean).strip()
+        if not clean:
+            continue
+        first_line = clean.splitlines()[0][:140]
+        rows.append(
+            {
+                "platform": "telegram",
+                "source_url": post_url,
+                "title": f"@{channel}: {first_line}",
+                "channel": f"@{channel}",
+                "published_at": published_at,
+                "snippet": clean[:1200],
+                "text": clean[:4000],
+                "retrieval": {"route": "telegram_public_preview"},
+            }
+        )
+    return rows
+
+
+def telegram_channel_search(
+    query: str,
+    *,
+    channels: list[str] | None = None,
+    timeframe: str = "month",
+    limit: int = 15,
+    now: datetime | None = None,
+    opener: Callable[..., Any] = urlopen,
+) -> dict[str, Any]:
+    """Search public Telegram channels directly via https://t.me/s/<channel>?q=<query>."""
+
+    raw_channels = channels if channels else load_default_telegram_channels()
+    valid_channels: list[str] = []
+    for ch in raw_channels:
+        cleaned = ch.strip().lstrip("@")
+        if TELEGRAM_CHANNEL_RE.fullmatch(cleaned):
+            valid_channels.append(cleaned)
+    if not valid_channels:
+        raise ProviderError("telegram_preview", "No valid Telegram channels provided.")
+
+    cutoff = timeframe_cutoff(timeframe, now=now)
+
+    def fetch_channel(ch: str) -> list[dict[str, Any]]:
+        url = f"{TELEGRAM_PREVIEW_BASE}/{ch}?{urlencode({'q': query})}"
+        req = Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; deep-research-telegram/1.0)"},
+        )
+        try:
+            with opener(req, timeout=12.0) as resp:
+                body = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+        except (HTTPError, URLError, TimeoutError, OSError):
+            return []
+        return parse_telegram_preview_html(body, ch)
+
+    collected: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(6, len(valid_channels))) as pool:
+        for batch in pool.map(fetch_channel, valid_channels):
+            collected.extend(batch)
+
+    results: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in collected:
+        url = row["source_url"]
+        if url in seen:
+            continue
+        pub_dt = _parse_published_dt(row.get("published_at"))
+        if cutoff is not None and pub_dt is not None and pub_dt < cutoff:
+            continue
+        seen.add(url)
+        results.append(row)
+
+    results.sort(key=lambda r: r.get("published_at") or "", reverse=True)
+    return envelope(
+        "telegram_preview",
+        "telegram_search",
+        {
+            "query": query,
+            "channels": valid_channels,
+            "timeframe": timeframe,
+            "limit": limit,
+        },
+        results[:limit],
+        warnings=[
+            "Direct Telegram public web preview search (t.me/s/<channel>?q=); no login or third-party search index required.",
+        ],
+    )
+
+
 def default_cache_dir() -> Path:
     configured = os.environ.get("DEEP_RESEARCH_CACHE_DIR", "").strip()
     if configured:
@@ -1807,11 +2478,26 @@ def doctor() -> dict[str, Any]:
             "credential_required": False,
         },
         "youtube_ytdlp": {
-            "role": "free_reserve_transcript_route",
+            "role": "free_search_and_transcript_route",
             "optional_program": "yt-dlp",
             "available": shutil.which("yt-dlp") is not None,
             "credential_required": False,
             "media_downloaded": False,
+        },
+        "youtube_data_api": {
+            "role": "optional_fresh_youtube_search",
+            "credential_env": YOUTUBE_API_KEY_ENV,
+            "configured": bool(os.environ.get(YOUTUBE_API_KEY_ENV, "").strip()),
+        },
+        "youtube_rss": {
+            "role": "free_channel_feed_search",
+            "credential_required": False,
+            "available": True,
+        },
+        "telegram_preview": {
+            "role": "free_direct_channel_search",
+            "credential_required": False,
+            "available": True,
         },
         "tinyfish": {
             "role": "optional_discovery_and_fetch",
@@ -1893,10 +2579,47 @@ def build_parser() -> argparse.ArgumentParser:
     x_search.add_argument("--cursor")
 
     youtube_search = subparsers.add_parser(
-        "youtube-search", help="Search public YouTube videos through TranscriptAPI."
+        "youtube-search",
+        help="Search public YouTube videos with optional timeframe filtering (Data API, yt-dlp, RSS, or TranscriptAPI).",
     )
     youtube_search.add_argument("--query", required=True)
     youtube_search.add_argument("--limit", type=youtube_limit, default=20)
+    youtube_search.add_argument(
+        "--timeframe",
+        choices=("day", "week", "month", "year", "all"),
+        default="all",
+    )
+    youtube_search.add_argument(
+        "--route",
+        choices=("auto", "api", "ytdlp", "rss", "transcriptapi"),
+        default="auto",
+    )
+
+    youtube_rss = subparsers.add_parser(
+        "youtube-rss-search",
+        help="Search recent uploads across trusted Hearthstone YouTube channels via free RSS feeds.",
+    )
+    youtube_rss.add_argument("--query", required=True)
+    youtube_rss.add_argument("--channel", action="append", dest="channels")
+    youtube_rss.add_argument(
+        "--timeframe",
+        choices=("day", "week", "month", "year", "all"),
+        default="month",
+    )
+    youtube_rss.add_argument("--limit", type=youtube_limit, default=20)
+
+    telegram_search = subparsers.add_parser(
+        "telegram-search",
+        help="Search public Russian Hearthstone Telegram channels directly via t.me/s/<channel>?q=.",
+    )
+    telegram_search.add_argument("--query", required=True)
+    telegram_search.add_argument("--channel", action="append", dest="channels")
+    telegram_search.add_argument(
+        "--timeframe",
+        choices=("day", "week", "month", "year", "all"),
+        default="month",
+    )
+    telegram_search.add_argument("--limit", type=positive_limit, default=15)
 
     youtube_channel_search = subparsers.add_parser(
         "youtube-channel-search",
@@ -2050,10 +2773,26 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         )
         return normalize_x_search(payload, args.query, args.product, args.cursor)
     if args.command == "youtube-search":
-        payload = transcriptapi_get_json(
-            "/search", {"q": args.query, "limit": args.limit}
+        return youtube_search_dispatch(
+            args.query,
+            args.limit,
+            timeframe=args.timeframe,
+            route=args.route,
         )
-        return normalize_youtube_search(payload, args.query, args.limit)
+    if args.command == "youtube-rss-search":
+        return youtube_rss_search(
+            args.query,
+            channels=args.channels,
+            timeframe=args.timeframe,
+            limit=args.limit,
+        )
+    if args.command == "telegram-search":
+        return telegram_channel_search(
+            args.query,
+            channels=args.channels,
+            timeframe=args.timeframe,
+            limit=args.limit,
+        )
     if args.command == "youtube-channel-search":
         payload = transcriptapi_get_json(
             "/channel/search",

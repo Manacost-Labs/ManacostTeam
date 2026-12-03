@@ -678,6 +678,153 @@ class CommunitySourcesTest(unittest.TestCase):
         with self.assertRaisesRegex(community_sources.ProviderError, "source_id"):
             community_sources.execute(invalid)
 
+    def test_ytdlp_youtube_search_filters_old_videos_by_timeframe(self) -> None:
+        from datetime import datetime, timezone
+
+        fresh = json.dumps(
+            {
+                "id": "FreshVid001",
+                "title": "New Patch 37.2 Reno Warlock",
+                "channel": "DaneHearth",
+                "upload_date": "20261202",
+                "duration": 912,
+                "view_count": 15400,
+                "description": "Wild deck guide after patch 37.2.",
+            }
+        )
+        stale = json.dumps(
+            {
+                "id": "OldVideo999",
+                "title": "Reno Warlock 2024",
+                "channel": "OldChannel",
+                "upload_date": "20240510",
+                "duration": 600,
+                "description": "Old meta.",
+            }
+        )
+        seen_cmds: list[list[str]] = []
+
+        def fake_runner(cmd: list[str], _timeout: float) -> tuple[int, str, str]:
+            seen_cmds.append(cmd)
+            return 0, f"{stale}\n{fresh}\n", ""
+
+        res = community_sources.ytdlp_youtube_search(
+            "Reno Warlock",
+            limit=5,
+            timeframe="week",
+            now=datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+            executable="/usr/bin/yt-dlp",
+            runner=fake_runner,
+        )
+        self.assertTrue(any(arg.startswith("ytsearchdate") for arg in seen_cmds[0]))
+        self.assertEqual([r["video_id"] for r in res["results"]], ["FreshVid001"])
+        self.assertEqual(res["results"][0]["published_at"], "2026-12-02")
+
+    def test_youtube_rss_search_parses_atom_and_filters_by_query_and_date(self) -> None:
+        from datetime import datetime, timezone
+
+        atom = """<?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"
+              xmlns:media="http://search.yahoo.com/mrss/"
+              xmlns="http://www.w3.org/2005/Atom">
+          <title>JeefHS</title>
+          <yt:channelId>UCK3rJ7OXrXZIcnw-xYrSXOg</yt:channelId>
+          <entry>
+            <yt:videoId>AbCdEf12345</yt:videoId>
+            <title>New Dragons Guide Patch 37.2</title>
+            <published>2026-12-02T15:00:00+00:00</published>
+            <author><name>JeefHS</name></author>
+            <media:group><media:description>Best dragons setup.</media:description></media:group>
+          </entry>
+          <entry>
+            <yt:videoId>ZyXwVu98765</yt:videoId>
+            <title>Old Dragons Guide</title>
+            <published>2025-01-10T10:00:00+00:00</published>
+            <author><name>JeefHS</name></author>
+            <media:group><media:description>Outdated.</media:description></media:group>
+          </entry>
+        </feed>"""
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def read(self, _n=None):
+                return atom.encode("utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = community_sources.youtube_rss_search(
+                "Dragons",
+                channels=["UCK3rJ7OXrXZIcnw-xYrSXOg"],
+                timeframe="week",
+                limit=5,
+                now=datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+                cache_dir=Path(tmp),
+                opener=lambda _req, timeout=12.0: FakeResp(),
+            )
+        self.assertEqual([r["video_id"] for r in res["results"]], ["AbCdEf12345"])
+        self.assertEqual(res["results"][0]["channel"], "JeefHS")
+
+    def test_telegram_channel_search_parses_public_preview_and_filters_date(self) -> None:
+        from datetime import datetime, timezone
+
+        html_page = """
+        <div class="tgme_widget_message_wrap">
+          <div class="tgme_widget_message_text">Новый патч 37.2 уже вышел!<br/>Подробности внутри.</div>
+          <a class="tgme_widget_message_date" href="https://t.me/manacost_ru/8011">
+            <time datetime="2026-12-02T16:41:20+00:00">Dec 2</time>
+          </a>
+        </div>
+        <div class="tgme_widget_message_wrap">
+          <div class="tgme_widget_message_text">Старый патч 2024 года</div>
+          <a class="tgme_widget_message_date" href="https://t.me/manacost_ru/1001">
+            <time datetime="2024-05-01T10:00:00+00:00">May 1</time>
+          </a>
+        </div>
+        """
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def read(self, _n=None):
+                return html_page.encode("utf-8")
+
+        res = community_sources.telegram_channel_search(
+            "патч",
+            channels=["@manacost_ru"],
+            timeframe="week",
+            limit=5,
+            now=datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+            opener=lambda _req, timeout=12.0: FakeResp(),
+        )
+        self.assertEqual(len(res["results"]), 1)
+        self.assertEqual(res["results"][0]["source_url"], "https://t.me/manacost_ru/8011")
+        self.assertIn("патч 37.2", res["results"][0]["text"])
+
+    def test_source_gateway_accepts_fresh_youtube_and_telegram_commands(self) -> None:
+        import source_gateway
+
+        yt = source_gateway.command_argv(
+            {"command": "youtube-search", "options": {"query": "Reno", "limit": 10, "timeframe": "week"}}
+        )
+        self.assertEqual(yt, ["youtube-search", "--query", "Reno", "--limit", "10", "--timeframe", "week"])
+        tg = source_gateway.command_argv(
+            {"command": "telegram-search", "options": {"query": "патч", "timeframe": "month", "limit": 8}}
+        )
+        self.assertEqual(tg, ["telegram-search", "--query", "патч", "--limit", "8", "--timeframe", "month"])
+        yt_tr = source_gateway.command_argv(
+            {"command": "youtube-ytdlp-transcript", "options": {"video": "AbCdEf12345"}}
+        )
+        self.assertEqual(yt_tr, ["youtube-ytdlp-transcript", "--video", "AbCdEf12345"])
+
+
 
 if __name__ == "__main__":
     unittest.main()

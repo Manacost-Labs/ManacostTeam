@@ -148,7 +148,7 @@ def api_router() -> APIRouter:
 
     @router.post("/research")
     async def run_research(request: Request) -> dict:
-        value = pick(await read_json(request), ("query", "providers", "timeframe"))
+        value = pick(await read_json(request), ("query", "providers", "timeframe", "deep_read"))
         query = value.get("query")
         if not isinstance(query, str) or not query.strip():
             raise ApiError(400, "Сформулируйте вопрос")
@@ -164,12 +164,14 @@ def api_router() -> APIRouter:
         timeframe = value.get("timeframe") or "month"
         if timeframe not in research.TIMEFRAMES:
             raise ApiError(400, "Период: " + ", ".join(research.TIMEFRAMES))
+        deep_read = bool(value.get("deep_read", False))
         return await research.run(
             request.app.state.http,
             request.app.state.settings,
             query.strip(),
             list(dict.fromkeys(providers)),
             timeframe,
+            deep_read=deep_read,
         )
 
     return router

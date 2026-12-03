@@ -145,7 +145,9 @@ def test_initial_draft_gets_voice_packet_without_review_checklists(tmp_path):
     assert task["stage"] == "draft" and task["repair"] is None
     voice = task["voice_packet"]
     assert voice["meta_thesis"] == THESIS
-    assert voice["voice_cues"] == list(VOICE_CUES) and len(VOICE_CUES) == 5
+    assert voice["voice_cues"] == list(VOICE_CUES) and len(VOICE_CUES) == 6
+    assert any("сквозную мысль" in cue for cue in VOICE_CUES)
+    assert len(voice["section_flow"]) == len(weighted_plan()["sections"])
     assert voice["stats_insights"] == {}
     assert [row["quote"] for row in voice["style_examples"]] == [
         "Ставьте на 2-м ходу, без вариантов."

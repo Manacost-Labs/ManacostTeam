@@ -79,7 +79,31 @@ def command_argv(body: dict[str, Any]) -> list[str]:
         limit = int(option_value(options, "limit", 20))
         if not 1 <= limit <= 50:
             raise ValueError("limit must be between 1 and 50")
-        return ["youtube-search", "--query", str(query), "--limit", str(limit)]
+        argv = ["youtube-search", "--query", str(query), "--limit", str(limit)]
+        timeframe = option_value(options, "timeframe")
+        if timeframe:
+            argv.extend(["--timeframe", str(timeframe)])
+        route = option_value(options, "route")
+        if route:
+            argv.extend(["--route", str(route)])
+        return argv
+    if command == "youtube-rss-search":
+        query = option_value(options, "query", "")
+        if not query:
+            raise ValueError("query is required")
+        limit = int(option_value(options, "limit", 20))
+        if not 1 <= limit <= 50:
+            raise ValueError("limit must be between 1 and 50")
+        argv = ["youtube-rss-search", "--query", str(query), "--limit", str(limit)]
+        timeframe = option_value(options, "timeframe")
+        if timeframe:
+            argv.extend(["--timeframe", str(timeframe)])
+        channels = options.get("channels")
+        if isinstance(channels, list):
+            for ch in channels[:20]:
+                if isinstance(ch, str) and ch.strip():
+                    argv.extend(["--channel", ch.strip()])
+        return argv
     if command == "youtube-transcript":
         video = option_value(options, "video", "")
         if not video:
@@ -87,6 +111,28 @@ def command_argv(body: dict[str, Any]) -> list[str]:
         argv = ["youtube-transcript", "--video", str(video)]
         if options.get("language"):
             argv.extend(["--language", str(options["language"])])
+        return argv
+    if command == "youtube-ytdlp-transcript":
+        video = option_value(options, "video", "")
+        if not video:
+            raise ValueError("video is required")
+        return ["youtube-ytdlp-transcript", "--video", str(video)]
+    if command == "telegram-search":
+        query = option_value(options, "query", "")
+        if not query:
+            raise ValueError("query is required")
+        limit = int(option_value(options, "limit", 15))
+        if not 1 <= limit <= 50:
+            raise ValueError("limit must be between 1 and 50")
+        argv = ["telegram-search", "--query", str(query), "--limit", str(limit)]
+        timeframe = option_value(options, "timeframe")
+        if timeframe:
+            argv.extend(["--timeframe", str(timeframe)])
+        channels = options.get("channels")
+        if isinstance(channels, list):
+            for ch in channels[:10]:
+                if isinstance(ch, str) and ch.strip():
+                    argv.extend(["--channel", ch.strip()])
         return argv
     if command == "tinyfish-search":
         query = option_value(options, "query", "")

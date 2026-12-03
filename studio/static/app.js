@@ -189,15 +189,18 @@ function renderAnswer(container, answer, sources) {
 }
 
 function setupResearch() {
-  bind('research-run', 'research-status', 'Ищу источники и готовлю ответ…', async () => {
+  bind('research-run', 'research-status', 'Ищу и дочитываю источники…', async () => {
     const query = requireText('research-query', 'Сформулируйте вопрос.').trim();
     const providers = [...document.querySelectorAll('#research-providers input:checked')].map((box) => box.value);
     if (!providers.length) throw new ApiError('Выберите хотя бы одного провайдера.');
-    const data = await api('/api/research', { query, providers, timeframe: $('research-timeframe').value });
+    const deepReadBox = $('research-deep-read');
+    const deep_read = deepReadBox ? deepReadBox.checked : false;
+    const data = await api('/api/research', { query, providers, timeframe: $('research-timeframe').value, deep_read });
     renderAnswer($('research-answer'), data.answer, data.sources);
+    const accessLabels = { full: 'полный текст', comments: 'с комментариями', transcript: 'субтитры', snippet: 'сниппет' };
     $('research-sources').replaceChildren(...data.sources.map((source) => {
       const href = safeUrl(source.url);
-      const meta = [source.platform, source.where, source.date && source.date.slice(0, 10)].filter(Boolean).join(' · ');
+      const meta = [source.platform, source.where, accessLabels[source.access] || source.access, source.date && source.date.slice(0, 10)].filter(Boolean).join(' · ');
       return el('li', { value: String(source.n) },
         href ? el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, source.title) : source.title,
         el('div', { class: 'meta', text: meta }));
@@ -207,7 +210,8 @@ function setupResearch() {
       ? [el('p', { class: 'muted small', text: 'Не ответили: ' + errors.map((e) => `${e.title} — ${e.error}`).join('; ') })]
       : []));
     $('research-result').hidden = false;
-    return `Источников: ${data.sources.length}${data.model ? ` · модель ${data.model}` : ''}`;
+    const deepNote = data.enriched ? ` · дочитано ${data.enriched}` : '';
+    return `Источников: ${data.sources.length}${deepNote}${data.model ? ` · модель ${data.model}` : ''}`;
   });
 }
 

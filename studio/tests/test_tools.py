@@ -220,3 +220,69 @@ def test_research_without_gateway_token(make_client, world):
     assert login(client, world, code="c4").status_code == 303
     response = client.post("/api/research", json={"query": "q"}, headers=ORIGIN)
     assert response.status_code == 503 and "SOURCE_GATEWAY_TOKEN_FILE" in response.json()["error"]
+
+
+def test_research_deep_read_enriches_web_reddit_youtube_and_telegram(owner, world):
+    def gateway(req, body):
+        cmd = body["command"]
+        opts = body["options"]
+        if cmd == "tinyfish-search":
+            return httpx.Response(200, json={"ok": True, "data": {"results": [
+                {"source_url": "https://example.com/guide", "title": "Гайд", "snippet": "Короткий сниппет."},
+            ]}})
+        if cmd == "tinyfish-fetch":
+            return httpx.Response(200, json={"ok": True, "data": {"results": [
+                {"source_url": "https://example.com/guide", "text": "Полный разбор муллигана и матчапов на 500 слов с конкретными картами."},
+            ]}})
+        if cmd == "reddit-search":
+            return httpx.Response(200, json={"ok": True, "data": {"results": [
+                {"source_url": "https://www.reddit.com/r/CompetitiveHS/comments/abc123/reno/", "title": "Reno thread", "snippet": "OP text"},
+            ]}})
+        if cmd == "reddit-comments":
+            assert opts["post_id"] == "abc123"
+            return httpx.Response(200, json={"ok": True, "data": {"results": [
+                {"author": "top_player", "score": 42, "text": "Оставляйте Зефриса и Катакомбы в любом матчапе."},
+            ]}})
+        if cmd == "youtube-search":
+            assert opts["timeframe"] == "week"
+            return httpx.Response(200, json={"ok": True, "data": {"results": [
+                {"source_url": "https://www.youtube.com/watch?v=AbCdEf12345", "title": "Fresh Video", "snippet": "Desc", "published_at": "2026-12-02"},
+            ]}})
+        if cmd == "youtube-ytdlp-transcript":
+            assert opts["video"] == "AbCdEf12345"
+            return httpx.Response(200, json={"ok": True, "data": {"results": [
+                {"description": "Patch 37.2", "transcript_text": "В этом патче Ренолок держит Вепрей через Проект и Рин."},
+            ]}})
+        if cmd == "telegram-search":
+            assert opts["timeframe"] == "week"
+            return httpx.Response(200, json={"ok": True, "data": {"results": [
+                {"source_url": "https://t.me/manacost_ru/8011", "title": "@manacost_ru: Патч 37.2", "text": "Полный текст поста из Telegram про патч 37.2.", "channel": "@manacost_ru", "published_at": "2026-12-02T16:41:20+00:00"},
+            ]}})
+        return httpx.Response(404, json={"ok": False, "error": "unexpected"})
+
+    world.routes["research:8777/v1/source"] = gateway
+    world.routes["adapter:8790/v1/chat/completions"] = llm_reply("Связный вывод [1][2][3][4].")
+    response = owner.post(
+        "/api/research",
+        json={
+            "query": "Ренолок 37.2",
+            "providers": ["web", "reddit", "youtube", "telegram"],
+            "timeframe": "week",
+            "deep_read": True,
+        },
+        headers=ORIGIN,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["scope"] == "deep_quick"
+    assert data["enriched"] == 3
+    by_platform = {s["platform"]: s for s in data["sources"]}
+    assert by_platform["web"]["access"] == "full"
+    assert by_platform["reddit"]["access"] == "comments"
+    assert by_platform["youtube"]["access"] == "transcript"
+    assert by_platform["telegram"]["access"] == "full"
+    user_prompt = world.calls_to("adapter:8790/v1/chat/completions")[0]["body"]["messages"][1]["content"]
+    assert "Полный разбор муллигана" in user_prompt
+    assert "Оставляйте Зефриса" in user_prompt
+    assert "через Проект и Рин" in user_prompt
+    assert "Полный текст поста из Telegram" in user_prompt

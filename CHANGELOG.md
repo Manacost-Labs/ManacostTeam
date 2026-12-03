@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [1.20.27] — 2026-12-03
+
+- `research`: поиск роликов на YouTube получил фильтрацию по дате (`--timeframe day|week|month|year|all`) и бесплатные маршруты с точными датами публикации — YouTube Data API v3 (`YOUTUBE_API_KEY`), локальный `yt-dlp` (`ytsearchdate`, добавлен в `research/Dockerfile`) и бесплатный RSS-поиск по 23+ проверенным HS-каналам (`youtube-rss-search`). Добавлен прямой поиск по публичным русским Telegram-каналам (`telegram-search`, `t.me/s/<channel>?q=`); все маршруты открыты через `source_gateway.py`.
+- `studio`: в `/api/research` и веб-интерфейс добавлены передача `timeframe` в YouTube, провайдер `Telegram (RU)` и режим дочитывания топ-источников (`deep_read`: полные веб-страницы через `tinyfish-fetch`, комментарии Reddit через `reddit-comments`, субтитры YouTube через `youtube-ytdlp-transcript`/`youtube-transcript`) плюс обновлённый промпт связного разбора.
+- `editor`: в план переплавки (`Outline`) и промпт шлюза добавлены сквозная идея (`main_thesis`), логические мостики между разделами (`bridge`) и блок «Связность и переходы»; повторная попытка после гейта (`retryPromptFor`) просит точечно чинить нарушения вместо переписывания статьи с нуля. В `voice_packet` нативного `publication_run` добавлен `section_flow` и ориентир сквозной связности. Подготовлены пакеты 1.20.27: editor-team 1.23.1, research-team 1.14.1, manacost-publish 1.19.1.
+
 ## [1.20.26] — 2026-12-03
 
 - `svg`: добавлен переносимый навык `guide-infographics` (`1.0.0`, `/guide-infographics`, команда `SVGTeam`) для чистых редакционных SVG-инфографик к гайдам Hearthstone без пергамента (ширина `920px`, 11 классовых палитр, 4 шаблона — `mulligan`, `columns`, `combos`, `matchups`, автономные `data:` URI арты, иконки классов и кристаллы маны, встроенный валидатор `--validate`). Подготовлены пакеты 1.20.26.

@@ -170,6 +170,7 @@ type RulesContext struct {
 
 // Outline — план переплавки, который модель возвращает первым проходом.
 type Outline struct {
+	MainThesis      string           `json:"main_thesis,omitempty"`
 	Sections        []OutlineSection `json:"sections"`
 	MissingSections []string         `json:"missing_sections"`
 	Notes           []string         `json:"notes,omitempty"`
@@ -178,6 +179,7 @@ type Outline struct {
 type OutlineSection struct {
 	ID     string   `json:"id"`
 	Title  string   `json:"title"`
+	Bridge string   `json:"bridge,omitempty"`
 	Claims []string `json:"claims"`
 }
 

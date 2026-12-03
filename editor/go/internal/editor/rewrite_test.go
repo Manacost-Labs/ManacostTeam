@@ -359,6 +359,42 @@ func TestRewriteWithGoogleDocumentSource(t *testing.T) {
 	}
 }
 
+func TestCoherenceOutlineAndLocalRetryPrompts(t *testing.T) {
+	rules := &analyzer.Rules{
+		Game:    "hearthstone",
+		Profile: "constructed-guide",
+		Skeleton: &analyzer.Skeleton{
+			Sections: []analyzer.SkeletonSection{
+				{ID: "builds", Title: "Сборки", Order: 1, Required: true},
+				{ID: "mulligan", Title: "Муллиган", Order: 2, Required: true},
+			},
+		},
+	}
+	op := buildOutlinePrompt(rules)
+	for _, want := range []string{"main_thesis", "bridge"} {
+		if !strings.Contains(op, want) {
+			t.Errorf("в промпте плана нет поля связности %q", want)
+		}
+	}
+	rp := buildRewritePrompt(rules, nil, nil)
+	for _, want := range []string{"СВЯЗНОСТЬ И ПЕРЕХОДЫ", "main_thesis", "bridge"} {
+		if !strings.Contains(rp, want) {
+			t.Errorf("в промпте переплавки нет блока связности %q", want)
+		}
+	}
+	o, err := parseOutline(`{"main_thesis":"ломаем чужой план","sections":[{"id":"builds","title":"Сборки","bridge":"от идеи к листу","claims":["Зефрис"]}],"missing_sections":[],"notes":[]}`)
+	if err != nil {
+		t.Fatalf("parseOutline failed: %v", err)
+	}
+	if o.MainThesis != "ломаем чужой план" || o.Sections[0].Bridge != "от идеи к листу" {
+		t.Fatalf("поля связности потеряны: %+v", o)
+	}
+	retry := retryPromptFor(DepthRewrite, []analyzer.Violation{{Kind: "voice_below_norm", Message: "голос"}})
+	if !strings.Contains(retry, "не переписывай всю статью с нуля") {
+		t.Errorf("retryPromptFor должен просить локальную правку: %s", retry)
+	}
+}
+
 func TestRewriteProseUsesRewriteModelWhilePlanStaysOnEditModel(t *testing.T) {
 	an := &capturedAnalyzer{outlineOK: true, verdicts: []analyzer.Verdict{{Accepted: true}}}
 	anSrv := an.server(t)

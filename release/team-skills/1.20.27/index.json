@@ -1,0 +1,31 @@
+{
+  "version": "1.20.27",
+  "teams": 7,
+  "skills": 11,
+  "archives": {
+    "editor-team-1.23.1.zip": "b4994f2d4608c8d92bcfc7ff0b5bb890d1624404ba1b08c4185f25d3f7162790",
+    "editor-team-1.23.1.skill": "b4994f2d4608c8d92bcfc7ff0b5bb890d1624404ba1b08c4185f25d3f7162790",
+    "research-team-1.14.1.zip": "fda0e908c7d79023b8500c29624969a2e2b94a6c95378fccce0e805b2643d4ea",
+    "research-team-1.14.1.skill": "fda0e908c7d79023b8500c29624969a2e2b94a6c95378fccce0e805b2643d4ea",
+    "svg-team-1.0.1.zip": "2280d80ca18c50fbb87cb78484c937ccf0dffea5f179b5447a7203aead5faef6",
+    "svg-team-1.0.1.skill": "2280d80ca18c50fbb87cb78484c937ccf0dffea5f179b5447a7203aead5faef6",
+    "translate-team-1.2.3.zip": "60d20dc4c1eb90e0bb957f24c616c3f37204fd2c581432003113045418c9a54d",
+    "translate-team-1.2.3.skill": "60d20dc4c1eb90e0bb957f24c616c3f37204fd2c581432003113045418c9a54d",
+    "xml-team-1.0.1.zip": "97f2180376d6c994b7ec436f388c1f0938a0a2ec4093c6335a63109d08a263f9",
+    "xml-team-1.0.1.skill": "97f2180376d6c994b7ec436f388c1f0938a0a2ec4093c6335a63109d08a263f9",
+    "job-team-1.0.2.zip": "0e61c6995eb6cdd97f6493a32f2b17ccd64e1e54e6a2c579e734d95da2ffd583",
+    "job-team-1.0.2.skill": "0e61c6995eb6cdd97f6493a32f2b17ccd64e1e54e6a2c579e734d95da2ffd583",
+    "marketing-team-1.0.1.zip": "1ed6e95b060140b55221934f0cbafe4ab38cd00c394a8e094322c6d4e4a4215a",
+    "marketing-team-1.0.1.skill": "1ed6e95b060140b55221934f0cbafe4ab38cd00c394a8e094322c6d4e4a4215a",
+    "card-shortcodes-1.0.3.zip": "f7d0b5da65b54fd684effda4aed05b718340d82b700a0563386e4399de60c291",
+    "card-shortcodes-1.0.3.skill": "f7d0b5da65b54fd684effda4aed05b718340d82b700a0563386e4399de60c291",
+    "manacost-publish-1.19.1.zip": "a9d810bc4be93944bb29a7e20c3b14ad1cee182ea6430850cc2c28a1a5ec0bd0",
+    "manacost-publish-1.19.1.skill": "a9d810bc4be93944bb29a7e20c3b14ad1cee182ea6430850cc2c28a1a5ec0bd0",
+    "article-seo-1.1.0.zip": "7aa24808589ce19752c48c050a5235b40d5a5656644948d2b3e3ca626b6cf9c7",
+    "article-seo-1.1.0.skill": "7aa24808589ce19752c48c050a5235b40d5a5656644948d2b3e3ca626b6cf9c7",
+    "guide-infographics-1.0.0.zip": "8bbb4b355d90547d0b7002951b843bd37429c24d8088b63c6f9cab5b0d1337de",
+    "guide-infographics-1.0.0.skill": "8bbb4b355d90547d0b7002951b843bd37429c24d8088b63c6f9cab5b0d1337de",
+    "manacost-team-1.20.27-plugin.zip": "404635a5c6d30cc94d717e5542825c09ad8d69536265dba9e501d8b6c97e1fd3"
+  },
+  "download_base": "https://github.com/Manacost-Labs/ManacostTeam/releases/download/v1.20.27/"
+}
