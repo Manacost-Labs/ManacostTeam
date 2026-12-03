@@ -716,9 +716,95 @@ class CommunitySourcesTest(unittest.TestCase):
             executable="/usr/bin/yt-dlp",
             runner=fake_runner,
         )
-        self.assertTrue(any(arg.startswith("ytsearchdate") for arg in seen_cmds[0]))
+        self.assertIn("--flat-playlist", seen_cmds[0])
+        self.assertTrue(
+            any("youtube.com/results?" in arg and "sp=EgIIAw" in arg for arg in seen_cmds[0])
+        )
         self.assertEqual([r["video_id"] for r in res["results"]], ["FreshVid001"])
         self.assertEqual(res["results"][0]["published_at"], "2026-12-02")
+
+    def test_youtube_web_search_parses_yt_initial_data_with_date_filter(self) -> None:
+        from datetime import datetime, timezone
+
+        initial_data = {
+            "contents": {
+                "twoColumnSearchResultsRenderer": {
+                    "primaryContents": {
+                        "sectionListRenderer": {
+                            "contents": [
+                                {
+                                    "itemSectionRenderer": {
+                                        "contents": [
+                                            {
+                                                "videoRenderer": {
+                                                    "videoId": "WebVid12345",
+                                                    "title": {"runs": [{"text": "NEW Menagerie Combo!"}]},
+                                                    "ownerText": {
+                                                        "runs": [
+                                                            {
+                                                                "text": "Shadybunny",
+                                                                "navigationEndpoint": {
+                                                                    "browseEndpoint": {
+                                                                        "browseId": "UCabcdefghijklmnopqrstuv"
+                                                                    }
+                                                                },
+                                                            }
+                                                        ]
+                                                    },
+                                                    "publishedTimeText": {"simpleText": "4h ago"},
+                                                    "viewCountText": {"simpleText": "12K views"},
+                                                    "lengthText": {"simpleText": "18:26"},
+                                                    "detailedMetadataSnippets": [
+                                                        {
+                                                            "snippetText": {
+                                                                "runs": [
+                                                                    {"text": "Season 15 Menagerie guide."}
+                                                                ]
+                                                            }
+                                                        }
+                                                    ],
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+        html_doc = f"<html><script>var ytInitialData = {json.dumps(initial_data)};</script></html>"
+        seen_urls: list[str] = []
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def read(self, _n=None):
+                return html_doc.encode("utf-8")
+
+        def fake_opener(req, timeout=15.0):
+            seen_urls.append(req.full_url)
+            return FakeResp()
+
+        res = community_sources.youtube_web_search(
+            "Hearthstone Battlegrounds",
+            limit=5,
+            timeframe="week",
+            now=datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+            opener=fake_opener,
+        )
+        self.assertIn("sp=EgIIAw", seen_urls[0])
+        self.assertEqual(res["provider"], "youtube_web")
+        self.assertEqual([r["video_id"] for r in res["results"]], ["WebVid12345"])
+        self.assertEqual(res["results"][0]["channel"], "Shadybunny")
+        self.assertEqual(res["results"][0]["published_at"], "2026-12-03T08:00:00Z")
+        self.assertEqual(res["results"][0]["duration_seconds"], 1106)
+        self.assertEqual(res["results"][0]["views"], 12000)
 
     def test_youtube_rss_search_parses_atom_and_filters_by_query_and_date(self) -> None:
         from datetime import datetime, timezone

@@ -1258,6 +1258,190 @@ def youtube_data_api_search(
     )
 
 
+YOUTUBE_WEB_SEARCH_URL = "https://www.youtube.com/results"
+YOUTUBE_SEARCH_SP: dict[str, str] = {
+    "day": "EgIIAg==",
+    "week": "EgIIAw==",
+    "month": "EgIIBA==",
+    "year": "EgIIBQ==",
+}
+YOUTUBE_CONSENT_COOKIE = (
+    "SOCS=CAISNQgDEitib3FfaWRlbnRpdHlmcm9udGVuZHVpc2VydmVyXzIwMjMwODI5LjA3X3AxGgJlbiACGgYIgJn_pwY"
+)
+
+
+def _youtube_search_url(query: str, timeframe: str = "all") -> str:
+    params: dict[str, str] = {"search_query": query}
+    sp = YOUTUBE_SEARCH_SP.get((timeframe or "all").strip().lower())
+    if sp:
+        params["sp"] = sp
+    return f"{YOUTUBE_WEB_SEARCH_URL}?{urlencode(params)}"
+
+
+def _parse_relative_published_text(
+    text: str | None, *, now: datetime | None = None
+) -> str | None:
+    """Convert YouTube relative age labels ('4h ago', 'Streamed 2d ago') to approximate UTC ISO."""
+
+    if not text:
+        return None
+    cleaned = text.replace("\xa0", " ").strip().lower()
+    match = re.search(
+        r"(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mon|month|months|y|yr|yrs|year|years)\b",
+        cleaned,
+    )
+    if not match:
+        return None
+    amount = int(match.group(1))
+    unit = match.group(2)
+    ref = now or datetime.now(timezone.utc)
+    if unit.startswith("s"):
+        dt = ref - timedelta(seconds=amount)
+    elif unit in {"m", "min", "mins", "minute", "minutes"}:
+        dt = ref - timedelta(minutes=amount)
+    elif unit.startswith("h"):
+        dt = ref - timedelta(hours=amount)
+    elif unit.startswith("d"):
+        dt = ref - timedelta(days=amount)
+    elif unit.startswith("w"):
+        dt = ref - timedelta(days=amount * 7)
+    elif unit.startswith("mo") or unit == "mon":
+        dt = ref - timedelta(days=amount * 30)
+    else:
+        dt = ref - timedelta(days=amount * 365)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _extract_yt_runs_text(node: Any) -> str:
+    if not isinstance(node, dict):
+        return ""
+    if isinstance(node.get("simpleText"), str):
+        return node["simpleText"].strip()
+    runs = node.get("runs")
+    if isinstance(runs, list):
+        return "".join(str(r.get("text") or "") for r in runs if isinstance(r, dict)).strip()
+    return ""
+
+
+def _iter_video_renderers(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        if isinstance(obj.get("videoRenderer"), dict):
+            yield obj["videoRenderer"]
+        for value in obj.values():
+            yield from _iter_video_renderers(value)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _iter_video_renderers(item)
+
+
+def youtube_web_search(
+    query: str,
+    limit: int = 20,
+    *,
+    timeframe: str = "all",
+    now: datetime | None = None,
+    opener: Callable[..., Any] = urlopen,
+) -> dict[str, Any]:
+    """Free direct YouTube search with native server-side date filters (no API key required)."""
+
+    url = _youtube_search_url(query, timeframe)
+    request = Request(
+        url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "en-US,en;q=0.9",
+            "Cookie": YOUTUBE_CONSENT_COOKIE,
+        },
+    )
+    try:
+        with opener(request, timeout=15.0) as response:
+            body = response.read(4 * 1024 * 1024).decode("utf-8", errors="ignore")
+    except HTTPError as exc:
+        raise ProviderError(
+            "youtube_web",
+            f"YouTube web search returned HTTP {exc.code}.",
+            status=exc.code,
+        ) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise ProviderError("youtube_web", "YouTube web search request failed.") from exc
+
+    marker = "var ytInitialData = "
+    idx = body.find(marker)
+    if idx == -1:
+        raise ProviderError("youtube_web", "YouTube search page did not include ytInitialData.")
+    try:
+        data, _ = json.JSONDecoder().raw_decode(body[idx + len(marker) :])
+    except json.JSONDecodeError as exc:
+        raise ProviderError("youtube_web", "Failed to decode YouTube search JSON.") from exc
+
+    results: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for renderer in _iter_video_renderers(data):
+        video_id = str(renderer.get("videoId") or "").strip()
+        if not YOUTUBE_VIDEO_ID_RE.fullmatch(video_id) or video_id in seen:
+            continue
+        seen.add(video_id)
+        title = _extract_yt_runs_text(renderer.get("title"))
+        channel = _extract_yt_runs_text(renderer.get("ownerText")) or _extract_yt_runs_text(
+            renderer.get("longBylineText")
+        )
+        channel_id: str | None = None
+        owner_runs = (renderer.get("ownerText") or {}).get("runs")
+        if isinstance(owner_runs, list) and owner_runs and isinstance(owner_runs[0], dict):
+            browse = (
+                (owner_runs[0].get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+            )
+            cid = browse.get("browseId")
+            if isinstance(cid, str) and YOUTUBE_CHANNEL_ID_RE.fullmatch(cid):
+                channel_id = cid
+        published_display = _extract_yt_runs_text(renderer.get("publishedTimeText")) or None
+        published_at = _parse_relative_published_text(published_display, now=now)
+        views_display = _extract_yt_runs_text(renderer.get("viewCountText")) or None
+        duration_display = _extract_yt_runs_text(renderer.get("lengthText")) or None
+        snippet_parts: list[str] = []
+        for item in renderer.get("detailedMetadataSnippets") or []:
+            if isinstance(item, dict):
+                txt = _extract_yt_runs_text(item.get("snippetText"))
+                if txt:
+                    snippet_parts.append(txt)
+        if not snippet_parts:
+            fallback_snip = _extract_yt_runs_text(renderer.get("descriptionSnippet"))
+            if fallback_snip:
+                snippet_parts.append(fallback_snip)
+        results.append(
+            {
+                "platform": "youtube",
+                "id": video_id,
+                "video_id": video_id,
+                "source_url": youtube_url(video_id),
+                "title": title,
+                "channel": channel,
+                "channel_id": channel_id,
+                "published_at": published_at,
+                "published_display": published_display,
+                "duration_seconds": parse_display_duration(duration_display),
+                "views": parse_display_views(views_display),
+                "snippet": " ".join(snippet_parts)[:800],
+                "retrieval": {"route": "youtube_web"},
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    return envelope(
+        "youtube_web",
+        "youtube_search",
+        {"query": query, "limit": limit, "timeframe": timeframe},
+        results,
+        warnings=[
+            "YouTube web search uses YouTube's native date filter without an API key; timestamps are derived from relative upload age.",
+        ],
+    )
+
+
 def ytdlp_youtube_search(
     query: str,
     limit: int = 12,
@@ -1268,20 +1452,25 @@ def ytdlp_youtube_search(
     runner: YtdlpRunner = _run_ytdlp,
     timeout: float = YTDLP_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
-    """Free local yt-dlp YouTube search with real upload dates and timeframe filtering."""
+    """Free local yt-dlp YouTube search with native date filter URL and flat-playlist speed."""
 
     program = executable or shutil.which("yt-dlp")
     if not program:
         raise ProviderError(YTDLP_PROVIDER, "yt-dlp is not installed or is not on PATH.")
     cutoff = timeframe_cutoff(timeframe, now=now)
-    # Over-fetch slightly when filtering by date so recent matches survive cutoff.
     fetch_count = min(25, max(limit, limit * 2 if cutoff is not None else limit))
-    prefix = "ytsearchdate" if timeframe in {"day", "week", "month"} else "ytsearch"
-    target = f"{prefix}{fetch_count}:{query}"
+    tf_key = (timeframe or "all").strip().lower()
+    if tf_key in YOUTUBE_SEARCH_SP:
+        target = _youtube_search_url(query, tf_key)
+    else:
+        target = f"ytsearch{fetch_count}:{query}"
     cmd = [
         program,
         "--ignore-config",
         "--no-warnings",
+        "--flat-playlist",
+        "--playlist-end",
+        str(fetch_count),
         "--skip-download",
         "--dump-json",
         target,
@@ -1344,7 +1533,7 @@ def ytdlp_youtube_search(
         {"query": query, "limit": limit, "timeframe": timeframe},
         results,
         warnings=[
-            "yt-dlp search is a free local route with exact upload dates; verify gameplay patch separately.",
+            "yt-dlp search is a free local route with native YouTube date filtering; verify gameplay patch separately.",
         ],
     )
 
@@ -1563,11 +1752,13 @@ def youtube_search_dispatch(
     timeframe: str = "all",
     route: str = "auto",
 ) -> dict[str, Any]:
-    """Pick the best freshness-capable YouTube search route."""
+    """Pick the best freshness-capable YouTube search route (works without any API key)."""
 
     selected = (route or "auto").strip().lower()
     if selected == "api":
         return youtube_data_api_search(query, limit, timeframe=timeframe)
+    if selected == "web":
+        return youtube_web_search(query, limit, timeframe=timeframe)
     if selected == "ytdlp":
         return ytdlp_youtube_search(query, limit, timeframe=timeframe)
     if selected == "rss":
@@ -1576,43 +1767,59 @@ def youtube_search_dispatch(
         payload = transcriptapi_get_json("/search", {"q": query, "limit": limit})
         return normalize_youtube_search(payload, query, limit)
 
-    # Auto mode: when timeframe is constrained, prefer date-aware routes first.
+    # Auto mode:
+    # 1) Optional YouTube Data API v3 (only if user configured YOUTUBE_API_KEY)
+    # 2) Free direct YouTube web search with native server-side date filter (sp=)
+    # 3) Free local yt-dlp flat-playlist search (uses same sp= URL)
+    # 4) Free RSS search across 23 registered Hearthstone channels (exact timestamps)
+    # 5) Undated TranscriptAPI fallback only if all free routes fail/return empty
     errors: list[str] = []
     if os.environ.get(YOUTUBE_API_KEY_ENV, "").strip():
         try:
-            return youtube_data_api_search(query, limit, timeframe=timeframe)
+            res = youtube_data_api_search(query, limit, timeframe=timeframe)
+            if res.get("results"):
+                return res
         except ProviderError as exc:
             errors.append(str(exc))
 
-    if timeframe != "all":
-        if shutil.which("yt-dlp"):
-            try:
-                res = ytdlp_youtube_search(query, limit, timeframe=timeframe)
-                if res.get("results"):
-                    return res
-            except ProviderError as exc:
-                errors.append(str(exc))
+    try:
+        web_res = youtube_web_search(query, limit, timeframe=timeframe)
+        if web_res.get("results"):
+            return web_res
+    except ProviderError as exc:
+        errors.append(str(exc))
+
+    if shutil.which("yt-dlp"):
         try:
-            rss_res = youtube_rss_search(query, timeframe=timeframe, limit=limit)
-            if rss_res.get("results"):
-                return rss_res
+            ytdlp_res = ytdlp_youtube_search(query, limit, timeframe=timeframe)
+            if ytdlp_res.get("results"):
+                return ytdlp_res
         except ProviderError as exc:
             errors.append(str(exc))
-        if os.environ.get(TRANSCRIPTAPI_KEY_ENV, "").strip():
-            payload = transcriptapi_get_json("/search", {"q": query, "limit": limit})
-            out = normalize_youtube_search(payload, query, limit)
-            out["warnings"].append(
-                f"Fresh YouTube routes returned no matches for timeframe={timeframe}; fell back to undated TranscriptAPI search."
-            )
-            return out
-        return rss_res
+
+    rss_res: dict[str, Any] | None = None
+    try:
+        rss_res = youtube_rss_search(query, timeframe=timeframe, limit=limit)
+        if rss_res.get("results"):
+            return rss_res
+    except ProviderError as exc:
+        errors.append(str(exc))
 
     if os.environ.get(TRANSCRIPTAPI_KEY_ENV, "").strip():
         payload = transcriptapi_get_json("/search", {"q": query, "limit": limit})
-        return normalize_youtube_search(payload, query, limit)
-    if shutil.which("yt-dlp"):
-        return ytdlp_youtube_search(query, limit, timeframe=timeframe)
-    return youtube_rss_search(query, timeframe=timeframe, limit=limit)
+        out = normalize_youtube_search(payload, query, limit)
+        if timeframe != "all":
+            out["warnings"].append(
+                f"Free YouTube routes returned no matches for timeframe={timeframe}; fell back to undated TranscriptAPI search."
+            )
+        return out
+
+    if rss_res is not None:
+        return rss_res
+    raise ProviderError(
+        "youtube_web",
+        "; ".join(errors) if errors else "All YouTube search routes failed.",
+    )
 
 
 def load_default_telegram_channels() -> list[str]:
@@ -2484,6 +2691,11 @@ def doctor() -> dict[str, Any]:
             "credential_required": False,
             "media_downloaded": False,
         },
+        "youtube_web": {
+            "role": "free_primary_search_with_date_filter",
+            "credential_required": False,
+            "available": True,
+        },
         "youtube_data_api": {
             "role": "optional_fresh_youtube_search",
             "credential_env": YOUTUBE_API_KEY_ENV,
@@ -2580,7 +2792,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     youtube_search = subparsers.add_parser(
         "youtube-search",
-        help="Search public YouTube videos with optional timeframe filtering (Data API, yt-dlp, RSS, or TranscriptAPI).",
+        help="Search public YouTube videos with optional timeframe filtering (free web/yt-dlp/RSS, optional Data API or TranscriptAPI).",
     )
     youtube_search.add_argument("--query", required=True)
     youtube_search.add_argument("--limit", type=youtube_limit, default=20)
@@ -2591,7 +2803,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     youtube_search.add_argument(
         "--route",
-        choices=("auto", "api", "ytdlp", "rss", "transcriptapi"),
+        choices=("auto", "web", "ytdlp", "rss", "api", "transcriptapi"),
         default="auto",
     )
 

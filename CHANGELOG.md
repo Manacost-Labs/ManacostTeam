@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [1.20.28] — 2026-12-03
+
+- `research`: добавлен бесплатный прямой веб-поиск по YouTube (`youtube_web_search`, `route=web`, основной маршрут в `auto` без `YOUTUBE_API_KEY`) через нативные серверные фильтры дат YouTube (`sp=EgIIAg==/Aw==/BA==/BQ==`) и `ytInitialData`; исправлен `ytdlp_youtube_search` (переведён с невалидной схемы `ytsearchdate` на URL поиска с `--flat-playlist --playlist-end`), сохранены фолбэки `youtube-rss-search` и `TranscriptAPI`. Подготовлены пакеты 1.20.28: research-team 1.14.2, manacost-publish 1.19.2.
+
 ## [1.20.27] — 2026-12-03
 
 - `research`: поиск роликов на YouTube получил фильтрацию по дате (`--timeframe day|week|month|year|all`) и бесплатные маршруты с точными датами публикации — YouTube Data API v3 (`YOUTUBE_API_KEY`), локальный `yt-dlp` (`ytsearchdate`, добавлен в `research/Dockerfile`) и бесплатный RSS-поиск по 23+ проверенным HS-каналам (`youtube-rss-search`). Добавлен прямой поиск по публичным русским Telegram-каналам (`telegram-search`, `t.me/s/<channel>?q=`); все маршруты открыты через `source_gateway.py`.

@@ -122,7 +122,7 @@
       "name": "research-team",
       "team": "ResearchTeam",
       "module": "research",
-      "version": "1.14.1",
+      "version": "1.14.2",
       "source": "teams/research-team",
       "resources": [
         {
@@ -349,7 +349,7 @@
       "name": "manacost-publish",
       "team": "EditorTeam",
       "module": "editor",
-      "version": "1.19.1",
+      "version": "1.19.2",
       "source": "teams/manacost-publish",
       "resources": [
         {
@@ -556,5 +556,5 @@
       ]
     }
   ],
-  "release_version": "1.20.27"
+  "release_version": "1.20.28"
 }
