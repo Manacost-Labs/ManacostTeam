@@ -18,10 +18,11 @@ class TeamPackageTests(unittest.TestCase):
         import build_team_skills as builder
 
         entries = builder.load_registry(ROOT)
-        self.assertEqual(len(entries), 10)
+        self.assertEqual(len(entries), 11)
         self.assertEqual(len({entry["team"] for entry in entries}), 7)
         self.assertIn("card-shortcodes", {entry["name"] for entry in entries})
         self.assertIn("article-seo", {entry["name"] for entry in entries})
+        self.assertIn("guide-infographics", {entry["name"] for entry in entries})
         self.assertIn("manacost-publish", {entry["name"] for entry in entries})
 
     def test_zip_is_reproducible_and_rejects_unsafe_resources(self):
@@ -243,7 +244,7 @@ with tempfile.TemporaryDirectory() as temporary:
             (plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
         )
         self.assertEqual(portable["name"], claude["name"])
-        self.assertEqual(len(list((plugin / "skills").glob("*/SKILL.md"))), 10)
+        self.assertEqual(len(list((plugin / "skills").glob("*/SKILL.md"))), 11)
 
     def test_editor_config_and_audit_work_without_repository_or_installed_dependencies(
         self,
@@ -694,6 +695,91 @@ with tempfile.TemporaryDirectory() as temporary:
             "Масса урона за один ход — гайд на Берн Мага от TrueBench",
         )
         self.assertEqual(process.stdout.strip(), "557")
+
+    def test_guide_infographics_helper_runs_from_package_without_site_packages(self):
+        skill = self.unpacked / "guide-infographics"
+        art_dir = self.root / "guide-infographics-art"
+        art_dir.mkdir(exist_ok=True)
+        # Tiny valid 1x1 PNG used as synthetic card art so the test stays 100% offline.
+        tiny_png = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+            b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        for cid in ("ULD_003", "TLC_451", "LOE_011"):
+            (art_dir / f"{cid}.png").write_bytes(tiny_png)
+        spec_path = self.root / "guide-mulligan.json"
+        spec_path.write_text(
+            json.dumps(
+                {
+                    "type": "mulligan",
+                    "class": "warlock",
+                    "title": "Муллиган Рено Чернокнижника",
+                    "subtitle": "Тестовый офлайн прогон из распакованного ZIP",
+                    "ribbons": [{"label": "ВСЕГДА ОСТАВЛЯЕМ", "start_col": 0}],
+                    "top_cards": [
+                        {
+                            "card_id": "ULD_003",
+                            "cost": "2",
+                            "badge": "№1",
+                            "highlight": "gold",
+                            "name": ["Зефрис", "Великий"],
+                            "desc": ["Идеальный ответ."],
+                        },
+                        {
+                            "card_id": "TLC_451",
+                            "cost": "0",
+                            "badge": "№2",
+                            "highlight": "gold",
+                            "name": ["Проклятые", "катакомбы"],
+                            "desc": ["Раскопка из колоды."],
+                        },
+                    ],
+                    "bottom_ribbon": "ДОРОГИЕ КАРТЫ",
+                    "bottom_cards": [
+                        {
+                            "card_id": "LOE_011",
+                            "cost": "6",
+                            "tag": "ПРОТИВ АГРО",
+                            "tone": "accent",
+                            "name": "Рено Джексон",
+                            "desc": ["При нормальной ранней руке."],
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        out_svg = self.root / "guide-mulligan.svg"
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                str(skill / "scripts/make_infographic.py"),
+                str(spec_path),
+                "-o",
+                str(out_svg),
+                "--art-dir",
+                str(art_dir),
+                "--no-fetch",
+                "--validate",
+            ],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        report = json.loads(process.stdout)
+        self.assertEqual(report["width"], 920)
+        self.assertTrue(report["validated"])
+        svg_text = out_svg.read_text(encoding="utf-8")
+        self.assertIn("data:image/png;base64,", svg_text)
+        self.assertIn("#3B1E4A", svg_text)
 
     def test_xml_runtime_contains_build_configs_lockfile_and_source_entrypoints(self):
         runtime = self.unpacked / "xml-team/runtime"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "guide-infographics"
+  short_description: "Чистые редакционные SVG-инфографики к гайдам Hearthstone без пергамента"
+  default_prompt: "Use $guide-infographics to complete this task."

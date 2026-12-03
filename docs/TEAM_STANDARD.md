@@ -66,7 +66,8 @@ python tools/publish_team_skills.py release --execute  # GitHub Release v<вер
 | JobTeam | job-team-1.0.1 | /job-team |
 | MarketingTeam | marketing-team-1.0.1 | /marketing-team |
 | Подсветка карт | card-shortcodes-1.0.3 | /card-shortcodes |
-| SEO к статье | article-seo-1.0.0 | /article-seo |
+| SEO к статье | article-seo-1.1.0 | /article-seo |
+| Инфографика гайдов (без пергамента) | guide-infographics-1.0.0 | /guide-infographics |
 
 **Claude web:** загрузите отдельный ZIP в Customize → Skills при включённом Code execution. Доступность меню зависит от настроек аккаунта/организации. [Официальная инструкция](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
 

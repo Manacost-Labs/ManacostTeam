@@ -497,7 +497,64 @@
       "version": "1.1.0",
       "source": "teams/article-seo",
       "resources": []
+    },
+    {
+      "name": "guide-infographics",
+      "team": "SVGTeam",
+      "module": "svg",
+      "version": "1.0.0",
+      "source": "teams/guide-infographics",
+      "resources": [
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-deathknight.png",
+          "destination": "assets/class-deathknight.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-demonhunter.png",
+          "destination": "assets/class-demonhunter.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-druid.png",
+          "destination": "assets/class-druid.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-hunter.png",
+          "destination": "assets/class-hunter.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-mage.png",
+          "destination": "assets/class-mage.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-paladin.png",
+          "destination": "assets/class-paladin.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-priest.png",
+          "destination": "assets/class-priest.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-rogue.png",
+          "destination": "assets/class-rogue.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-shaman.png",
+          "destination": "assets/class-shaman.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-warlock.png",
+          "destination": "assets/class-warlock.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/class-warrior.png",
+          "destination": "assets/class-warrior.png"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/mana.png",
+          "destination": "assets/mana.png"
+        }
+      ]
     }
   ],
-  "release_version": "1.20.25"
+  "release_version": "1.20.26"
 }
