@@ -4,7 +4,7 @@
   "summary": {
     "error": 0,
     "likely": 3,
-    "review": 0,
+    "review": 2,
     "info": 0
   },
   "metrics": {
@@ -53,6 +53,30 @@
       "meta": {
         "corpus_share": null
       }
+    },
+    {
+      "id": "style.em_dash",
+      "analyzer": "bg_mechanics_gate",
+      "category": "style",
+      "severity": "review",
+      "message": "Длинное тире в теле текста даёт «нейросетевой» ритм: перестройте фразу через двоеточие, запятую, скобки или новое предложение.",
+      "confidence": 0.75,
+      "evidence": "—",
+      "suggestion": "двоеточие, запятая или отдельное предложение",
+      "line": 2,
+      "profile": "battlegrounds-guide"
+    },
+    {
+      "id": "style.em_dash",
+      "analyzer": "bg_mechanics_gate",
+      "category": "style",
+      "severity": "review",
+      "message": "Длинное тире в теле текста даёт «нейросетевой» ритм: перестройте фразу через двоеточие, запятую, скобки или новое предложение.",
+      "confidence": 0.75,
+      "evidence": "—",
+      "suggestion": "двоеточие, запятая или отдельное предложение",
+      "line": 5,
+      "profile": "battlegrounds-guide"
     }
   ],
   "analyzers_skipped": [],
