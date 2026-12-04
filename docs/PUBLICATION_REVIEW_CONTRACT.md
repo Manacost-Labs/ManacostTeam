@@ -189,6 +189,57 @@ V1 не требует новые strengths/paragraph_functions/reader_check/who
 артефакты, не поля, которые модель проставляет за редактора.
 
 
+## Reader review
+
+Третий независимый отзыв, стадия `reader_review` (роль
+`independent_reader_reviewer`), идёт после `literary_review` и до export.
+Порядок native v4: sources → research → draft → deletion_pass → fact_review →
+literary_review → reader_review → export. Reviewer — отдельный изолированный
+субагент без истории авторского окна. `next` даёт ему только текущий candidate
+(`inputs.draft`), brief, профиль и `reader_question` плана как описание
+аудитории; handoff, источники, keep_spans и отчёты других reviewer не передаются.
+Он читает статью как игрок целевой аудитории и не правит её.
+
+```json
+{
+  "article_sha256": "хеш текущего текста",
+  "handoff_sha256": "хеш текущего handoff",
+  "status": "pass",
+  "reader_checks": [
+    {"id": "reread", "status": "clear", "quote": "точная цитата", "reason": "что проверено"}
+  ]
+}
+```
+
+`reader_checks` содержит ровно одну строку `{id,status,quote,reason}` на каждый
+вопрос. Статус — `clear`, `issue`, `unverified`; quote — непустая точная цитата
+текущей статьи (в том числе для clear), reason объясняет реальный охват проверки.
+
+| id | Вопрос читателя |
+| --- | --- |
+| reread | Где пришлось перечитать фразу или абзац, чтобы понять смысл? |
+| contradiction | Есть ли противоречие внутри блока или между разделами («отдача на 6-й таверне» рядом с «быстрым темпом»)? |
+| who_does_what | Ясно ли, кто выполняет действие и над чем (вы, соперник, существо, расстановка стола)? |
+| name_pile | Нет ли нагромождения названий карт в одной фразе без объяснения, что делает каждая? |
+| ambiguous_reference | Однозначны ли местоимения и отсылки вроде «этот эффект»? |
+| missing_conclusion | Если статья сравнивает варианты, есть ли вывод или рекомендация, что выбрать? |
+| unexplained_claim | Есть ли утверждение или совет без понятной игроку причины? |
+
+`article_sha256`/`handoff_sha256` считаются по тем же правилам, что у factual и
+literary. Любой `issue` или `unverified` (как и status не pass, пропущенный
+вопрос, цитата вне статьи) блокирует export так же, как отрицательный
+литературный отзыв: отчёт сохраняется в истории, next выдаёт repair-черновик,
+после revise все три отзыва выполняются заново. Действует тот же бюджет: одна
+`--retry-review` перепроверка отчёта на версию текста и не более двух ревизий.
+revise, feedback, новый context и сброс review_retries очищают reader_review
+вместе с fact_review и literary_review. Export повторно проверяет reader_checks.
+
+Совместимость: state.json без reader_review читается. Если run уже прошёл
+literary_review (stage=ready), следующий шаг — reader_review, а не export;
+review_retries без ключа reader_review получает 0. Сохранённые receipts не
+переписываются. Цитаты привязывают ответ к тексту, но не доказывают правоту
+читателя; автор не объявляет статью готовой к публикации вместо этого отзыва.
+
 ## Native v4: вычёркивание и рубрика владельца
 
 Между draft и fact_review обязателен deletion_pass: точные удаления с причинами

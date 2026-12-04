@@ -10,7 +10,7 @@ import pytest
 from test_article_structure import article_plan
 from test_deck_guide import deck_plan
 from test_owner_review import rubric
-from test_publication_run import TEXT, complete_deletion, handoff, reviews, write
+from test_publication_run import TEXT, complete_deletion, handoff, pass_reader, reviews, write
 
 from editorteam.article_structure import (
     ADVICE_FORMS,
@@ -414,7 +414,8 @@ def test_native_bg_tierlist_needs_fourteen_rows_before_export(tmp_path):
         artifact=write(tmp_path, "new.json", literary),
         retry_review=True,
     )
-    assert not state["blocked"] and state["stage"] == "ready"
+    assert not state["blocked"] and state["stage"] == "reader_review"
+    assert pass_reader(run, tmp_path)["stage"] == "ready"
     export(run, output=tmp_path / "final.md")
 
 
@@ -429,7 +430,8 @@ def test_native_bg_guide_needs_thirteen_rows(tmp_path):
     assert len(categories) == 13 and categories[-3:] == list(BG_GUIDE_CATEGORIES)
     literary["owner_checks"] = genre_rubric(TEXT, BG_GUIDE_CATEGORIES)
     state = submit(run, stage="literary_review", artifact=write(tmp_path, "lit.json", literary))
-    assert not state["blocked"] and state["stage"] == "ready"
+    assert not state["blocked"] and state["stage"] == "reader_review"
+    assert pass_reader(run, tmp_path)["stage"] == "ready"
     export(run, output=tmp_path / "final.md")
 
 
@@ -446,4 +448,4 @@ def test_tierlist_profile_without_plan_genre_gets_guidance_but_keeps_ten_rows(tm
     submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
     assert next_task(run)["owner_review_assignment"]["categories"] == list(CATEGORIES)
     state = submit(run, stage="literary_review", artifact=write(tmp_path, "lit.json", literary))
-    assert not state["blocked"] and state["stage"] == "ready"
+    assert not state["blocked"] and state["stage"] == "reader_review"

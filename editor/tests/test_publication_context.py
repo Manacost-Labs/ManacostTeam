@@ -5,7 +5,7 @@ import json
 
 import pytest
 from test_article_structure import article_plan
-from test_publication_run import TEXT, complete_deletion, prepared, reviews, write
+from test_publication_run import TEXT, complete_deletion, pass_reader, prepared, reviews, write
 
 from editorteam import publication_run as run_api
 
@@ -108,6 +108,7 @@ def test_context_change_invalidates_reviews_and_old_hashes(tmp_path):
     fact, literary = bind_reports(run)
     run_api.submit(run, stage="fact_review", artifact=write(tmp_path, "f.json", fact))
     run_api.submit(run, stage="literary_review", artifact=write(tmp_path, "l.json", literary))
+    pass_reader(run, tmp_path)
     run_api.export(run, output=tmp_path / "before.md")
     updated = context_file(
         tmp_path, requirements=[{"id": "plain", "instruction": "Сохрани условие и исключение."}]
@@ -116,8 +117,10 @@ def test_context_change_invalidates_reviews_and_old_hashes(tmp_path):
     state = run_api.status(run)
     assert state["stage"] == "deletion_pass" and state["export"] is None
     assert "literary_review" not in state["artifacts"]
+    assert "reader_review" not in state["artifacts"]
+    assert state["review_retries"]["reader_review"] == 0
     assert (tmp_path / "before.md").exists()
-    with pytest.raises(ValueError, match="both reviews"):
+    with pytest.raises(ValueError, match="independent reviews"):
         run_api.export(run, output=tmp_path / "after.md")
     complete_deletion(run)
     result = run_api.submit(run, stage="fact_review", artifact=write(tmp_path, "stale.json", fact))
@@ -260,9 +263,8 @@ def test_export_revalidates_context_checks_after_receipt_tampering(tmp_path):
     run = prepared(tmp_path)
     fact, literary = reviews(run)
     run_api.submit(run, stage="fact_review", artifact=write(tmp_path, "f.json", fact))
-    state = run_api.submit(
-        run, stage="literary_review", artifact=write(tmp_path, "l.json", literary)
-    )
+    run_api.submit(run, stage="literary_review", artifact=write(tmp_path, "l.json", literary))
+    state = pass_reader(run, tmp_path)
     receipt = state["artifacts"]["literary_review"]
     literary["requirement_checks"] = []
     path = write(run, receipt["path"], literary)

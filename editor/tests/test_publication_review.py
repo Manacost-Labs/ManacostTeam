@@ -11,6 +11,7 @@ from editorteam.publication_review import (
     validate_factual,
     validate_handoff,
     validate_literary,
+    validate_reader,
     validate_reviews,
 )
 
@@ -456,3 +457,53 @@ def test_shortcode_markup_and_update_date_are_not_numeric_claims(bundle):
     for extra in (" [Патч 41] 95% побед.", " Через 3 хода.", " Патч 37.0.4."):
         errors = _rehash(h, text + panel + extra, fact)
         assert any("new number" in error for error in errors)
+
+
+def _reader(text):
+    from editorteam.publication_review import READER_QUESTIONS
+
+    return {
+        "article_sha256": article_hash(text),
+        "handoff_sha256": "x" * 64,
+        "status": "pass",
+        "reader_checks": [
+            {"id": key, "status": "clear", "quote": text[:20], "reason": "Проверено при чтении."}
+            for key, _ in READER_QUESTIONS
+        ],
+    }
+
+
+def test_reader_review_requires_every_question_with_exact_quote(bundle):
+    _, text, _, _ = bundle
+    report = _reader(text)
+    assert validate_reader(text, report) == []
+    missing = deepcopy(report)
+    missing["reader_checks"].pop()
+    assert any("missing question" in e for e in validate_reader(text, missing))
+    fake = deepcopy(report)
+    fake["reader_checks"][0]["quote"] = "Цитаты нет в статье"
+    assert any("exact nonempty candidate quote" in e for e in validate_reader(text, fake))
+    empty = deepcopy(report)
+    empty["reader_checks"][1]["reason"] = " "
+    assert any("concrete reason" in e for e in validate_reader(text, empty))
+    duplicate = deepcopy(report)
+    duplicate["reader_checks"].append(deepcopy(report["reader_checks"][0]))
+    assert any("duplicate" in e for e in validate_reader(text, duplicate))
+    stale = {**report, "article_sha256": "0" * 64}
+    assert any("hash mismatch" in e for e in validate_reader(text, stale))
+
+
+@pytest.mark.parametrize("status", ["issue", "unverified"])
+def test_reader_issue_blocks_even_with_pass_status(bundle, status):
+    _, text, _, _ = bundle
+    report = _reader(text)
+    row = next(r for r in report["reader_checks"] if r["id"] == "missing_conclusion")
+    row["status"] = status
+    errors = validate_reader(text, report)
+    assert any("reader_checks/missing_conclusion: repair required" in e for e in errors)
+
+
+@pytest.mark.parametrize("bad", [None, [], {"reader_checks": "bad"}])
+def test_malformed_reader_report_returns_errors(bundle, bad):
+    _, text, _, _ = bundle
+    assert validate_reader(text, bad)

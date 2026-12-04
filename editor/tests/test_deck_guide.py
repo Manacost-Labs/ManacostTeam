@@ -8,7 +8,7 @@ import hashlib
 import pytest
 from test_article_structure import article_plan, structure_assessment
 from test_owner_review import rubric
-from test_publication_run import TEXT, complete_deletion, handoff, reviews, write
+from test_publication_run import TEXT, complete_deletion, handoff, pass_reader, reviews, write
 
 from editorteam import owner_checks as O
 from editorteam.article_structure import (
@@ -352,7 +352,8 @@ def test_native_deck_guide_needs_the_three_extra_rows_before_export(tmp_path):
         artifact=write(tmp_path, "new.json", literary),
         retry_review=True,
     )
-    assert not state["blocked"] and state["stage"] == "ready"
+    assert not state["blocked"] and state["stage"] == "reader_review"
+    assert pass_reader(run, tmp_path)["stage"] == "ready"
     export(run, output=tmp_path / "final.md")
 
 

@@ -17,7 +17,17 @@ from urllib.parse import urlsplit, urlunsplit
 
 from .editorial_lab import canonical_url
 
-STAGES = ("sources", "research", "draft", "deletion_pass", "fact_review", "literary_review")
+STAGES = (
+    "sources",
+    "research",
+    "draft",
+    "deletion_pass",
+    "fact_review",
+    "literary_review",
+    "reader_review",
+)
+# Независимые отзывы: отрицательный вердикт ведёт к revise, одна перепроверка отчёта.
+REVIEW_STAGES = ("fact_review", "literary_review", "reader_review")
 ROLES = {
     "sources": "source_researcher",
     "research": "research_editor",
@@ -25,6 +35,7 @@ ROLES = {
     "deletion_pass": "deletion_editor",
     "fact_review": "independent_fact_reviewer",
     "literary_review": "independent_literary_reviewer",
+    "reader_review": "independent_reader_reviewer",
     "ready": "publication_editor",
 }
 INSTRUCTIONS = {
@@ -106,7 +117,19 @@ INSTRUCTIONS = {
     "Не требуй переписывания ради изменения; unchanged — допустимый результат. "
     "Дай literary JSON с article_sha256/handoff_sha256 и четырьмя dimensions. "
     "Не выдавай непроведённую проверку за pass.",
-    "ready": "Обе проверки прошли для этой версии статьи. Выполни export в новый final.md. "
+    "reader_review": "Независимо прочитай статью целиком как игрок целевой аудитории из "
+    "reader_review_assignment.audience. Ты не автор и не редактор: у тебя нет истории авторского окна, "
+    "источников, handoff и вердиктов других проверок; не исправляй текст. Ответь на каждый вопрос "
+    "reader_review_assignment.questions строкой {id,status:clear|issue|unverified,quote,reason}. "
+    "quote — непустая точная цитата текущей статьи: для issue — место, которое пришлось перечитать или "
+    "которое мешает понять; для clear — фрагмент, по которому проверен вопрос, и reason объясняет охват "
+    "проверки. Отмечай issue, если пришлось перечитывать фразу, неясно, кто что делает, блок спорит сам с "
+    "собой, в одной фразе свалены названия карт без объяснения, местоимение или «этот эффект» читается "
+    "двояко, статья сравнивает варианты без вывода, что выбрать, или совет не объясняет причину. "
+    "Верни JSON {article_sha256,handoff_sha256,status,reader_checks}; status=pass только без issue и "
+    "unverified, иначе repair. Не выдавай непроведённую проверку за pass.",
+    "ready": "Все независимые проверки (фактическая, литературная, читательская) прошли для этой "
+    "версии статьи. Выполни export в новый final.md. "
     "Готовность здесь относится к локальным проверкам; публикация на сайте выполняется отдельно.",
 }
 # Правка существующего текста (repair после отказа ревью, продолжение исследования):
@@ -444,6 +467,10 @@ def _load(run: Path) -> dict:
     return state
 
 
+def _fresh_retries() -> dict:
+    return dict.fromkeys(REVIEW_STAGES, 0)
+
+
 def _validate_state(state: dict) -> None:
     """Reject malformed control data before accessing paths or stage artifacts."""
     if (
@@ -481,6 +508,14 @@ def _validate_state(state: dict) -> None:
     for stage, receipt in state["artifacts"].items():
         if stage not in STAGES or not isinstance(receipt, dict) or receipt not in state["history"]:
             raise ValueError("malformed publication state artifacts")
+    # Runs до читательской проверки: пройденный literary_review без reader_review
+    # ведёт к reader_review, а не к export. Сохранённые receipts не меняются.
+    if (
+        state["stage"] == "ready"
+        and "literary_review" in state["artifacts"]
+        and "reader_review" not in state["artifacts"]
+    ):
+        state["stage"] = "reader_review"
     index = STAGES.index(state["stage"]) if state["stage"] in STAGES else len(STAGES)
     if any(
         stage not in state["artifacts"] or not state["artifacts"][stage]["accepted"]
@@ -493,7 +528,7 @@ def _validate_state(state: dict) -> None:
     blocked = state["blocked"]
     if blocked is not None and (
         not isinstance(blocked, dict)
-        or blocked.get("stage") not in ("fact_review", "literary_review")
+        or blocked.get("stage") not in REVIEW_STAGES
         or blocked["stage"] != state["stage"]
         or blocked["stage"] not in state["artifacts"]
         or state["artifacts"][blocked["stage"]]["accepted"]
@@ -502,14 +537,20 @@ def _validate_state(state: dict) -> None:
         raise ValueError("publication state blocked stage inconsistent")
     if state["stage"] in state["artifacts"] and blocked is None:
         raise ValueError("publication state current stage already has an artifact")
-    state.setdefault("review_retries", {"fact_review": 0, "literary_review": 0})
+    state.setdefault("review_retries", _fresh_retries())
+    if isinstance(state["review_retries"], dict) and set(state["review_retries"]) == {
+        "fact_review",
+        "literary_review",
+    }:
+        # Старый state без читательской проверки: её бюджет ещё не расходовался.
+        state["review_retries"]["reader_review"] = 0
     if (
         not isinstance(state["review_retries"], dict)
-        or set(state["review_retries"]) != {"fact_review", "literary_review"}
+        or set(state["review_retries"]) != set(REVIEW_STAGES)
         or any(
             type(state["review_retries"].get(stage)) is not int
             or not 0 <= state["review_retries"][stage] <= 1
-            for stage in ("fact_review", "literary_review")
+            for stage in REVIEW_STAGES
         )
     ):
         raise ValueError("malformed publication state review retries")
@@ -552,7 +593,7 @@ def init_run(run: Path, *, brief: str, patch: str, profile: str, shortcodes: str
         "blocked": None,
         "export": None,
         "export_history": [],
-        "review_retries": {"fact_review": 0, "literary_review": 0},
+        "review_retries": _fresh_retries(),
     }
     _atomic_json(run / "state.json", state)
     return state
@@ -586,11 +627,11 @@ def configure_context(run: Path, *, artifact: Path) -> dict:
             handle.write(data)
         history.append({"path": relative, "sha256": _hash(data)})
         if "draft" in state["artifacts"]:
-            for stage in ("deletion_pass", "fact_review", "literary_review"):
+            for stage in ("deletion_pass", *REVIEW_STAGES):
                 state["artifacts"].pop(stage, None)
             state["stage"], state["blocked"], state["export"] = "deletion_pass", None, None
             state["export_status"] = "not_exported"
-            state["review_retries"] = {"fact_review": 0, "literary_review": 0}
+            state["review_retries"] = _fresh_retries()
         _atomic_json(run / "state.json", state)
         return state
 
@@ -936,6 +977,58 @@ def _language_examples(bank: Path, query: dict) -> dict:
     }
 
 
+def _reader_task(run: Path, state: dict) -> dict:
+    """Задание читателю: только текст статьи и описание аудитории.
+
+    Без handoff, источников, keep_spans и отчётов других reviewer: читатель
+    оценивает понятность текста, а не его доказательность.
+    """
+    from .publication_review import READER_QUESTIONS, article_hash, handoff_hash
+
+    context = _author_context(run, state)
+    plan = context[0].get("article_plan") if context else None
+    plan = plan if isinstance(plan, dict) else {}
+    task = {
+        "stage": "reader_review",
+        "role": ROLES["reader_review"],
+        "instructions": INSTRUCTIONS["reader_review"],
+        "brief": state["brief"],
+        "patch": state["patch"],
+        "profile": state["profile"],
+        "shortcodes": state["shortcodes"],
+        "inputs": {"draft": str(_confined(run, state["artifacts"]["draft"]["path"]).resolve())},
+        "repair": None,
+        "review_contract_version": state.get("review_contract_version", 1),
+        "repairs_remaining": 2 - state["draft_revisions"],
+        "review_retries_remaining": {
+            stage: 1 - used for stage, used in state["review_retries"].items()
+        },
+        "article_sha256": article_hash(_data(run, state, "draft").decode("utf-8")),
+        "handoff_sha256": handoff_hash(_json(_data(run, state, "research"))),
+        "context_status": "configured" if context else "missing",
+        "reader_review_assignment": {
+            "audience": {
+                "brief": state["brief"],
+                "profile": state["profile"],
+                **(
+                    {"reader_question": plan["reader_question"]}
+                    if isinstance(plan.get("reader_question"), str)
+                    else {}
+                ),
+            },
+            "questions": [{"id": key, "question": text} for key, text in READER_QUESTIONS],
+            "row_schema": "{id,status:clear|issue|unverified,quote,reason}; одна строка на каждый id; "
+            "quote — непустая точная цитата текущей статьи, в том числе для clear.",
+            "verdict": "issue и unverified блокируют export и ведут к revise; status=pass только без них.",
+            "limitation": "Цитаты привязывают ответ к тексту, но не доказывают правоту читателя.",
+        },
+    }
+    if state.get("review_contract_version", 1) < 4:
+        task["publication_ready"] = False
+        task["current_review_required"] = True
+    return task
+
+
 def next_task(
     run: Path,
     *,
@@ -949,6 +1042,12 @@ def next_task(
     run = Path(run)
     state = _load(run)
     stage = "draft" if state["blocked"] else state["stage"]
+    if stage == "reader_review":
+        if example_bank is not None:
+            raise ValueError("language examples are available only for the draft author task")
+        if game is not None or editorial_mode is not None or editorial_function is not None:
+            raise ValueError("game/editorial-mode require an explicit example-bank")
+        return _reader_task(run, state)
     # Первичный черновик получает voice_packet; repair после отказа ревью — полный набор.
     initial_draft = stage == "draft" and not state["blocked"]
     task = {
@@ -986,7 +1085,7 @@ def next_task(
             " Продолжи исследование по continuation.questions. Сохранённый черновик — контекст, "
             "не доказательство. Прочитай прежние sources, выполни адресный поиск и добавь полные "
             "новые материалы к прежним snapshots; не подменяй их. Снова собери handoff, обнови "
-            "черновик и получи обе независимые проверки. Прежние reviews не дают допуска."
+            "черновик и получи все независимые проверки. Прежние reviews не дают допуска."
         )
     if state.get("review_contract_version", 1) >= 3 and not initial_draft:
         from .editorial_practices import prepare
@@ -1115,7 +1214,7 @@ def next_task(
             "Новый отчёт передай submit --retry-review для того же этапа.",
         }
         task["instructions"] += (
-            " Исправь замечания отчёта и выполни revise; обе проверки повторяются."
+            " Исправь замечания отчёта и выполни revise; все независимые проверки повторяются."
         )
         if state["draft_revisions"] >= 2 and not retries_remaining:
             task["stage"], task["role"] = "blocked", "publication_editor"
@@ -1128,7 +1227,7 @@ def next_task(
         task["instructions"] += (
             " Исторические reviews доступны для просмотра, но не разрешают новый export. "
             "Создайте текущий native run из сохранённых sources, handoff и draft и выполните "
-            "полные независимые factual/literary reviews; исходный run и его историю сохраните."
+            "полные независимые factual/literary/reader reviews; исходный run и его историю сохраните."
         )
     if example_bank is not None:
         if task["stage"] != "draft":
@@ -1406,6 +1505,7 @@ def submit(run: Path, *, stage: str, artifact: Path, retry_review: bool = False)
         validate_factual,
         validate_handoff,
         validate_literary,
+        validate_reader,
     )
 
     run = Path(run)
@@ -1414,7 +1514,7 @@ def submit(run: Path, *, stage: str, artifact: Path, retry_review: bool = False)
         if stage != state["stage"] or stage not in STAGES:
             raise ValueError(f"expected {state['stage']}")
         if retry_review:
-            if not state["blocked"] or stage not in {"fact_review", "literary_review"}:
+            if not state["blocked"] or stage not in REVIEW_STAGES:
                 raise ValueError("recheck only allowed for the current rejected review")
             if state["review_retries"][stage] >= 1:
                 raise ValueError("one-recheck budget exhausted for this stage and draft version")
@@ -1485,6 +1585,18 @@ def submit(run: Path, *, stage: str, artifact: Path, retry_review: bool = False)
             if violations:
                 raise ValueError("; ".join(violations))
             errors = []
+        elif stage == "reader_review":
+            # Читатель получает только текст: ни handoff, ни author_context
+            # не проверяются его отчётом, кроме привязки к той же версии handoff.
+            handoff, text = _context(run, state)
+            report = _json(data)
+            if _author_context(run, state) is None:
+                raise ValueError("configure author context before submitting reviews")
+            errors = validate_reader(text, report)
+            if not isinstance(report, dict) or report.get("handoff_sha256") != handoff_hash(
+                handoff
+            ):
+                errors.append("review handoff_sha256 mismatch")
         else:
             handoff, text = _context(run, state)
             report = _json(data)
@@ -1605,7 +1717,7 @@ def feedback(
     synthetic: bool = False,
     real_source: bool = False,
 ) -> dict:
-    """Capture a proposed editor correction as pending, then require both reviews again."""
+    """Capture a proposed editor correction as pending, then require all reviews again."""
     if (
         synthetic == real_source
         or not reason.strip()
@@ -1656,11 +1768,11 @@ def revise(run: Path, *, artifact: Path, feedback_options: dict | None = None) -
             _capture_feedback(run, state, data, feedback_options)
         state["draft_revisions"] += 1
         _record(run, state, "draft", data, [])
-        for stage in ("deletion_pass", "fact_review", "literary_review"):
+        for stage in ("deletion_pass", *REVIEW_STAGES):
             state["artifacts"].pop(stage, None)
         state["stage"], state["blocked"], state["export"] = "deletion_pass", None, None
         state["export_status"] = "not_exported"
-        state["review_retries"] = {"fact_review": 0, "literary_review": 0}
+        state["review_retries"] = _fresh_retries()
         _atomic_json(run / "state.json", state)
         return state
 
@@ -1672,12 +1784,14 @@ def export(run: Path, *, output: Path) -> dict:
     with _locked(run):
         state = _load(run)
         if state["stage"] != "ready" or state["blocked"]:
-            raise ValueError("both reviews must pass before export")
+            raise ValueError(
+                "all independent reviews (fact, literary, reader) must pass before export"
+            )
         if state.get("review_contract_version", 1) < 4:
             raise ValueError(
                 "current independent re-review required: historical v1/v2/v3 receipts cannot authorize export. "
                 "Create a current native run from the saved sources, handoff and draft and submit full "
-                "independent factual and literary reviews. The historical run and its history are unchanged."
+                "independent factual, literary and reader reviews. The historical run and its history are unchanged."
             )
         handoff, text = _context(run, state)
         from .owner_review import validate_deletion
@@ -1731,6 +1845,12 @@ def export(run: Path, *, output: Path) -> dict:
         errors += validate_genre(text, context[0], literary)
         for stage in ("fact_review", "literary_review"):
             errors += review_errors(*context, text, _json(_data(run, state, stage)), stage)
+        from .publication_review import handoff_hash, validate_reader
+
+        reader = _json(_data(run, state, "reader_review"))
+        errors += validate_reader(text, reader)
+        if not isinstance(reader, dict) or reader.get("handoff_sha256") != handoff_hash(handoff):
+            errors.append("reader: handoff hash mismatch")
         if errors:
             raise ValueError("; ".join(errors))
         output = Path(output)

@@ -266,7 +266,7 @@ class MetaReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "breaks the report format"):
             self.pass_deletion(deletions=[self.code])
         self.assertEqual(self.pass_deletion()["stage"], "fact_review")
-        with self.assertRaisesRegex(ValueError, "both reviews"):
+        with self.assertRaisesRegex(ValueError, "independent reviews"):
             meta.export(self.run, self.run / "final.md")
         self.report["scope_note"] = "Changed after acceptance"
         self.save()
@@ -473,7 +473,7 @@ class MetaReportTests(unittest.TestCase):
         state = meta.submit(self.run, stage="fact_review", artifact=review)
         self.assertEqual(state["blocked"]["stage"], "fact_review")
         self.assertTrue(state["blocked"]["errors"])
-        with self.assertRaisesRegex(ValueError, "both reviews"):
+        with self.assertRaisesRegex(ValueError, "independent reviews"):
             meta.export(self.run, self.run / "final.md")
 
     def test_negative_review_can_report_absent_explanations_without_inventing_quotes(self):
@@ -565,7 +565,7 @@ class MetaReportTests(unittest.TestCase):
         state = meta.submit(self.run, stage="draft", artifact=draft)
         self.assertEqual(state["stage"], "deletion_pass")
         self.assertEqual(self.pass_deletion()["stage"], "fact_review")
-        self.assertIn("both reviews", str(self.assert_export_blocked()))
+        self.assertIn("independent reviews", str(self.assert_export_blocked()))
         errors = meta.validate_analysis_review(self.report, draft.read_text(encoding="utf-8"), {"meta_analysis": {"archetypes": [], "dominance": []}})
         self.assertTrue(any("matchup_profiles" in error for error in errors))
         draft.write_text(self.material() + "\nInvented 91%\n", encoding="utf-8")

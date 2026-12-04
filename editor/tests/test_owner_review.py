@@ -140,7 +140,7 @@ def test_native_owner_verdict_blocks_export_and_preserves_fragment(tmp_path, def
     assert any("owner_checks" in e for e in next_task(run)["repair"]["errors"])
     if defect in {"issue", "unverified"}:
         assert ARTICLE in " ".join(result["blocked"]["errors"])
-    with pytest.raises(ValueError, match="both reviews"):
+    with pytest.raises(ValueError, match="independent reviews"):
         export(run, output=tmp_path / "final.md")
 
 
@@ -198,12 +198,22 @@ def test_saved_v3_without_deletion_or_rubric_is_readable_but_cannot_export(tmp_p
     import hashlib
     import json
 
-    from test_publication_run import export, next_task, prepared, reviews, status, submit, write
+    from test_publication_run import (
+        export,
+        next_task,
+        pass_reader,
+        prepared,
+        reviews,
+        status,
+        submit,
+        write,
+    )
 
     run = prepared(tmp_path)
     fact, lit = reviews(run)
     submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
-    state = submit(run, stage="literary_review", artifact=write(tmp_path, "lit.json", lit))
+    submit(run, stage="literary_review", artifact=write(tmp_path, "lit.json", lit))
+    state = pass_reader(run, tmp_path)
     assert state["stage"] == "ready"
     state["review_contract_version"] = 3
     state["artifacts"].pop("deletion_pass")

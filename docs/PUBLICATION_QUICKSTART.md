@@ -86,11 +86,12 @@ python teams/manacost-publish/scripts/publish.py status build/publication-runs/m
 | --- | --- | --- |
 | sources | JSON массив полных source candidates | full/public, ID, URL, текст, SHA256, provenance и время доступа |
 | research | publication-handoff.json | патч, статус, вопросы/claims, цитаты из уже сохранённых источников |
-| draft | UTF-8 article.md | непустой текст; далее проверяют два reviewer |
+| draft | UTF-8 article.md | непустой текст; далее проверяют три reviewer |
 | deletion_pass | JSON с article_sha256 и deletions [{start,quote,reason}] либо unchanged_reason | только точные непересекающиеся удаления; список хранится отдельно от статьи |
 | fact_review | factual.json | хеши, цитаты, советы/условия/уверенность, источники, отсутствие новых неподтверждённых сущностей |
 | literary_review | literary.json | хеши, польза, цельность, русский язык, голос, strengths, функции абзацев, reader_check; owner_checks по 10 категориям, genre_review; также practice_checks, logic_checks, preservation_checks и точные пары change_evidence при правках |
-| ready | новый final.md | обе проверки относятся к текущему тексту и handoff |
+| reader_review | reader.json | хеши; reader_checks по 7 вопросам читателя (reread, contradiction, who_does_what, name_pile, ambiguous_reference, missing_conclusion, unexplained_claim) с точной цитатой; issue/unverified ведут к revise |
+| ready | новый final.md | все три проверки относятся к текущему тексту и handoff |
 
 Пример сохранения этапа:
 
@@ -143,7 +144,7 @@ python teams/manacost-publish/scripts/publish.py revise build/publication-runs/m
 python teams/manacost-publish/scripts/publish.py export build/publication-runs/my-article --output build/publication-runs/my-article/final.md
 ```
 
-Максимум две ревизии. Каждая сбрасывает обе проверки, сохраняя прежние версии.
+Максимум две ревизии. Каждая сбрасывает все три проверки, сохраняя прежние версии.
 Для исправленного текста нужны новые независимые отзывы. Gate нельзя обходить
 подстановкой pass или переписыванием state.json. Повреждение сохранённого
 артефакта обнаруживается при status/next. Итоговый файл создаётся только новым.
