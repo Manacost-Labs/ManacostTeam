@@ -477,6 +477,40 @@ def reviews(run):
     return factual, literary
 
 
+def reader_report(run):
+    """Synthetic reader review bound to the current task; production never fabricates it."""
+    task = next_task(run)
+    assert task["stage"] == "reader_review"
+    return {
+        "article_sha256": task["article_sha256"],
+        "handoff_sha256": task["handoff_sha256"],
+        "status": "pass",
+        "reader_checks": reader_report_rows(),
+    }
+
+
+def reader_report_rows():
+    from editorteam.publication_review import READER_QUESTIONS
+
+    return [
+        {
+            "id": key,
+            "status": "clear",
+            "quote": "Сохраняйте ресурс",
+            "reason": "Синтетическая проверка одного условного совета.",
+        }
+        for key, _ in READER_QUESTIONS
+    ]
+
+
+def pass_reader(run, tmp_path):
+    return submit(
+        run,
+        stage="reader_review",
+        artifact=write(tmp_path, "reader.json", reader_report(run)),
+    )
+
+
 def test_v3_missing_practice_blocks_native_flow_and_export(tmp_path):
     run = prepared(tmp_path)
     assert next_task(run)["review_contract_version"] == 4
@@ -484,7 +518,7 @@ def test_v3_missing_practice_blocks_native_flow_and_export(tmp_path):
     fact["practice_checks"].pop()
     result = submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
     assert any("practice_checks: missing" in e for e in result["blocked"]["errors"])
-    with pytest.raises(ValueError, match="both reviews"):
+    with pytest.raises(ValueError, match="independent reviews"):
         export(run, output=tmp_path / "article.md")
 
 
@@ -521,6 +555,7 @@ def test_historical_receipts_remain_readable_but_cannot_authorize_new_export(tmp
     assert not submit(run, stage="literary_review", artifact=write(tmp_path, "lit.json", literary))[
         "blocked"
     ]
+    assert not pass_reader(run, tmp_path)["blocked"]
     state_before_export = state_path.read_bytes()
     history_before_export = status(run)["history"]
     output = tmp_path / "article.md"
@@ -682,6 +717,7 @@ def test_legacy_run_without_version_is_readable_but_requires_current_review_for_
         literary.pop(key)
     submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
     submit(run, stage="literary_review", artifact=write(tmp_path, "lit.json", literary))
+    pass_reader(run, tmp_path)
     output = tmp_path / "legacy-final.md"
     with pytest.raises(ValueError, match="current independent re-review required"):
         export(run, output=output)
@@ -772,7 +808,7 @@ def test_entity_hints_reach_reviewer_without_approving_a_draft(tmp_path):
     assert any("Новая Карта" in hint for hint in task["entity_hints"])
     assert "Непроверенные" in task["entity_hints_policy"]
     assert task["role"] == "independent_fact_reviewer"
-    with pytest.raises(ValueError, match="both reviews"):
+    with pytest.raises(ValueError, match="independent reviews"):
         export(run, output=tmp_path / "final.md")
     factual, _ = reviews(run)
     factual["unsupported_claims"] = ["Новая Карта не подтверждена источником"]
@@ -790,6 +826,10 @@ def test_sequential_submission_and_export_are_real_receipts(tmp_path):
         submit(run, stage="literary_review", artifact=write(tmp_path, "literary.json", literary))
     submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
     submit(run, stage="literary_review", artifact=tmp_path / "literary.json")
+    assert status(run)["stage"] == "reader_review"
+    with pytest.raises(ValueError, match="independent reviews"):
+        export(run, output=tmp_path / "final.md")
+    pass_reader(run, tmp_path)
     assert status(run)["stage"] == "ready"
     export(run, output=tmp_path / "final.md")
     assert (tmp_path / "final.md").read_text(encoding="utf-8") == TEXT
@@ -901,6 +941,7 @@ def test_revision_clears_both_reviews_and_preserves_export_and_draft_history(tmp
     fact, literary = reviews(run)
     submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
     submit(run, stage="literary_review", artifact=write(tmp_path, "literary.json", literary))
+    pass_reader(run, tmp_path)
     export(run, output=tmp_path / "final.md")
     old = status(run)
     revised = revise(run, artifact=write(tmp_path, "revision.md", "# Совет\n\n" + TEXT))
@@ -980,6 +1021,7 @@ def test_external_export_change_does_not_break_resuming_run(tmp_path, change):
     fact, literary = reviews(run)
     submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
     submit(run, stage="literary_review", artifact=write(tmp_path, "literary.json", literary))
+    pass_reader(run, tmp_path)
     output = tmp_path / "final.md"
     export(run, output=output)
     if change == "missing":
@@ -1229,3 +1271,131 @@ def test_draft_stage_exposes_plan_density_and_blocks_bloated_water_and_hollow_se
     bloated_text = TEXT + "\n\n## Детали\n\n" + ("Пустая фраза для объёма. " * 70)
     with pytest.raises(ValueError, match="draft density blocker"):
         submit(run, stage="draft", artifact=write(tmp_path, "bloated.md", bloated_text))
+
+
+def passed_literary(tmp_path):
+    run = prepared(tmp_path)
+    fact, literary = reviews(run)
+    submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
+    submit(run, stage="literary_review", artifact=write(tmp_path, "literary.json", literary))
+    return run
+
+
+def test_reader_review_is_isolated_stage_after_literary_review(tmp_path):
+    from editorteam.publication_review import READER_QUESTIONS
+    from editorteam.publication_run import REVIEW_STAGES, ROLES, STAGES
+
+    assert STAGES[-2:] == ("literary_review", "reader_review")
+    assert "reader_review" in REVIEW_STAGES
+    assert ROLES["reader_review"] == "independent_reader_reviewer"
+    run = passed_literary(tmp_path)
+    task = next_task(run)
+    assert task["stage"] == "reader_review"
+    assert task["role"] == "independent_reader_reviewer"
+    # Only the article: no sources, handoff, other verdicts or author self-review.
+    assert set(task["inputs"]) == {"draft"}
+    for key in (
+        "chapter_brief",
+        "keep_spans",
+        "author_context",
+        "editorial_practices",
+        "entity_hints",
+        "craft_guidance",
+    ):
+        assert key not in task
+    assert "истории авторского окна" in task["instructions"]
+    assignment = task["reader_review_assignment"]
+    assert [row["id"] for row in assignment["questions"]] == [
+        "reread",
+        "contradiction",
+        "who_does_what",
+        "name_pile",
+        "ambiguous_reference",
+        "missing_conclusion",
+        "unexplained_claim",
+    ]
+    assert len(assignment["questions"]) == len(READER_QUESTIONS)
+    assert {"article_sha256", "handoff_sha256"} <= task.keys()
+    with pytest.raises(ValueError, match="independent reviews"):
+        export(run, output=tmp_path / "final.md")
+
+
+def test_reader_issue_blocks_export_and_requires_revision(tmp_path):
+    run = passed_literary(tmp_path)
+    report = reader_report(run)
+    report["status"] = "repair"
+    report["reader_checks"][1] = {
+        "id": "contradiction",
+        "status": "issue",
+        "quote": "Сохраняйте ресурс",
+        "reason": "Блок одновременно советует беречь ресурс и тратить его.",
+    }
+    state = submit(run, stage="reader_review", artifact=write(tmp_path, "reader-bad.json", report))
+    assert state["blocked"]["stage"] == "reader_review"
+    assert any("contradiction" in e for e in state["blocked"]["errors"])
+    assert state["history"][-1]["accepted"] is False
+    task = next_task(run)
+    assert task["stage"] == "draft"
+    assert task["review_recheck"]["role"] == "independent_reader_reviewer"
+    with pytest.raises(ValueError, match="independent reviews"):
+        export(run, output=tmp_path / "final.md")
+    good = {**report, "status": "pass", "reader_checks": reader_report_rows()}
+    with pytest.raises(ValueError, match="rejected review requires revise"):
+        submit(run, stage="reader_review", artifact=write(tmp_path, "reader-good.json", good))
+    # One recheck of the report itself is allowed, then the budget is spent.
+    still_bad = write(tmp_path, "reader-bad2.json", report)
+    submit(run, stage="reader_review", artifact=still_bad, retry_review=True)
+    with pytest.raises(ValueError, match="recheck budget"):
+        submit(run, stage="reader_review", artifact=still_bad, retry_review=True)
+    assert not (tmp_path / "final.md").exists()
+
+
+def test_revise_and_context_reset_reader_review(tmp_path):
+    run = passed_literary(tmp_path)
+    report = reader_report(run)
+    report["reader_checks"][0]["status"] = "issue"
+    submit(run, stage="reader_review", artifact=write(tmp_path, "reader-bad.json", report))
+    submit(
+        run,
+        stage="reader_review",
+        artifact=write(tmp_path, "reader-bad.json", report),
+        retry_review=True,
+    )
+    assert status(run)["review_retries"]["reader_review"] == 1
+    revised = revise(run, artifact=write(tmp_path, "revision.md", "# Совет\n\n" + TEXT))
+    assert "reader_review" not in revised["artifacts"]
+    assert revised["review_retries"] == {
+        "fact_review": 0,
+        "literary_review": 0,
+        "reader_review": 0,
+    }
+    assert revised["stage"] == "deletion_pass"
+    fact, literary = reviews(run)
+    submit(run, stage="fact_review", artifact=write(tmp_path, "fact2.json", fact))
+    submit(run, stage="literary_review", artifact=write(tmp_path, "lit2.json", literary))
+    pass_reader(run, tmp_path)
+    assert status(run)["stage"] == "ready"
+    context = json.loads((tmp_path / "task-context.json").read_text(encoding="utf-8"))
+    context["requirements"].append({"id": "new", "instruction": "Новое замечание владельца."})
+    state = configure_context(run, artifact=write(tmp_path, "context2.json", context))
+    assert not {"fact_review", "literary_review", "reader_review"} & set(state["artifacts"])
+    assert state["stage"] == "deletion_pass"
+
+
+def test_legacy_state_without_reader_review_loads_and_requires_it(tmp_path):
+    run = passed_literary(tmp_path)
+    state_path = run / "state.json"
+    legacy = json.loads(state_path.read_text(encoding="utf-8"))
+    # A run saved before reader_review existed: ready right after literary_review.
+    legacy["stage"] = "ready"
+    legacy["review_retries"] = {"fact_review": 0, "literary_review": 0}
+    state_path.write_text(json.dumps(legacy), encoding="utf-8")
+    loaded = status(run)
+    assert loaded["stage"] == "reader_review"
+    assert loaded["review_retries"]["reader_review"] == 0
+    assert next_task(run)["stage"] == "reader_review"
+    with pytest.raises(ValueError, match="independent reviews"):
+        export(run, output=tmp_path / "final.md")
+    pass_reader(run, tmp_path)
+    export(run, output=tmp_path / "final.md")
+    assert (tmp_path / "final.md").read_text(encoding="utf-8") == TEXT

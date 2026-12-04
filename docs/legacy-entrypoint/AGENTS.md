@@ -18,10 +18,10 @@
    свободного поиска («поищи на Reddit / X / YouTube» по ссылке на старую статью), при
    переходе к написанию, обновлению или пересборке материала агент обязан вести запуск
    через `teams/manacost-publish/scripts/publish.py` (`sources → research → draft →
-   deletion_pass → fact_review → literary_review → export`) и хранить запреты владельца
+   deletion_pass → fact_review → literary_review → reader_review → export`) и хранить запреты владельца
    в `author-context.json`. Запрещено писать готовые статьи напрямую в `output/` из
    памяти чата или подменять ревью диагностическим `editor_team.py audit`.
-2. **Изоляция ревьюеров.** `fact_review` и `literary_review` запускаются отдельными
+2. **Изоляция ревьюеров.** `fact_review`, `literary_review` и `reader_review` запускаются отдельными
    чистыми субагентами без истории авторского чата.
 3. **Поля сражений:** никогда не пиши «племя/племена» (только «тип существ»); собирай
    досье карт и дочерних токенов через `python -m editorteam.bg_dossier`, считай дуэли

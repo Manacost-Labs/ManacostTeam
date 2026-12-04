@@ -221,11 +221,13 @@ python skills/meta-report/scripts/meta_report.py submit RUN --stage deletion_pas
 python skills/meta-report/scripts/meta_report.py submit RUN --stage fact_review --artifact RUN/factual.json
 python skills/meta-report/scripts/meta_report.py next RUN
 python skills/meta-report/scripts/meta_report.py submit RUN --stage literary_review --artifact RUN/literary.json
+python skills/meta-report/scripts/meta_report.py next RUN
+python skills/meta-report/scripts/meta_report.py submit RUN --stage reader_review --artifact RUN/reader.json
 python skills/meta-report/scripts/meta_report.py export RUN --output RUN/final.md
 ```
 
-Для содержательной правки: `revise RUN --artifact RUN/revised.md`, затем оба
-новых отзыва. Для технически поврежденного отчета reviewer один
+Для содержательной правки: `revise RUN --artifact RUN/revised.md`, затем все
+новые отзывы (фактический, литературный, читательский). Для технически поврежденного отчета reviewer один
 `submit --retry-review`, по правилам базового publication runner. Он проверяет
 актуальные хеши, версии, независимые отзывы и лимит ревизий. Нельзя править
 state.json или accepted.json ради смены статуса. После prepare изменившееся

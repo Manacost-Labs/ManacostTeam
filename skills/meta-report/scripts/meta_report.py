@@ -766,7 +766,7 @@ def model_percentages(run, report):
 def submit(run, *, stage, artifact, retry_review=False):
     run = Path(run)
     report = accepted(run)
-    require(stage in {"draft", "deletion_pass", "fact_review", "literary_review"}, "sources/research are accepted together by prepare")
+    require(stage in {"draft", "deletion_pass", "fact_review", "literary_review", "reader_review"}, "sources/research are accepted together by prepare")
     if stage == "draft":
         errors = audit_material(report, Path(artifact).read_text(encoding="utf-8-sig"), model_percentages(run, report))
         require(not errors, "; ".join(errors))
@@ -833,7 +833,7 @@ def main(argv=None):
         if name in {"submit", "revise", "context"}:
             command.add_argument("--artifact", required=True, type=Path)
         if name == "submit":
-            command.add_argument("--stage", required=True, choices=("draft", "deletion_pass", "fact_review", "literary_review"))
+            command.add_argument("--stage", required=True, choices=("draft", "deletion_pass", "fact_review", "literary_review", "reader_review"))
             command.add_argument("--retry-review", action="store_true")
         if name == "export":
             command.add_argument("--output", required=True, type=Path)

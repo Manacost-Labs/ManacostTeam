@@ -658,6 +658,76 @@ def validate_literary(
     return errors
 
 
+# Читательская проверка: фиксированные вопросы игрока целевой аудитории.
+# Порядок задаёт порядок строк в задании reviewer; проверка не зависит от порядка.
+READER_QUESTIONS = (
+    ("reread", "Где пришлось перечитать фразу или абзац, чтобы понять смысл?"),
+    (
+        "contradiction",
+        "Есть ли противоречия внутри блока или между разделами "
+        "(например, «отдача на 6-й таверне» рядом с «быстрым темпом»)?",
+    ),
+    (
+        "who_does_what",
+        "Везде ли ясно, кто выполняет действие и над чем (вы, соперник, существо, стол, "
+        "расстановка)?",
+    ),
+    (
+        "name_pile",
+        "Нет ли нагромождения названий карт в одной фразе без объяснения, что делает каждая?",
+    ),
+    (
+        "ambiguous_reference",
+        "Однозначны ли местоимения и отсылки вроде «этот эффект», «она», «такой стол»?",
+    ),
+    (
+        "missing_conclusion",
+        "Если статья сравнивает варианты, есть ли вывод или рекомендация, что выбрать и когда?",
+    ),
+    (
+        "unexplained_claim",
+        "Есть ли утверждение или совет без объяснения причины, понятной игроку?",
+    ),
+)
+
+
+def validate_reader(text: str, report: dict) -> list[str]:
+    """Читательская проверка: строка с точной цитатой по каждому вопросу.
+
+    issue/unverified блокируют допуск, как отрицательные owner_checks
+    литературной рубрики. Цитаты привязывают ответ к тексту, но не доказывают
+    правоту читателя.
+    """
+    errors = _report(text, report)
+    if not isinstance(report, dict) or not _text(text):
+        return errors
+    rows = report.get("reader_checks")
+    if not isinstance(rows, list) or len(rows) > 32:
+        return errors + ["reader_checks: complete quoted reader review required"]
+    ids = [key for key, _ in READER_QUESTIONS]
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+            errors.append("reader_checks: malformed row")
+            continue
+        key = row["id"]
+        if key not in ids or key in seen:
+            errors.append(f"reader_checks: unknown or duplicate question {key}")
+        seen.add(key)
+        if row.get("status") not in ("clear", "issue", "unverified"):
+            errors.append(f"reader_checks/{key}: invalid status")
+        if not _text(row.get("quote")) or row["quote"] not in text:
+            errors.append(f"reader_checks/{key}: exact nonempty candidate quote required")
+        if not _text(row.get("reason")):
+            errors.append(f"reader_checks/{key}: concrete reason required")
+        if row.get("status") in ("issue", "unverified"):
+            errors.append(f"reader_checks/{key}: repair required: {row.get('quote', '')}")
+    for key in ids:
+        if key not in seen:
+            errors.append(f"reader_checks: missing question {key}")
+    return errors
+
+
 def validate_reviews(
     handoff: dict,
     text: str,
