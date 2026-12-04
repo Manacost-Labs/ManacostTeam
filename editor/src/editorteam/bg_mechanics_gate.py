@@ -15,10 +15,23 @@
     bg.unlinked_pool_spell   — заклинание таверны без шорткода [hs_bg] (warning);
     bg.archetype_cherez      — «Элементали через Живого азерита», «игра пойдёт
                                через Свинобразов»: калька; у Манакоста — «с»
-                               или «на» («Свинобразы на самоцветах»).
+                               или «на» («Свинобразы на самоцветах»);
+    bg.shop_word             — «лавка» вместо «таверна»;
+    bg.tavern_buff           — «раскачка таверны», «прямо в таверне» о постоянном
+                               бафе: он действует на существ, где бы они ни были,
+                               правильно «в фазе вербовки»;
+    bg.unverified_mechanic   — с досье: отрицание о срабатывании карты («не
+                               запустит», «не может», «нюанс механики»), которого
+                               нет в тексте карты;
+    style.em_dash            — длинное тире в прозе (warning): плашки «Оценка — S»,
+                               цитаты и диапазоны чисел не считаются;
+    style.from_to_enum       — перечисление «от нежити и свинобразов до
+                               аберраций» (warning); числа, уровни таверны и
+                               сроки «до конца хода» не считаются.
 
 Находки — словари в духе `finding.Finding.to_dict()`; у `unlinked_pool_spell`
-severity `warning`, поэтому модель Finding здесь не используется напрямую.
+и `style.*` severity `warning`, поэтому модель Finding здесь не используется
+напрямую.
 
     python -m editorteam.bg_mechanics_gate article.md --dossier dossier.json
 """
@@ -182,6 +195,53 @@ QUOTED = re.compile(r"«[^«»\n]*»|„[^„“\n]*“|\"[^\"\n]*\"|^\s*>.*$", 
 _SENTENCE = re.compile(r"[^.!?…\n]+(?:[.!?…]+|(?=\n)|$)")
 _PARA = re.compile(r"(?:[^\n]|\n(?!\s*\n))+")
 
+# «Лавка» вместо «таверна». Названия карт с этим словом («Магическая лавка»)
+# в тексте не считаются.
+SHOP_WORD = re.compile(rf"(?<!{_W})лавк{_W}*", re.I)
+SHOP_CARD_NAMES = ("Лавка с сувенирами", "Магическая лавка", "Чудная лавка")
+# «Раскачка таверны» / «прямо в таверне» о постоянном бафе.
+TAVERN_PUMP = re.compile(rf"(?<!{_W})раскачк{_W}*\s+(?:в\s+)?таверн{_W}*", re.I)
+RIGHT_IN_TAVERN = re.compile(rf"(?<!{_W})прямо\s+в\s+таверн{_W}*", re.I)
+BUFF_WORDS = re.compile(
+    rf"(?<!{_W})(?:баф|бафф|усил|раскач|навсегда|постоянн|характеристик)|\+\d+/\+\d+", re.I
+)
+# Длинное тире: плашка «Предварительная оценка силы — S» — короткая строка-метка.
+EM_DASH = "—"
+_BULLET = re.compile(r"^\s*(?:[-*•+]|\d+[.)])?\s*")
+_PLAQUE = re.compile(r"^[^—.!?\n]{1,60}?\s—\s[^—.!?\n]{1,40}$")
+_NUM_DASH = re.compile(r"\d\s*—\s*\d")
+# «от X … до Y»: перечисление вместо конкретики.
+FROM_TO = re.compile(
+    rf"(?<!{_W})(?P<pre>{_W}+\s+)?[Оо]т\s+(?P<first>[^\s.,!?;:()«»]+)"
+    rf"(?P<mid>(?:[\s,]+[^\s.!?;:()«»]+){{0,6}}?)\s+до\s+(?P<last>[^\s.,!?;:()«»]+)"
+)
+_NUMERIC = re.compile(
+    r"^(?:\d|[IVX]+$|одн|дв[аеу]$|двух|тр[её]х|три$|четыр|пят|шест|сем[ьи]|восьм|девят|"
+    r"десят|перв|втор|трет|четв[её]рт|нул|полов|нескольк)",
+    re.I,
+)
+_RANGE_WORDS = re.compile(
+    r"^(?:уров|таверн|тир|ход|ранг|раунд|конц|начал|следующ|бо[йяюе]$|боем|матч|парти|"
+    r"выход|приход|повышени|финал|лейт|топ|старт|ранн|поздн|упор|предел|максимум|минимум|"
+    r"сбор|появлени|покупк|розыгрыш|получени|гибел|смерт|"
+    r"сих|тех|того|этого|сам|Бронз|Серебр|Золот|Платин|Алмаз|Легенд|золот)",
+    re.I,
+)
+_FROM_GOVERNED = re.compile(
+    r"^(?:завис|отлича|избав|защи|отказ|далек|далёк|отход|уход|отвлека|отказыв|получа|получи)",
+    re.I,
+)
+_VERB_FORM = re.compile(rf"{_W}(?:ть|ться|тся)(?!{_W})", re.I)
+# Отрицание о срабатывании карты и маркеры «механики вне текста».
+NEG_TRIGGER = re.compile(
+    rf"(?<!{_W})не\s+(может|могут|сможет|смогут|сработа{_W}*|срабатыва{_W}*|запуст{_W}*|"
+    rf"запуска{_W}*|получит|получат|получает|получают|активир{_W}*)(?!{_W})",
+    re.I,
+)
+ENGINE_CLAIM = re.compile(rf"нюанс{_W}*\s+механик{_W}*|в\s+движке", re.I)
+_TAGS = re.compile(r"<[^>]+>")
+_ADJ_END = re.compile(r"(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|ых|их)$", re.I)
+
 
 def _blank(text: str, pattern: re.Pattern[str]) -> str:
     return pattern.sub(lambda m: " " * len(m.group(0)), text)
@@ -265,6 +325,67 @@ def _dossier_cards(dossier: dict | list | None) -> list[dict]:
     return result
 
 
+def _card_text(card: dict) -> str:
+    raw = card.get("text_ru") or card.get("text") or ""
+    return re.sub(r"\s+", " ", _TAGS.sub("", str(raw))).strip()
+
+
+def _dossier_name_patterns(dossier: dict | list | None) -> list[tuple[re.Pattern[str], str]]:
+    """Полные имена карт досье и короткие имена с заглавной («Дуэлянтка»)."""
+    names: set[str] = set()
+    for card in _dossier_cards(dossier):
+        name = card.get("name_ru") or card.get("name")
+        if name and _card_text(card):
+            names.add(name)
+    patterns: list[tuple[re.Pattern[str], str]] = []
+    for name in sorted(names, key=len, reverse=True):
+        patterns.append((_name_pattern(name), name))
+    for name in sorted(names, key=len, reverse=True):
+        words = name.split(",")[0].split()
+        head = next((w for w in words if not _ADJ_END.search(w)), "")
+        head = head.strip("'’")
+        if len(head) < 4 or not re.fullmatch(rf"{_W}+(?:-{_W}+)?", head):
+            continue
+        alias = head[:1].upper() + head[1:]
+        if alias != name:
+            patterns.append((_name_pattern(alias), name))
+    return patterns
+
+
+def _dossier_mentions(
+    patterns: list[tuple[re.Pattern[str], str]], text: str
+) -> list[tuple[int, int, str]]:
+    found: list[tuple[int, int, str]] = []
+    for pattern, name in patterns:
+        for match in pattern.finditer(text):
+            start, end = match.span()
+            if any(start < b and end > a for a, b, n in found if n != name) and not any(
+                start == a and end == b for a, b, _ in found
+            ):
+                continue
+            found.append((start, end, name))
+    return sorted(found)
+
+
+def _tavern_buff(text: str, start: int, end: int) -> dict:
+    return _finding(
+        text,
+        "bg.tavern_buff",
+        "error",
+        "Постоянный баф действует на существ, где бы они ни находились: "
+        "усиление происходит в фазе вербовки, а не «в таверне».",
+        start,
+        end,
+        suggestion="в фазе вербовки",
+        category="terminology",
+    )
+
+
+def _is_plaque(line: str) -> bool:
+    body = _BULLET.sub("", line, count=1).replace("**", "").strip()
+    return bool(_PLAQUE.match(body))
+
+
 def _spans(pattern: re.Pattern[str], text: str) -> list[tuple[int, int]]:
     return [m.span() for m in pattern.finditer(text) if m.group(0).strip()]
 
@@ -281,12 +402,13 @@ def _finding(
     start: int,
     end: int,
     suggestion: str = "",
+    category: str = "bg-mechanics",
     **meta,
 ) -> dict:
     result = {
         "id": code,
         "analyzer": ANALYZER,
-        "category": "bg-mechanics",
+        "category": category,
         "severity": severity,
         "message": message,
         "evidence": text[start:end].strip(),
@@ -517,6 +639,133 @@ def check_bg_mechanics(
                         suggestion="написать про +5/+5 от Наживки и цену 2 золотых",
                     )
                 )
+
+    # 8. Лексика и стиль вне цитат и вне содержимого шорткодов.
+    prose = _blank(_blank(text, SHORTCODE_FULL), QUOTED)
+    for name in SHOP_CARD_NAMES + tuple(
+        c.get("name_ru") or c.get("name") or "" for c in _dossier_cards(dossier)
+    ):
+        if name and SHOP_WORD.search(name):
+            prose = _blank(prose, _name_pattern(name))
+    for match in SHOP_WORD.finditer(prose):
+        findings.append(
+            _finding(
+                text,
+                "bg.shop_word",
+                "error",
+                "В Полях сражений существ предлагает таверна, а не «лавка».",
+                *match.span(),
+                suggestion="таверна",
+                category="terminology",
+            )
+        )
+
+    for match in TAVERN_PUMP.finditer(prose):
+        findings.append(_tavern_buff(text, *match.span()))
+    for s_start, s_end in _spans(_SENTENCE, prose):
+        sentence = prose[s_start:s_end]
+        for match in RIGHT_IN_TAVERN.finditer(sentence):
+            if BUFF_WORDS.search(sentence):
+                findings.append(
+                    _tavern_buff(text, s_start + match.start(), s_start + match.end())
+                )
+
+    offset = 0
+    for line in _blank(plain, QUOTED).split("\n"):
+        stripped = line.strip()
+        # Заголовки, таблицы, прямая речь («— Где Голдринн? — спросил…») и плашки
+        # не проза.
+        if (
+            EM_DASH in line
+            and not stripped.startswith(("#", "|", EM_DASH))
+            and not _is_plaque(line)
+        ):
+            numeric = [m.span() for m in _NUM_DASH.finditer(line)]
+            for pos, char in enumerate(line):
+                if char != EM_DASH:
+                    continue
+                if any(a <= pos < b for a, b in numeric):
+                    continue
+                findings.append(
+                    _finding(
+                        text,
+                        "style.em_dash",
+                        "warning",
+                        "Длинное тире в теле текста даёт «нейросетевой» ритм: "
+                        "перестройте фразу через двоеточие, запятую, скобки или новое предложение.",
+                        offset + pos,
+                        offset + pos + 1,
+                        suggestion="двоеточие, запятая или отдельное предложение",
+                        category="style",
+                    )
+                )
+        offset += len(line) + 1
+
+    for match in FROM_TO.finditer(_blank(plain, QUOTED)):
+        first, last, pre = match.group("first"), match.group("last"), match.group("pre") or ""
+        if any(_NUMERIC.search(w) or _RANGE_WORDS.search(w) for w in (first, last)):
+            continue
+        if pre.strip() and _FROM_GOVERNED.search(pre.strip()):
+            continue
+        if _VERB_FORM.search(match.group("mid")):
+            continue  # «от компаньона можно отказаться до…»: «от» при глаголе
+        start = match.start() + len(pre)
+        findings.append(
+            _finding(
+                text,
+                "style.from_to_enum",
+                "warning",
+                "Оборот «от … до …» вместо перечисления звучит шаблонно: "
+                "назовите варианты прямо или скажите, что их объединяет.",
+                start,
+                match.end(),
+                suggestion="«нежить, свинобразы и аберрации» или общий признак",
+                category="style",
+            )
+        )
+
+    # 9. Отрицание о срабатывании карты сверх её текста (только с досье).
+    name_patterns = _dossier_name_patterns(dossier)
+    if name_patterns:
+        texts: dict[str, list[str]] = {}
+        for card in _dossier_cards(dossier):
+            name = card.get("name_ru") or card.get("name")
+            if name:
+                texts.setdefault(name, []).append(_card_text(card).lower())
+        claims = _blank(plain, QUOTED)
+        for s_start, s_end in _spans(_SENTENCE, claims):
+            sentence = claims[s_start:s_end]
+            names = sorted({n for _, _, n in _dossier_mentions(name_patterns, plain[s_start:s_end])})
+            if not names:
+                continue
+            claim = ENGINE_CLAIM.search(sentence)
+            if not claim:
+                for neg in NEG_TRIGGER.finditer(sentence):
+                    stem = neg.group(1).lower()[:4]
+                    backed = any(
+                        re.search(rf"(?<!{_W})не\s+{re.escape(stem)}|нельзя", body)
+                        for n in names
+                        for body in texts.get(n, [])
+                    )
+                    if not backed:
+                        claim = neg
+                        break
+            if not claim:
+                continue
+            findings.append(
+                _finding(
+                    text,
+                    "bg.unverified_mechanic",
+                    "error",
+                    "Утверждение сверх текста карты — подтвердить у владельца или убрать: "
+                    f"в тексте {', '.join(f'«{n}»' for n in names)} такого ограничения нет.",
+                    s_start,
+                    s_end,
+                    suggestion="оставить только то, что написано на карте, или подтвердить у владельца",
+                    cards=names,
+                    claim=claim.group(0),
+                )
+            )
 
     # 7. Заклинания таверны без шорткода.
     if expect_shortcodes is None:

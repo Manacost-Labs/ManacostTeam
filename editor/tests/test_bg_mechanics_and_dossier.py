@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -15,7 +16,18 @@ from editorteam.bg_mechanics_gate import check_bg_mechanics
 
 
 def codes(text: str, **kwargs) -> list[str]:
-    return [f["id"] for f in check_bg_mechanics(text, **kwargs)]
+    """Находки механики и терминологии; стилевые `style.*` проверяются отдельно."""
+    return [f["id"] for f in mechanics(text, **kwargs)]
+
+
+def mechanics(text: str, **kwargs) -> list[dict]:
+    return [
+        f for f in check_bg_mechanics(text, **kwargs) if not f["id"].startswith("style.")
+    ]
+
+
+def style_codes(text: str, **kwargs) -> list[str]:
+    return [f["id"] for f in check_bg_mechanics(text, **kwargs) if f["id"].startswith("style.")]
 
 
 # ---------------------------------------------------------------- gate
@@ -36,7 +48,7 @@ class TestForbiddenTribeWord:
         ],
     )
     def test_every_form_is_error(self, phrase):
-        found = check_bg_mechanics(phrase)
+        found = mechanics(phrase)
         assert [f["id"] for f in found] == ["bg.forbidden_tribe_word"]
         assert found[0]["severity"] == "error"
         assert found[0]["suggestion"] == "тип существ"
@@ -228,7 +240,7 @@ def test_corrected_article_is_clean():
 
 На 2-м ходу купите второе существо 1-го уровня.
 """
-    assert check_bg_mechanics(text) == []
+    assert mechanics(text) == []
 
 
 def test_cli_exit_code_on_error(tmp_path, capsys):
@@ -236,15 +248,237 @@ def test_cli_exit_code_on_error(tmp_path, capsys):
     path.write_text("Демоны — лучшее племя.", encoding="utf-8")
     assert bg_mechanics_gate.main([str(path)]) == 1
     printed = json.loads(capsys.readouterr().out)
-    assert printed[0]["id"] == "bg.forbidden_tribe_word"
-    assert printed[0]["line"] == 1
+    tribe = [f for f in printed if f["id"] == "bg.forbidden_tribe_word"]
+    assert tribe[0]["line"] == 1
 
 
 def test_finding_offsets_point_to_evidence():
     text = "Первая строка.\n\nДемоны — лучшее племя."
-    finding = check_bg_mechanics(text)[0]
+    finding = mechanics(text)[0]
     assert text[finding["start"] : finding["end"]] == "племя"
     assert finding["line"] == 3
+
+
+# ------------------------------------------- правки владельца, 15-й сезон
+
+
+class TestShopWord:
+    @pytest.mark.parametrize(
+        "phrase",
+        [
+            "Не тратьте золото на прокрутку лавки.",
+            "Покупать эти заклинания поштучно в лавке слишком дорого.",
+            "Обновите лавку, если нет пар.",
+            "Лавка пустеет к 6-му ходу.",
+        ],
+    )
+    def test_shop_word_is_error(self, phrase):
+        found = [f for f in mechanics(phrase) if f["id"] == "bg.shop_word"]
+        assert len(found) == 1
+        assert found[0]["severity"] == "error"
+        assert found[0]["suggestion"] == "таверна"
+
+    @pytest.mark.parametrize(
+        "phrase",
+        [
+            "Игроки называют её «лавкой», но это таверна.",
+            "> Прокрутка лавки дорогая.\n\nМы пишем «таверна».",
+            'Возьмите [hs_bg id="X"]Магическая лавка[/hs_bg] на старте.',
+            "Аномалия Магическая лавка меняет экономику.",
+            "Забитые прилавки и Чудная лавка встречаются редко.",
+            "Обновите таверну, если нет пар.",
+        ],
+    )
+    def test_quotes_card_names_and_tavern_are_clean(self, phrase):
+        assert "bg.shop_word" not in codes(phrase)
+
+
+class TestTavernBuff:
+    @pytest.mark.parametrize(
+        "phrase",
+        [
+            "Одной раскачки в таверне против сильнейших столов часто не хватает.",
+            "Раскачка таверны даёт зверям +2/+2.",
+            "Благословение навсегда усиливает зверей прямо в таверне.",
+        ],
+    )
+    def test_buff_in_tavern_is_error(self, phrase):
+        found = [f for f in mechanics(phrase) if f["id"] == "bg.tavern_buff"]
+        assert len(found) == 1
+        assert found[0]["suggestion"] == "в фазе вербовки"
+
+    @pytest.mark.parametrize(
+        "phrase",
+        [
+            "Повышайтесь до 4-го уровня на 6-й таверне.",
+            "Патч вернул Хрономальную таверну.",
+            "Покупать заклинания в таверне дорого.",
+            "Этот баф действует в фазе вербовки.",
+            "Существо можно купить прямо в таверне за 3 золотых.",
+            "Раскачка стола идёт за счёт заклинаний.",
+        ],
+    )
+    def test_tavern_wording_is_clean(self, phrase):
+        assert "bg.tavern_buff" not in codes(phrase)
+
+
+class TestEmDash:
+    def test_dash_in_prose_is_warning(self):
+        found = [
+            f for f in check_bg_mechanics("Голдринн — главный источник бафа.")
+            if f["id"] == "style.em_dash"
+        ]
+        assert [f["severity"] for f in found] == ["warning"]
+        assert found[0]["evidence"] == "—"
+
+    def test_every_dash_counted(self):
+        assert style_codes("Ара — ядро, а Тит — его пара.") == ["style.em_dash"] * 2
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            " Предварительная оценка силы — S ",
+            "Предварительная оценка силы — B/A (ситуативная)",
+            "- **Оценка** — A",
+            "Игроки пишут «Ара — ядро стола», мы не спорим.",
+            "> Ара — ядро стола.",
+            "Ходы 4—6 проходят без повышения.",
+            "## Звери — с Голдринном",
+            "| Карта | Тир |\n| Ара | — |",
+            "— Где Голдринн? — спросил зритель.",
+        ],
+    )
+    def test_plaque_quote_numbers_heading_are_clean(self, text):
+        assert "style.em_dash" not in style_codes(text)
+
+    def test_warning_does_not_fail_cli(self, tmp_path):
+        path = tmp_path / "a.md"
+        path.write_text("Голдринн — главный источник бафа.", encoding="utf-8")
+        assert bg_mechanics_gate.main([str(path)]) == 0
+
+
+class TestFromToEnum:
+    @pytest.mark.parametrize(
+        "phrase",
+        [
+            "Сборка работает с любым типом: от нежити и свинобразов до аберраций.",
+            "В пуле есть всё, от мурлоков до драконов.",
+            "Мы разобрали всю нежить, от механик до основных синергий.",
+        ],
+    )
+    def test_enumeration_is_warning(self, phrase):
+        found = [f for f in check_bg_mechanics(phrase) if f["id"] == "style.from_to_enum"]
+        assert [f["severity"] for f in found] == ["warning"]
+        assert found[0]["evidence"].startswith("от ")
+
+    @pytest.mark.parametrize(
+        "phrase",
+        [
+            "Берите от 1 до 3 существ.",
+            "С 4-й до 6-й таверны стол держится.",
+            "Активация стоит от 5 золотых.",
+            "Таверна растёт от первого до шестого уровня.",
+            "Ваши существа получают +6/+6 от Дуэлянтки до конца хода.",
+            "Держите Ару от начала партии до финала.",
+            "От компаньона можно отказаться до сбора триплета.",
+            "Ранги от Алмаза до Легенды.",
+            "Результат зависит от стола до самого боя.",
+        ],
+    )
+    def test_numbers_tiers_and_time_are_clean(self, phrase):
+        assert "style.from_to_enum" not in style_codes(phrase)
+
+
+DUELIST_DOSSIER = {
+    "cards": [
+        {
+            "id": "BG37_888",
+            "name_ru": "Пустынная дуэлянтка",
+            "type": "MINION",
+            "techLevel": 6,
+            "races": ["ELEMENTAL"],
+            "text": "Когда ваше существо получает <b>бонусное свойство</b>, "
+            "ваши существа получают +6/+6.",
+        },
+        {
+            "id": "BG_TEST_1",
+            "name_ru": "Сонный страж",
+            "type": "MINION",
+            "techLevel": 2,
+            "races": [],
+            "text_ru": "<b>Провокация</b>. Не может атаковать.",
+        },
+    ]
+}
+DUELIST_PHRASE = (
+    "Важный нюанс механики: существо не может «получить» свойство, которое на нем уже "
+    "висит (например, повторный Божественный щит на уже защищенном элементале "
+    "Дуэлянтку не запустит), поэтому распределяйте воззвания по существам без этого свойства."
+)
+
+
+class TestUnverifiedMechanic:
+    def test_duelist_claim_with_dossier(self):
+        found = [
+            f for f in mechanics(DUELIST_PHRASE, dossier=DUELIST_DOSSIER)
+            if f["id"] == "bg.unverified_mechanic"
+        ]
+        assert len(found) == 1
+        assert found[0]["severity"] == "error"
+        assert "подтвердить у владельца или убрать" in found[0]["message"]
+        assert found[0]["meta"]["cards"] == ["Пустынная дуэлянтка"]
+
+    @pytest.mark.parametrize(
+        "phrase",
+        [
+            "Повторное свойство на том же существе эффект Дуэлянтки не запустит.",
+            "Пустынная дуэлянтка не срабатывает от повторного щита.",
+            "В движке Дуэлянтка считает только новые свойства.",
+        ],
+    )
+    def test_other_negative_claims(self, phrase):
+        assert "bg.unverified_mechanic" in codes(phrase, dossier=DUELIST_DOSSIER)
+
+    def test_without_dossier_rule_is_silent(self):
+        assert "bg.unverified_mechanic" not in codes(DUELIST_PHRASE)
+
+    @pytest.mark.parametrize(
+        "phrase",
+        [
+            "Дуэлянтка раздает +6/+6 всему столу, когда существо получает бонусное свойство.",
+            "Существо не может получить свойство дважды.",
+            "Сонный страж не может атаковать, зато держит Провокацию.",
+            "Если Дуэлянтка не пришла к 6-й таверне, переходите в другую сборку.",
+        ],
+    )
+    def test_card_text_and_unrelated_sentences_are_clean(self, phrase):
+        assert "bg.unverified_mechanic" not in codes(phrase, dossier=DUELIST_DOSSIER)
+
+
+# Статья 324840 о 15-м сезоне лежит в build/ основной рабочей копии (вне репозитория).
+S15_ARTICLE = Path(
+    os.environ.get(
+        "BG_S15_ARTICLE",
+        "/Users/zulut/Documents/ManacostTeam/build/bg-s15-publish/wp-live-324840-v8-plain.md",
+    )
+)
+S15_CARDS = Path(
+    os.environ.get(
+        "BG_S15_CARDS", "/Users/zulut/Documents/ManacostTeam/build/bg-s15-search/cards.ruRU.json"
+    )
+)
+
+
+@pytest.mark.skipif(
+    not (S15_ARTICLE.exists() and S15_CARDS.exists()), reason="локальная статья 324840 недоступна"
+)
+def test_season15_article_findings():
+    text = S15_ARTICLE.read_text(encoding="utf-8")
+    ids = sorted(set(re.findall(r'hs_bg id="([^"]+)"', text)))
+    dossier = bg_dossier.build_dossier(bg_dossier.load_cards(S15_CARDS), ids=ids)
+    found = check_bg_mechanics(text, dossier=dossier)
+    assert [f["id"] for f in found] == ["bg.unverified_mechanic"]
+    assert "Дуэлянтку не запустит" in found[0]["evidence"]
 
 
 # ---------------------------------------------------------------- dossier
