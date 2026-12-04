@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+## [1.20.29] — 2026-12-04
+
+- `editor`: новая изолированная стадия `reader_review` (после `literary_review`, до export): читатель-игрок отвечает на семь вопросов с точными цитатами, `issue`/`unverified` блокируют export; старые run загружаются и проходят новую стадию.
+- `editor`: `bg_mechanics_gate` ловит «лавку», «раскачку таверны», тире в прозе, перечисления «от X до Y» и утверждения о механике сверх текста карты (`bg.unverified_mechanic`, с досье).
+- `editor`: `wp_draft_sync pull|diff|push` — заливка черновика WordPress только из export `publish.py`, с защитой правок владельца и запретом смены статуса.
+- Пакеты 1.20.29: editor-team 1.24.0, manacost-publish 1.20.0.
+
 ## [1.20.28] — 2026-12-03
 
 - `research`: добавлен бесплатный прямой веб-поиск по YouTube (`youtube_web_search`, `route=web`, основной маршрут в `auto` без `YOUTUBE_API_KEY`) через нативные серверные фильтры дат YouTube (`sp=EgIIAg==/Aw==/BA==/BQ==`) и `ytInitialData`; исправлен `ytdlp_youtube_search` (переведён с невалидной схемы `ytsearchdate` на URL поиска с `--flat-playlist --playlist-end`), сохранены фолбэки `youtube-rss-search` и `TranscriptAPI`. Подготовлены пакеты 1.20.28: research-team 1.14.2, manacost-publish 1.19.2.

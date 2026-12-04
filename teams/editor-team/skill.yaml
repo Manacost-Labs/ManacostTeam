@@ -1,4 +1,4 @@
 name: editor-team
-version: "1.23.1"
+version: "1.24.0"
 team: EditorTeam
 entrypoint: SKILL.md

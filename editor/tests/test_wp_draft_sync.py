@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from test_publication_run import TEXT, prepared, reviews, write
+from test_publication_run import TEXT, pass_reader, prepared, reviews, write
 
 from editorteam import wp_draft_sync
 from editorteam.publication_run import export, submit
@@ -69,6 +69,7 @@ def exported_run(tmp_path):
     fact, literary = reviews(run)
     submit(run, stage="fact_review", artifact=write(tmp_path, "fact.json", fact))
     submit(run, stage="literary_review", artifact=write(tmp_path, "literary.json", literary))
+    pass_reader(run, tmp_path)
     export(run, output=tmp_path / "final.md")
     return run
 

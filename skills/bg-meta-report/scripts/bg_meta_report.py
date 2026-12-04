@@ -229,7 +229,7 @@ def check_article(article: Path, races: tuple[str, ...] | None = None) -> dict:
         warnings.append("нет финального «Удачи в таверне!»")
     return {"ok": not errors, "errors": errors, "warnings": warnings,
             "scope": "structure_and_style_signals", "publication_ready": False,
-            "required_reviews": ["fact_review", "literary_review"],
+            "required_reviews": ["fact_review", "literary_review", "reader_review"],
             "races": sorted(race_sections)}
 
 

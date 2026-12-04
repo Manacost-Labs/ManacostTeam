@@ -138,7 +138,7 @@ class BgMetaReportTest(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["scope"], "structure_and_style_signals")
         self.assertIs(result["publication_ready"], False)
-        self.assertEqual(result["required_reviews"], ["fact_review", "literary_review"])
+        self.assertEqual(result["required_reviews"], ["fact_review", "literary_review", "reader_review"])
 
     def test_article_gates(self):
         cases = {

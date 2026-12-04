@@ -1,4 +1,4 @@
 name: manacost-publish
-version: "1.19.2"
+version: "1.20.0"
 team: EditorTeam
 entrypoint: SKILL.md
