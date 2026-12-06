@@ -108,6 +108,68 @@ class PSDTeamBridgeTests(unittest.TestCase):
         self.assertEqual(argv[argv.index("--metadata") + 1], "none")
         self.assertEqual(argv[-2:], ["--out", "out.png"])
 
+    def test_clean_cutout_alpha_prunes_detached_islands_and_decontaminates_fringe(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            im = Image.new("RGBA", (80, 80), (0, 0, 0, 0))
+            # Main purple subject block (40x40 = 1600 px)
+            for y in range(20, 60):
+                for x in range(20, 60):
+                    im.putpixel((x, y), (110, 40, 180, 255))
+            # Pink background fringe along right border (semi-transparent)
+            for y in range(22, 58):
+                im.putpixel((60, y), (255, 110, 130, 140))
+            # Detached red lava island in corner (4x4 = 16 px < 1.5% of 1600)
+            for y in range(2, 6):
+                for x in range(2, 6):
+                    im.putpixel((x, y), (240, 60, 40, 255))
+            cut = root / "cut.png"
+            im.save(cut)
+            stats = photocraft_bridge.clean_cutout_alpha(
+                cut, min_island_ratio=0.02, erode_px=0, decontaminate=True
+            )
+            self.assertEqual(stats["islands_removed"], 1)
+            self.assertGreater(stats["decontaminated_pixels"], 0)
+            with Image.open(cut) as cleaned:
+                # Corner lava island is completely transparent now
+                self.assertEqual(cleaned.getpixel((3, 3))[3], 0)
+                # Fringe pixel took interior purple hue instead of bright pink
+                fringe_px = cleaned.getpixel((60, 40))
+                self.assertLess(fringe_px[0], 150)
+                self.assertGreater(fringe_px[2], 140)
+            qc = root / "qc.jpg"
+            photocraft_bridge.save_cutout_qc_sheet(cut, qc)
+            self.assertTrue(qc.is_file())
+
+    def test_build_card_fan_image_produces_transparent_canvas_with_optical_zoom(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            card = root / "card.png"
+            Image.new("RGBA", (100, 140), (40, 120, 220, 255)).save(card)
+            spec = {
+                "width": 400,
+                "height": 300,
+                "lens_center": [200, 150],
+                "cards": [
+                    {"path": str(card), "x": 150, "y": 150, "angle": 10, "height": 120},
+                    {"path": str(card), "x": 250, "y": 150, "angle": -10, "height": 120},
+                ],
+            }
+            outer = photocraft_bridge.build_card_fan_image(spec, scale_mult=1.0)
+            inner = photocraft_bridge.build_card_fan_image(spec, scale_mult=1.05)
+            self.assertEqual(outer.size, (400, 300))
+            self.assertEqual(inner.size, (400, 300))
+            self.assertEqual(outer.getpixel((0, 0))[3], 0)
+            self.assertGreater(outer.getpixel((150, 150))[3], 200)
+
 
 class PSDTeamAssetFinderTests(unittest.TestCase):
     def test_search_cards_matches_ru_en_and_id_excluding_golden_by_default(self):
@@ -125,6 +187,7 @@ class PSDTeamAssetFinderTests(unittest.TestCase):
         self.assertEqual(hits[0]["id"], "BG37_173")
         self.assertEqual(hits[0]["name_en"], "Surging Sanctifier")
         self.assertTrue(hits[0]["urls"]["orig_png"].endswith("/orig/BG37_173.png"))
+        self.assertTrue(hits[0]["urls"]["render_bgs_ru_png"].endswith("/bgs/latest/ruRU/512x/BG37_173.png"))
 
         hits_en = asset_finder.search_cards("Dream's End", cards_ru, cards_en)
         self.assertEqual(hits_en[0]["id"], "BE_017")

@@ -25,6 +25,8 @@ def art_urls_for_id(card_id: str) -> dict[str, str]:
         "square_512_jpg": f"https://art.hearthstonejson.com/v1/512x/{cid}.jpg",
         "render_ru_png": f"https://art.hearthstonejson.com/v1/render/latest/ruRU/512x/{cid}.png",
         "render_en_png": f"https://art.hearthstonejson.com/v1/render/latest/enUS/512x/{cid}.png",
+        "render_bgs_ru_png": f"https://art.hearthstonejson.com/v1/bgs/latest/ruRU/512x/{cid}.png",
+        "render_bgs_en_png": f"https://art.hearthstonejson.com/v1/bgs/latest/enUS/512x/{cid}.png",
     }
 
 
