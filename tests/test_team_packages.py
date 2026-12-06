@@ -860,10 +860,42 @@ with tempfile.TemporaryDirectory() as temporary:
         for ref in (
             "references/cover-art-direction.md",
             "references/black-empire-template.md",
+            "references/extract-hs-client-assets.md",
             "references/photocraft-masks-and-cutouts.md",
             "references/asset-and-screenshot-sourcing.md",
         ):
             self.assertTrue((skill / ref).is_file(), ref)
+
+        # 0. Offline extract-hs index CSV search via hs_client_assets.py under python -S
+        scan_csv = self.root / "hs-scan.csv"
+        scan_csv.write_text(
+            "bundle,type,name,path_id\n"
+            "initial_base_global-8411aad9-texture-0.unity3d,Texture2D,BaconLobby_Keyart_Illustration,-2471022403108420246\n",
+            encoding="utf-8",
+        )
+        client_proc = subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                str(skill / "scripts/hs_client_assets.py"),
+                "search",
+                "--index",
+                str(scan_csv),
+                "--query",
+                "BaconLobby",
+            ],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(client_proc.returncode, 0, client_proc.stdout + client_proc.stderr)
+        client_res = json.loads(client_proc.stdout)
+        self.assertEqual(client_res["count"], 1)
+        self.assertEqual(client_res["hits"][0]["name"], "BaconLobby_Keyart_Illustration")
 
         # 1. Offline card search from unpacked ZIP using python -S
         ru_cards = self.root / "psd-cards-ru.json"
