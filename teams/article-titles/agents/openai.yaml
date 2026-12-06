@@ -1,0 +1,4 @@
+interface:
+  display_name: "article-titles"
+  short_description: "Заголовки (H1), подзаголовки карточек и H2/H3 к статье в стиле прайма Манакоста"
+  default_prompt: "Use $article-titles to complete this task."

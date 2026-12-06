@@ -18,10 +18,11 @@ class TeamPackageTests(unittest.TestCase):
         import build_team_skills as builder
 
         entries = builder.load_registry(ROOT)
-        self.assertEqual(len(entries), 11)
+        self.assertEqual(len(entries), 12)
         self.assertEqual(len({entry["team"] for entry in entries}), 7)
         self.assertIn("card-shortcodes", {entry["name"] for entry in entries})
         self.assertIn("article-seo", {entry["name"] for entry in entries})
+        self.assertIn("article-titles", {entry["name"] for entry in entries})
         self.assertIn("guide-infographics", {entry["name"] for entry in entries})
         self.assertIn("manacost-publish", {entry["name"] for entry in entries})
 
@@ -244,7 +245,7 @@ with tempfile.TemporaryDirectory() as temporary:
             (plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
         )
         self.assertEqual(portable["name"], claude["name"])
-        self.assertEqual(len(list((plugin / "skills").glob("*/SKILL.md"))), 11)
+        self.assertEqual(len(list((plugin / "skills").glob("*/SKILL.md"))), 12)
 
     def test_editor_config_and_audit_work_without_repository_or_installed_dependencies(
         self,
@@ -695,6 +696,58 @@ with tempfile.TemporaryDirectory() as temporary:
             "Масса урона за один ход — гайд на Берн Мага от TrueBench",
         )
         self.assertEqual(process.stdout.strip(), "557")
+
+    def test_article_titles_helper_runs_from_package_without_site_packages(self):
+        skill = self.unpacked / "article-titles"
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                str(skill / "scripts/title_check.py"),
+                "--title",
+                "Три бога к 4 ходу — обзор Н'Зот Разбойника в Вольном",
+                "--subtitle",
+                "Знакомьтесь с безумной комбо-колодой Вольного, способной призвать сразу трех Н'Зотов уже на 3-4 ходу. Разбираем сборку и тонкости зеркального матча.",
+                "--genre",
+                "deck_guide",
+                "--keyword",
+                "Н'Зот Разбойник",
+                "--seo-title",
+                "Н'Зот Разбойник в Вольном: три бога к 4 ходу — обзор",
+            ],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        report = json.loads(process.stdout)
+        self.assertEqual(report["summary"]["verdict"], "pass")
+        self.assertIn("mechanic_number", report["hooks"])
+        ex_proc = subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                str(skill / "scripts/title_check.py"),
+                "--examples",
+                "--genre",
+                "meta_report",
+                "--limit",
+                "3",
+            ],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(ex_proc.returncode, 0, ex_proc.stdout + ex_proc.stderr)
+        self.assertEqual(len(json.loads(ex_proc.stdout)), 3)
 
     def test_guide_infographics_helper_runs_from_package_without_site_packages(self):
         skill = self.unpacked / "guide-infographics"

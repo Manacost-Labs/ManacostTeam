@@ -499,6 +499,14 @@
       "resources": []
     },
     {
+      "name": "article-titles",
+      "team": "EditorTeam",
+      "module": "editor",
+      "version": "1.0.0",
+      "source": "teams/article-titles",
+      "resources": []
+    },
+    {
       "name": "guide-infographics",
       "team": "SVGTeam",
       "module": "svg",
@@ -556,5 +564,5 @@
       ]
     }
   ],
-  "release_version": "1.20.29"
+  "release_version": "1.20.30"
 }
