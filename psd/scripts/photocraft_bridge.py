@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import os
 import shutil
@@ -134,6 +135,183 @@ def build_cutout_steps(
     return steps
 
 
+def clean_cutout_alpha(
+    path: Path,
+    *,
+    min_island_ratio: float = 0.015,
+    erode_px: int = 1,
+    decontaminate: bool = True,
+) -> dict[str, Any]:
+    """Remove detached background islands and decontaminate colored edge fringe on a cutout PNG."""
+    try:
+        from PIL import Image, ImageFilter
+    except ImportError as exc:
+        raise RuntimeError("clean_cutout_alpha requires Pillow (PIL)") from exc
+
+    with Image.open(path) as im:
+        rgba = im.convert("RGBA")
+    w, h = rgba.size
+    px = rgba.load()
+
+    # 1. Connected-component pruning of detached debris islands
+    islands_removed = 0
+    pixels_pruned = 0
+    if min_island_ratio > 0:
+        visited = bytearray(w * h)
+        components: list[list[tuple[int, int]]] = []
+        for y in range(h):
+            row_off = y * w
+            for x in range(w):
+                idx = row_off + x
+                if visited[idx] or px[x, y][3] < 24:
+                    continue
+                comp: list[tuple[int, int]] = []
+                q: collections.deque[tuple[int, int]] = collections.deque([(x, y)])
+                visited[idx] = 1
+                while q:
+                    cx, cy = q.popleft()
+                    comp.append((cx, cy))
+                    for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                        if 0 <= nx < w and 0 <= ny < h:
+                            nidx = ny * w + nx
+                            if not visited[nidx] and px[nx, ny][3] >= 24:
+                                visited[nidx] = 1
+                                q.append((nx, ny))
+                components.append(comp)
+        if components:
+            largest = max(len(c) for c in components)
+            cutoff = max(16, int(largest * min_island_ratio))
+            for comp in components:
+                if len(comp) < cutoff:
+                    islands_removed += 1
+                    pixels_pruned += len(comp)
+                    for cx, cy in comp:
+                        r, g, b, _ = px[cx, cy]
+                        px[cx, cy] = (r, g, b, 0)
+
+    # 2. Gentle 1px alpha contraction + slight feather to shave jagged edge halo
+    if erode_px > 0:
+        r_ch, g_ch, b_ch, a_ch = rgba.split()
+        size = max(3, 2 * int(erode_px) + 1)
+        a_eroded = a_ch.filter(ImageFilter.MinFilter(size))
+        a_soft = a_eroded.filter(ImageFilter.GaussianBlur(0.6))
+        rgba = Image.merge("RGBA", (r_ch, g_ch, b_ch, a_soft))
+        px = rgba.load()
+
+    # 3. Edge color decontamination: replace semi-transparent fringe RGB with nearest opaque interior RGB
+    decontaminated_pixels = 0
+    if decontaminate:
+        # Collect opaque seed pixels and pull interior RGB outward across fringe pixels (alpha 1..235)
+        orig = rgba.copy().load()
+        for y in range(h):
+            for x in range(w):
+                a = orig[x, y][3]
+                if 1 <= a <= 235:
+                    best_rgb = None
+                    for rad in (1, 2, 3):
+                        rs = gs = bs = cnt = 0
+                        for dy in range(-rad, rad + 1):
+                            ny = y + dy
+                            if not (0 <= ny < h):
+                                continue
+                            for dx in range(-rad, rad + 1):
+                                nx = x + dx
+                                if 0 <= nx < w and orig[nx, ny][3] >= 240:
+                                    cr, cg, cb, _ = orig[nx, ny]
+                                    rs += cr
+                                    gs += cg
+                                    bs += cb
+                                    cnt += 1
+                        if cnt:
+                            best_rgb = (rs // cnt, gs // cnt, bs // cnt)
+                            break
+                    if best_rgb is not None:
+                        px[x, y] = (*best_rgb, a)
+                        decontaminated_pixels += 1
+
+    rgba.save(path)
+    return {
+        "islands_removed": islands_removed,
+        "pixels_pruned": pixels_pruned,
+        "decontaminated_pixels": decontaminated_pixels,
+    }
+
+
+def save_cutout_qc_sheet(cutout_path: Path, qc_path: Path) -> str:
+    """Save a 2-up inspection sheet (dark charcoal + high-contrast magenta) to catch ragged edges early."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError as exc:
+        raise RuntimeError("--qc-sheet requires Pillow (PIL)") from exc
+
+    with Image.open(cutout_path) as im:
+        fg = im.convert("RGBA")
+        fg.thumbnail((520, 620), Image.Resampling.LANCZOS)
+    pw, ph = max(320, fg.width + 24), max(320, fg.height + 24)
+    sheet = Image.new("RGB", (pw * 2 + 36, ph + 44), (16, 18, 24))
+    draw = ImageDraw.Draw(sheet)
+    panels = [
+        ("DARK CHECK (catches white/light halo)", (24, 27, 34), 12),
+        ("MAGENTA CHECK (catches dark/torn debris)", (215, 38, 168), pw + 24),
+    ]
+    for title, bg_col, x0 in panels:
+        draw.text((x0, 8), title, fill=(245, 245, 250))
+        draw.rectangle([x0, 28, x0 + pw, 28 + ph], fill=bg_col)
+        ox = x0 + (pw - fg.width) // 2
+        oy = 28 + (ph - fg.height) // 2
+        sheet.paste(fg, (ox, oy), fg)
+    qc_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(qc_path, quality=92)
+    return str(qc_path)
+
+
+def build_card_fan_image(
+    spec: dict[str, Any],
+    *,
+    scale_mult: float = 1.0,
+) -> Any:
+    """Build a razor-sharp transparent RGBA fan of official card renders with layered shadows."""
+    try:
+        from PIL import Image, ImageFilter
+    except ImportError as exc:
+        raise RuntimeError("build-card-fan requires Pillow (PIL)") from exc
+
+    width = int(spec.get("width", 1176))
+    height = int(spec.get("height", 597))
+    cx0, cy0 = spec.get("lens_center", [604, 314])
+    cards = spec.get("cards", [])
+    if not isinstance(cards, list) or not cards:
+        raise ValueError("card fan spec requires a non-empty 'cards' list")
+
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    for item in cards:
+        card_path = Path(item["path"])
+        with Image.open(card_path) as im:
+            rgba = im.convert("RGBA")
+            bbox = rgba.getbbox()
+            if bbox:
+                rgba = rgba.crop(bbox)
+        target_h = max(16, int(round(float(item["height"]) * scale_mult)))
+        target_w = max(12, int(round(rgba.width * (target_h / rgba.height))))
+        card = rgba.resize((target_w, target_h), Image.Resampling.LANCZOS)
+        rot = card.rotate(float(item.get("angle", 0.0)), resample=Image.Resampling.BICUBIC, expand=True)
+
+        x = int(round(cx0 + (float(item["x"]) - cx0) * scale_mult))
+        y = int(round(cy0 + (float(item["y"]) - cy0) * scale_mult))
+        shadow_alpha = int(item.get("shadow_alpha", 160))
+        if shadow_alpha > 0:
+            alpha = rot.split()[3]
+            shad = Image.new("RGBA", (rot.width + 24, rot.height + 24), (0, 0, 0, 0))
+            shad_a = alpha.point(lambda a: int(a * shadow_alpha / 255))
+            shad_solid = Image.new("RGBA", rot.size, (4, 3, 14, 255))
+            shad_solid.putalpha(shad_a)
+            shad.paste(shad_solid, (12, 16))
+            shad = shad.filter(ImageFilter.GaussianBlur(7))
+            canvas.alpha_composite(shad, (x - shad.width // 2, y - shad.height // 2))
+        canvas.alpha_composite(rot, (x - rot.width // 2, y - rot.height // 2))
+    return canvas
+
+
 def validate_recipe(recipe: dict[str, Any]) -> list[str]:
     """Validate a JSON cover composition recipe before invoking PhotoCraft."""
     errors: list[str] = []
@@ -229,6 +407,21 @@ def _trim_transparent_alpha(path: Path) -> tuple[int, int]:
         return rgba.size
 
 
+def _try_rembg_cutout(src: Path, out: Path, *, flip_horizontal: bool = False) -> bool:
+    """Use neural rembg segmentation when installed; returns False if unavailable."""
+    try:
+        from PIL import Image
+        from rembg import remove  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    with Image.open(src) as im:
+        result = remove(im.convert("RGBA"))
+        if flip_horizontal:
+            result = result.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        result.save(out)
+    return True
+
+
 def cmd_find_cli(args: argparse.Namespace) -> int:
     cli = find_photocraft_cli(args.cli)
     if cli is None:
@@ -293,10 +486,6 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 
 
 def cmd_cutout(args: argparse.Namespace) -> int:
-    cli = find_photocraft_cli(args.cli)
-    if cli is None:
-        print("error: photocraft-cli not found", file=sys.stderr)
-        return 2
     src = Path(args.input)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -309,46 +498,89 @@ def cmd_cutout(args: argparse.Namespace) -> int:
             return 2
         protect_rect = (parts[0], parts[1], parts[2], parts[3])
 
-    steps = build_cutout_steps(
-        remove_colors=remove_colors,
-        fuzziness=args.fuzziness,
-        protect_rect=protect_rect,
-        protect_ellipse=not args.protect_box,
-        expand_px=args.expand,
-        feather_px=args.feather,
-        flip_horizontal=args.flip_h,
-    )
+    engine_used = "photocraft"
     with tempfile.TemporaryDirectory(prefix="psdteam-cutout-") as tmp:
         work_in = src
         if args.trim_letterbox:
             work_in = Path(tmp) / "trimmed.png"
             _trim_white_letterbox(src, work_in)
-        argv = build_run_argv(
-            cli,
-            input_file=work_in,
-            new_spec=None,
-            steps=steps,
-            out_path=out,
-            metadata="none",
+
+        if args.engine in ("auto", "rembg") and _try_rembg_cutout(work_in, out, flip_horizontal=args.flip_h):
+            engine_used = "rembg"
+        elif args.engine == "rembg":
+            print("error: --engine rembg requested, but rembg is not installed", file=sys.stderr)
+            return 2
+        else:
+            cli = find_photocraft_cli(args.cli)
+            if cli is None:
+                print("error: photocraft-cli not found", file=sys.stderr)
+                return 2
+            steps = build_cutout_steps(
+                remove_colors=remove_colors,
+                fuzziness=args.fuzziness,
+                protect_rect=protect_rect,
+                protect_ellipse=not args.protect_box,
+                expand_px=args.expand,
+                feather_px=args.feather,
+                flip_horizontal=args.flip_h,
+            )
+            argv = build_run_argv(
+                cli,
+                input_file=work_in,
+                new_spec=None,
+                steps=steps,
+                out_path=out,
+                metadata="none",
+            )
+            proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            if proc.returncode != 0:
+                print(proc.stderr or proc.stdout, file=sys.stderr)
+                return proc.returncode
+
+    cleanup_stats = None
+    if args.clean_islands or args.decontaminate:
+        cleanup_stats = clean_cutout_alpha(
+            out,
+            min_island_ratio=args.min_island_ratio if args.clean_islands else 0.0,
+            erode_px=args.erode if args.decontaminate else 0,
+            decontaminate=args.decontaminate,
         )
-        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
-        if proc.returncode != 0:
-            print(proc.stderr or proc.stdout, file=sys.stderr)
-            return proc.returncode
     final_size = _trim_transparent_alpha(out) if args.trim_alpha else None
+    qc_sheet = save_cutout_qc_sheet(out, Path(args.qc_sheet)) if args.qc_sheet else None
     print(
         json.dumps(
             {
                 "ok": True,
+                "engine": engine_used,
                 "input": str(src),
                 "output": str(out),
                 "bytes": out.stat().st_size,
                 "trimmed_size": list(final_size) if final_size else None,
+                "cleanup": cleanup_stats,
+                "qc_sheet": qc_sheet,
             },
             ensure_ascii=False,
             indent=2,
         )
     )
+    return 0
+
+
+def cmd_build_card_fan(args: argparse.Namespace) -> int:
+    spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+    out_outer = Path(args.out)
+    out_outer.parent.mkdir(parents=True, exist_ok=True)
+    outer_img = build_card_fan_image(spec, scale_mult=1.0)
+    outer_img.save(out_outer)
+    result: dict[str, Any] = {"ok": True, "outer": str(out_outer), "size": list(outer_img.size)}
+    if args.out_lens:
+        out_lens = Path(args.out_lens)
+        out_lens.parent.mkdir(parents=True, exist_ok=True)
+        lens_img = build_card_fan_image(spec, scale_mult=float(args.scale_mult))
+        lens_img.save(out_lens)
+        result["lens"] = str(out_lens)
+        result["scale_mult"] = float(args.scale_mult)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -447,9 +679,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_info.add_argument("--json", action="store_true", help="Output JSON instead of text tree")
     p_info.set_defaults(func=cmd_inspect)
 
-    p_cut = sub.add_parser("cutout", help="Cut out character art using PhotoCraft removeBackground + mask cleanup")
+    p_cut = sub.add_parser("cutout", help="Cut out character art with optional neural engine & alpha cleanup")
     p_cut.add_argument("input", help="Source character artwork (.png/.jpg)")
     p_cut.add_argument("--out", required=True, help="Output transparent .png path")
+    p_cut.add_argument("--engine", choices=["auto", "photocraft", "rembg"], default="auto", help="Cutout engine")
     p_cut.add_argument("--remove-colors", help="Comma-separated #rrggbb background island colors to erase on mask")
     p_cut.add_argument("--fuzziness", type=int, default=75, help="Color Range fuzziness 0..200 (default 75)")
     p_cut.add_argument("--protect-rect", help="Protect x,y,w,h region (e.g. glowing eyes) from colorRange erase")
@@ -457,9 +690,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_cut.add_argument("--expand", type=int, default=2, help="Expand colorRange mask selection px (default 2)")
     p_cut.add_argument("--feather", type=float, default=1.5, help="Feather colorRange mask selection px (default 1.5)")
     p_cut.add_argument("--flip-h", action="store_true", help="Flip cutout horizontally once (linked mask follows)")
-    p_cut.add_argument("--trim-letterbox", action="store_true", help="Trim white sidebars before removeBackground")
+    p_cut.add_argument("--trim-letterbox", action="store_true", help="Trim white sidebars before cutout")
+    p_cut.add_argument("--clean-islands", action="store_true", help="Prune detached debris islands from alpha mask")
+    p_cut.add_argument("--min-island-ratio", type=float, default=0.015, help="Minimum island ratio to keep (default 0.015)")
+    p_cut.add_argument("--decontaminate", action="store_true", help="Contract 1px edge and decontaminate fringe color")
+    p_cut.add_argument("--erode", type=int, default=1, help="Edge contraction pixels during decontaminate (default 1)")
     p_cut.add_argument("--trim-alpha", action="store_true", help="Crop empty transparent margin after cutout")
+    p_cut.add_argument("--qc-sheet", help="Save 2-up dark+magenta cutout inspection sheet before placing on cover")
     p_cut.set_defaults(func=cmd_cutout)
+
+    p_fan = sub.add_parser("build-card-fan", help="Build transparent RGBA card fan (+ optional lens-magnified copy)")
+    p_fan.add_argument("spec", help="JSON spec with width, height, lens_center, cards[{path,x,y,angle,height}]")
+    p_fan.add_argument("--out", required=True, help="Output outer card fan RGBA .png")
+    p_fan.add_argument("--out-lens", help="Optional optically magnified card fan RGBA .png for magnifying glass lens")
+    p_fan.add_argument("--scale-mult", type=float, default=1.04, help="Optical zoom multiplier inside lens (default 1.04)")
+    p_fan.set_defaults(func=cmd_build_card_fan)
 
     p_comp = sub.add_parser("compose", help="Run a JSON cover recipe on a master PSD via PhotoCraft")
     p_comp.add_argument("recipe", help="Path to JSON recipe file")

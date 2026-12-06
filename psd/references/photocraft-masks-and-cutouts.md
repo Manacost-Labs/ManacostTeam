@@ -1,6 +1,6 @@
-# Работа в PhotoCraft: маски, вырезка персонажей и 3D-композитинг
+# Работа в PhotoCraft: маски, чистая вырезка и приёмы композитинга
 
-Инструкция проверена напрямую на **PhotoCraft v0.23.1** (`photocraft-cli`, 1 009 команд движка) с реальным мастер-шаблоном `Black_Empire_shablon.psd` и полноразмерными артами Hearthstone.
+Инструкция проверена напрямую на **PhotoCraft v0.23.1** (`photocraft-cli`, 1 009 команд движка) с реальным мастер-шаблоном `Black_Empire_shablon.psd` и полноразмерными артами Hearthstone — включая разбор реальных ошибок вырезки.
 
 ## 1. Подключение PhotoCraft и навыка `photocraft`
 
@@ -11,48 +11,58 @@
 - **Поиск CLI-бинарника (`scripts/photocraft_bridge.py find-cli`):**
   - Windows: `C:\Program Files\PhotoCraft\photocraft-cli.exe` (или `PHOTOCRAFT_CLI` / `PATH`).
   - macOS: `/Applications/PhotoCraft.app/Contents/MacOS/photocraft-cli`.
-  - Всегда предпочитай headless CLI (`photocraft-cli info|run|convert|batch`) или MCP (`photocraft-cli mcp`), а не клики по GUI вслепую.
+  - Всегда предпочитай headless CLI (`photocraft-cli info|run|convert|batch`) или MCP (`photocraft-cli mcp`), а не слепые клики по GUI.
 
-## 2. Вырезка персонажей (Cutouts): от сырого арта к чистому PNG
+## 2. Лестница чистоты вырезки (почему `removeBackground` врёт на сложных артах)
 
-В PhotoCraft v0.23.1 нет нейросетевого `Select Subject` — используется классический алгоритм сегментации + guided-filter matting (`layer.removeBackground`, `select.subject`, `select.refineEdge`). При правильной подготовке он даёт студийную вырезку на 80%+ фулл-артов Hearthstone.
+**Критическое ограничение PhotoCraft v0.23.1:** `layer.removeBackground` и `select.subject` — это **классические (не нейросетевые)** алгоритмы. На шумных фэнтези-артах с лавой, огнём, дымом и камнями они рвут контур, оставляют оторванные куски фона (камни/искры) и грубо обрубают полупрозрачную магию в жёсткий овал.
 
-### Правило №1 — убери белые/пустые поля ДО вырезки!
-Официальные файлы `art.hearthstonejson.com/v1/orig/<ID>.png` (`512×512`) часто имеют **белые вертикальные поля по бокам**. Если подать такой файл в `layer.removeBackground` без обрезки, классический `Select Subject` примет за «объект» весь внутренний прямоугольник картинки вместо персонажа!
-- **Решение:** всегда обрезай белые/прозрачные рамки заранее (`python scripts/asset_finder.py fetch-art ... --trim-letterbox` или `python scripts/photocraft_bridge.py cutout ... --trim-letterbox`) либо бери некадрированные фулл-арты `*_full.jpg` с `hearthstone.wiki.gg` (`1500–4000 px`).
+Поэтому используй **4-уровневую лестницу выбора исходников** — всегда начинай сверху:
 
-### Вариант А — 1-шаговая вырезка (контрастный фон)
-Отлично работает на артах с чётким отделением силуэта от фона (проверено на `Balinda Stonehearth`, `Mantid Queen`, `Earthsong Shaman`, `Tichondrius`, обрезанном `Surging Sanctifier`):
+### Уровень 0 — Ноль риска кривой вырезки (приоритет №1!)
+1. **Полнокадровый официальный киарт / арт нового героя сезона на весь фон** (например, `Eternus_full.jpg` 3000×4000) + **маска лупы** (`[8] лупа`), **косой срез** (`[267]`) или **тавернная скатерть** (`[123]`). Единый студийный свет Blizzard, ноль рваных краёв!
+2. **Готовые прозрачные PNG с нативной альфой:** официальные русские рендеры карт (`https://art.hearthstonejson.com/v1/bgs/latest/ruRU/512x/<ID>.png`, `hs-manacost.ru` `bg37-2-*.webp`), прозрачные рендеры существ из Blizzard Press Center и ArtStation (`*_render.png`).
+
+### Уровень 1 — Нейросетевая вырезка для сложных фонов (`--engine rembg`)
+Если для гайда по колоде обязательно нужен персонаж, сидящий в огне/лаве/толпе, используй нейросетевую сегментацию (`rembg` с `birefnet-general` / `isnet-general-use` / `u2net`) до импорта в PhotoCraft:
 ```powershell
-photocraft-cli run hero_input.png \
-  --cmd layer.removeBackground --params '{"refine":true}' \
-  --metadata none --out hero_cutout.png
+python scripts/photocraft_bridge.py cutout hero.jpg --out hero_clean.png --engine auto --clean-islands --decontaminate --trim-alpha --qc-sheet hero_qc.jpg
 ```
+(`--engine auto` автоматически берёт `rembg`, если он установлен, иначе падает на `photocraft` + постобработку.)
 
-### Вариант Б — 2-шаговая вырезка с очисткой «островков» фона на маске
-Когда между щупальцами, крыльями или оружием остаются куски яркого фона (например, оранжево-розовая лава между щупальцами Н'Зота), чисти их **прямо в маске слоя**:
-```powershell
-photocraft-cli run nzoth_input.png \
-  --cmd layer.removeBackground --params '{"refine":true}' \
-  --cmd select.colorRange --params '{"select":"sampledColors","colors":["#ff7744","#ff9a68","#ff8090","#e86478"],"fuzziness":76,"sampleAllLayers":false}' \
-  --cmd select.rect --params '{"x":346,"y":264,"width":148,"height":242,"mode":"subtract","ellipse":true}' \
-  --cmd select.modify.expand --params '{"radius":2}' \
-  --cmd select.modify.feather --params '{"radius":1.8}' \
-  --cmd edit.fill --params '{"contents":"black","opacity":100,"target":"mask"}' \
-  --cmd select.deselect --params '{}' \
-  --metadata none --out nzoth_cutout.png
-```
-**Две критические тонкости, проверенные на практике:**
-1. **Защищай глаза и мелкие детали тем же цветом:** вычитай их область из выделения через `select.rect {"mode": "subtract", "ellipse": true}` до заливки маски (иначе у Н'Зота вырежутся огненные глаза!).
-2. **Заливай маску чёрным через `edit.fill`, а НЕ `edit.clear`:** `edit.fill {"contents": "black", "opacity": 100, "target": "mask"}` гарантированно прячет выделенную область; `edit.clear` зависит от фонового цвета палитры и может оставить фон видимым.
+### Уровень 2 — Нативный PhotoCraft + обязательная постобработка
+Допустим **только** на артах с ясным контрастным отделением силуэта от фона:
+1. **Убери белые поля ДО вырезки (`--trim-letterbox`):** на `art.hearthstonejson.com/v1/orig/*.png` белые боковые поля сбивают `Select Subject`.
+2. **Запусти очистку островов (`--clean-islands`):** удаляет все оторванные куски лавы/камней и мусорные островки по связным компонентам альфа-канала.
+3. **Запусти цветовую деконтаминацию (`--decontaminate`):** подрезает 1 px внешнего шума и заменяет цвет полупрозрачной каёмки на цвет ближайшего внутреннего пикселя объекта (убирает розовую/оранжевую/белую бахрому).
+4. **При 2-шаговой чистке внутренних «карманов» фона:**
+   - Выдели цвет фона через `select.colorRange`, **защити глаза/мелкие детали** через `select.rect {"mode": "subtract", "ellipse": true}`, затем залей маску чёрным через **`edit.fill {"contents": "black", "opacity": 100, "target": "mask"}`** (никогда не используй `edit.clear` на маске — он зависит от фонового цвета палитры!).
+5. **Обязательная проверка вырезки ДО вставки в PSD (`--qc-sheet`):** открой сгенерированный 2-панельный контрольный лист (персонаж на тёмном графите И на ярко-маджентовом фоне) на 100% масштабе. Если видны оторванные куски, дыры в теле или жёстко обрубленное облако энергии — **отбракуй этот арт или смени концепт на Уровень 0/1**.
 
-### Вариант В — ручная и точная доводка (`select.refineEdge`, `select.quick`, `select.magicWand`)
-- Для мягких краёв меха/огня/магии и снятия цветового ореола фона:
-  `select.refineEdge {"radius": 4, "smartRadius": true, "smooth": 8, "feather": 1.2, "shiftEdge": -12, "decontaminate": true, "output": "layerMask"}`.
-- Для локальных замкнутых карманов фона: `select.magicWand {"x": px, "y": px, "tolerance": 34, "contiguous": true}` → `select.modify.feather {"radius": 1.2}` → `edit.fill {"contents": "black", "target": "mask"}`.
-- Если фон по цвету и текстуре полностью сливается с персонажем (сложный «каша-арт»): возьми прозрачный PNG-рендер из Blizzard Press Center / ArtStation либо прогони предварительную нейросетевую сегментацию (`rembg` / `bria-rmbg` / `BiRefNet`) и импортируй готовый альфа-PNG через `file.placeEmbedded`.
+### Жёсткий запрет: никогда не прячь кривую вырезку под жирным `Outer Glow`!
+Размытое неоновое свечение по контуру (`Outer Glow` с `size > 8` и `opacity > 35`) **не скрывает** рваную маску — оно подчёркивает каждую неровность и превращает персонажа в дешёвую наклейку из 2007 года. Для посадки чистого силуэта используй мягкий `Drop Shadow`, общий цветокор сцены и мягкое затухание низа через градиентную маску.
 
-## 3. Работа с масками и трансформациями в PhotoCraft
+## 3. Точная технология фирменной «Лупы эксперта» (`[11] обзор лег` / `[8] лупа`)
+
+Один из сильнейших приёмов прайма Манакоста (подходит для рейтингов, обзоров стратегий нового сезона, разбора нерфов и новых карт):
+
+1. **Точная геометрия линзы `[8] лупа` в `Black_Empire_shablon.psd`:**
+   - Центр стекла: `(604, 314)`, внутренний радиус `232 px`.
+   - Эллиптическая маска (прячется точно под непрозрачной серебряной оправой без единой щели!):
+     `{"x": 369, "y": 79, "width": 470, "height": 470, "mode": "replace", "ellipse": true, "feather": 1}`.
+2. **Сборка веера реальных карт (`photocraft_bridge.py build-card-fan`):**
+   - Генерирует два идеально совмещённых прозрачных RGBA-слоя: внешний веер (`scale_mult=1.0`, 7–9 карт с мягкими тенями между картами) и внутренний слой для линзы (`scale_mult=1.04` от центра `(604, 314)` — даёт живой оптический эффект увеличительного стекла!).
+   - Задняя дуга карт расходится слева и справа от подвесной короны БГ (`x = 535..673, y = 0..192`), а 3–5 главных карт сидят в центре и нижней половине линзы — **корона не перекрывает ни одного названия и лица**.
+3. **Порядок слоёв под `[8] лупа`:**
+   - `BG_Season_KeyArt` (цельный киарт сезона, лёгкий `gaussianBlur 1.0px` + `Vibrance` + `Contrast`);
+   - `Portal_Glow` (мягкий радиальный `Screen`-свет в тон фона позади лупы);
+   - `Cards_OuterShadow` (внешний веер карт — `Gradient Overlay` 65–70% в тона фона + тонкий `Inner Glow` 5 px + `Drop Shadow`, **без** жирного внешнего ореола!);
+   - `Lens_Backdrop` (бархатный тёмный круг под маской `LENS_MASK`, чтобы карты внутри стекла читались на 100%);
+   - `Cards_InLens` (увеличенный `1.04×` полноцветный веер под маской `LENS_MASK`);
+   - `Lens_Glass_Sheen` (деликатный диагональный блик стекла 18–20% `Screen` под маской `LENS_MASK`);
+   - `[8] лупа` и `[10] микротень` из самого мастер-шаблона!
+
+## 4. Справочник масок, трансформаций и 3D pop-out в PhotoCraft v0.23.1
 
 | Задача | Точная команда PhotoCraft v0.23.1 |
 | :--- | :--- |
@@ -60,29 +70,18 @@ photocraft-cli run nzoth_input.png \
 | Маска по текущему выделению | `layer.layerMask.revealSelection {}` / `layer.layerMask.hideSelection {}` |
 | Превратить альфу PNG в редактируемую маску | `layer.layerMask.fromTransparency {}` |
 | Настроить плотность и растушёвку маски | `layer.layerMask.edit {"density": 100, "feather": 6}` |
-| Мягкое градиентное вливание края (скриншот/дым/ноги героя) | `paint.gradient {"from": [x1, y1], "to": [x2, y2], "style": "linear", "colors": ["#000000", "#ffffff"], "target": "mask"}` |
-| Перенести/скопировать маску на другой слой | `layer.layerMask.moveTo {"layer": id, "to": target_id, "copy": true, "replace": true}` |
-| Обтравочная маска (цветокор только на 1 слой ниже) | `layer.createClippingMask {}` или `"clipToPrevious": true` в `layer.newAdjustmentLayer.*` |
-| Отразить персонажа по горизонтали | `edit.transform.flipHorizontal {}` — **вызывай ОДИН раз!** Связанная маска отражается автоматически вместе с пикселями; повторный вызов с `"target": "mask"` вернёт маску назад! |
-
-## 4. Свет, интеграция и бесшовный 3D-выход за рамку
-
-1. **Посадка персонажа на фон (чтобы не выглядел «наклейкой»):**
-   - Под героем — мягкий градиент затемнения `gradient.fill.create` (`mode: "multiply"`) у края холста + цветной радиальный свет `gradient.fill.create` (`mode: "screen"`, цвет в тон магии героя: фиолетовый `#a855f7`, янтарный `#ff9f2e`, циановый `#38bdf8`).
-   - На самом герое — `layer.layerStyle.dropShadow` (`opacity: 80, distance: 14, size: 24, blend: "multiply"`) + мягкий контровой ореол `layer.layerStyle.outerGlow` (`opacity: 50–58, size: 22–24, blend: "screen"`).
-2. **Селективный 3D Frame Pop-Out (без тёмного шва на маске!):**
-   - Основной слой `Hero_Left` кладётся **НИЖЕ** `[291] рамка-империя` (и **ВЫШЕ** `[283] тень нижняя`): так внешние и нижние границы обложки идеально ровно обрезаются рамкой.
-   - Для 3D-выхода дублируй героя (`layer.duplicate`), подними дубликат **ВЫШЕ** `[291] рамка-империя` (но строго **НИЖЕ** `[308] рамка-империя-центр` и `[389] логотип манакост`).
-   - **Обязательно сними эффекты с дубликата:** `layer.layerStyle.replace {"effects": []}` (тень и свечение уже есть на нижнем слое; если оставить их на дубликате, граница прямоугольной маски даст заметную тёмную полосу поперёк персонажа!).
-   - Открой на дубликате только верхнюю зону перекрытия внутренней грани рамки: `select.rect {"x": x, "y": 4, "width": w, "height": 42, "feather": 2}` → `layer.layerMask.revealSelection {}` → `select.deselect {}`.
+| Мягкое градиентное вливание края в маске | `paint.gradient {"from": [x1, y1], "to": [x2, y2], "style": "linear", "colors": ["#000000", "#ffffff"], "target": "mask"}` |
+| Перенести/скопировать маску | `layer.layerMask.moveTo {"layer": id, "to": target_id, "copy": true, "replace": true}` |
+| Обтравочная маска (цветокор на 1 слой ниже) | `layer.createClippingMask {}` или `"clipToPrevious": true` в `layer.newAdjustmentLayer.*` |
+| Отразить персонажа по горизонтали | `edit.transform.flipHorizontal {}` — **вызывай ОДИН раз!** Связанная маска отражается вместе с пикселями автоматически. |
+| Бесшовный 3D pop-out поверх `[291] рамка-империя` | Основной слой лежит **ниже `291`**; дубликат переносится **выше `291`** (и строго **ниже `308`/`389`**), с дубликата **обязательно снимаются эффекты** `layer.layerStyle.replace {"effects": []}` (иначе граница маски даст тёмную полосу тени!), затем маской `select.rect` открывается только верхний выход. |
 
 ## 5. Пайплайн сохранения и верификации
 
-1. Сохраняй рабочий файл в **`.pcraft`** (родной формат PhotoCraft без потерь, все слои/маски/стили редактируются мгновенно).
-2. Для передачи в Photoshop делай `photocraft-cli convert cover.pcraft cover.psd` (учитывай: PhotoCraft v0.23.1 — alpha, сложные PSD стоит переоткрывать и проверять через `photocraft-cli info`).
-3. Для сайта и соцсетей экспортируй с **`--metadata none`**:
+1. Сохраняй рабочий проект в **`.pcraft`** (без потерь) + при необходимости `.psd` (`photocraft-cli convert cover.pcraft cover.psd`).
+2. Плоский экспорт для сайта — **строго с `--metadata none`** (убирает **11,6 МБ** XMP-хвоста из `Black_Empire_shablon.psd`):
    ```powershell
    photocraft-cli convert cover.pcraft cover.png --metadata none
    photocraft-cli convert cover.pcraft cover.jpg --quality 92 --metadata none
    ```
-4. Проверяй итог через `python scripts/cover_qc.py cover.jpg --contact-preview cover_qc.jpg` и **обязательно смотри глазами** оба масштаба (`1176×597` и миниатюру ленты `356×181`).
+3. Прогони `python scripts/cover_qc.py cover.jpg --genre <жанр> --contact-preview cover_qc.jpg` и **проверь глазами по 6-пунктовому фильтру** из `cover-art-direction.md`.
