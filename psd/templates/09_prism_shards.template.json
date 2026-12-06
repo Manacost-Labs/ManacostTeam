@@ -1,0 +1,50 @@
+{
+  "template_type": "prism-shards",
+  "slug": "cover_prism_shards",
+  "title": "Осколки кристалла / Зазеркалье (5 парящих 3D-граней)",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.42
+  },
+  "slots": {
+    "center": {
+      "path": "PATH_TO_CENTER_PRISM_HERO_ART.png",
+      "ax": 0.5,
+      "ay": 0.14
+    },
+    "top_left": {
+      "path": "PATH_TO_TOP_LEFT_SHARD_ART.png",
+      "ax": 0.5,
+      "ay": 0.2
+    },
+    "bottom_left": {
+      "path": "PATH_TO_BOTTOM_LEFT_SHARD_ART.png",
+      "ax": 0.5,
+      "ay": 0.24
+    },
+    "top_right": {
+      "path": "PATH_TO_TOP_RIGHT_SHARD_ART.png",
+      "ax": 0.5,
+      "ay": 0.2
+    },
+    "bottom_right": {
+      "path": "PATH_TO_BOTTOM_RIGHT_SHARD_ART.png",
+      "ax": 0.5,
+      "ay": 0.24
+    },
+    "bg": {
+      "path": "OPTIONAL_DEEP_VOID_OR_OCEAN_BG.png"
+    }
+  },
+  "options": {
+    "primary_color": "#38bdf8",
+    "secondary_color": "#c084fc",
+    "accent_color": "#fbbf24",
+    "bg_blur": 3.0,
+    "bg_darken": 140,
+    "seed": 919
+  }
+}

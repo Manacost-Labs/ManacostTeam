@@ -1,0 +1,49 @@
+{
+  "template_type": "arcane-astrolabe",
+  "slug": "cover_arcane_astrolabe",
+  "title": "Часовая астролябия и орбитальные медальоны",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.42
+  },
+  "slots": {
+    "center": {
+      "path": "PATH_TO_ENGINE_CENTER_ART.png",
+      "ax": 0.5,
+      "ay": 0.24
+    },
+    "left": {
+      "path": "PATH_TO_LEFT_ORBIT_SYNERGY_ART.png",
+      "ax": 0.5,
+      "ay": 0.26
+    },
+    "right": {
+      "path": "PATH_TO_RIGHT_ORBIT_SYNERGY_ART.png",
+      "ax": 0.5,
+      "ay": 0.26
+    },
+    "bg": {
+      "path": "OPTIONAL_WIDE_COSMIC_OR_BIOME_BG.png"
+    },
+    "gear": {
+      "path": "OPTIONAL_Gear_Bronze_A.png"
+    },
+    "gear_inner": {
+      "path": "OPTIONAL_Gear_Bronze_InnerA.png"
+    }
+  },
+  "options": {
+    "center_radius": 184,
+    "side_radius": 128,
+    "energy_color": "#38bdf8",
+    "gold_color": "#eab308",
+    "left_color": "#f59e0b",
+    "right_color": "#22d3ee",
+    "bg_blur": 2.0,
+    "bg_darken": 125,
+    "seed": 717
+  }
+}

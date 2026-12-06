@@ -881,6 +881,113 @@ def cmd_torn_parchment(args: argparse.Namespace) -> int:
     return 0
 
 
+def find_realesrgan_cli(explicit: str | None = None) -> Path | None:
+    """Locate portable `realesrgan-ncnn-vulkan` executable for GPU AI art upscaling."""
+    candidates: list[Path] = []
+    if explicit:
+        candidates.append(Path(explicit))
+    env_cli = os.environ.get("MANACOST_REALESRGAN_EXE") or os.environ.get("REALESRGAN_CLI")
+    if env_cli:
+        candidates.append(Path(env_cli))
+    found = shutil.which("realesrgan-ncnn-vulkan") or shutil.which("realesrgan-ncnn-vulkan.exe")
+    if found:
+        candidates.append(Path(found))
+    home = Path.home()
+    candidates.extend(
+        [
+            home / "Documents" / "ManacostTeam" / "tools" / "realesrgan" / "realesrgan-ncnn-vulkan.exe",
+            home / "Documents" / "ManacostTeam" / "tools" / "realesrgan" / "realesrgan-ncnn-vulkan",
+            Path(r"C:\Program Files\realesrgan-ncnn-vulkan\realesrgan-ncnn-vulkan.exe"),
+            Path("/usr/local/bin/realesrgan-ncnn-vulkan"),
+        ]
+    )
+    for cand in candidates:
+        if cand and cand.is_file():
+            return cand
+    return None
+
+
+def upscale_image(
+    src_path: Path,
+    out_path: Path,
+    *,
+    model: str = "realesrgan-x4plus",
+    scale: int = 4,
+    cli: Path | None = None,
+    min_side_threshold: int = 0,
+) -> dict[str, Any]:
+    """Upscale a low-res Hearthstone artwork via GPU `realesrgan-ncnn-vulkan` (or copy if already crisp)."""
+    from PIL import Image
+
+    src_path = Path(src_path)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(src_path) as im:
+        orig_w, orig_h = im.size
+    if min_side_threshold > 0 and min(orig_w, orig_h) >= min_side_threshold:
+        shutil.copy2(src_path, out_path)
+        return {
+            "ok": True,
+            "upscaled": False,
+            "reason": "already_high_res",
+            "input_size": [orig_w, orig_h],
+            "output_size": [orig_w, orig_h],
+            "output": str(out_path),
+        }
+
+    exe = cli or find_realesrgan_cli()
+    if exe is None:
+        raise FileNotFoundError("realesrgan-ncnn-vulkan executable not found")
+    models_dir = exe.parent / "models"
+    argv = [
+        str(exe),
+        "-i",
+        str(src_path),
+        "-o",
+        str(out_path),
+        "-n",
+        model,
+        "-s",
+        str(scale),
+        "-f",
+        "png",
+    ]
+    if models_dir.is_dir():
+        argv.extend(["-m", str(models_dir)])
+    proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+    if proc.returncode != 0 or not out_path.is_file():
+        raise RuntimeError(f"realesrgan-ncnn-vulkan failed (rc={proc.returncode}): {proc.stderr or proc.stdout}")
+    with Image.open(out_path) as out_im:
+        out_w, out_h = out_im.size
+    return {
+        "ok": True,
+        "upscaled": True,
+        "engine": str(exe),
+        "model": model,
+        "scale": scale,
+        "input_size": [orig_w, orig_h],
+        "output_size": [out_w, out_h],
+        "output": str(out_path),
+    }
+
+
+def cmd_upscale(args: argparse.Namespace) -> int:
+    exe = find_realesrgan_cli(args.upscaler_cli)
+    if exe is None:
+        print("error: realesrgan-ncnn-vulkan not found (set MANACOST_REALESRGAN_EXE or install to tools/realesrgan)", file=sys.stderr)
+        return 2
+    res = upscale_image(
+        Path(args.src),
+        Path(args.out),
+        model=args.model,
+        scale=int(args.scale),
+        cli=exe,
+        min_side_threshold=int(args.min_side),
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_slice_vfx(args: argparse.Namespace) -> int:
     res = slice_vfx_cell(
         Path(args.src),
@@ -1063,6 +1170,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_vfx.add_argument("--tint", help="Optional #RRGGBB tint color")
     p_vfx.add_argument("--luma-alpha", action="store_true", help="Convert additive black-background luminance to alpha")
     p_vfx.set_defaults(func=cmd_slice_vfx)
+
+    p_up = sub.add_parser("upscale", help="AI-upscale low-res Hearthstone card art via GPU realesrgan-ncnn-vulkan")
+    p_up.add_argument("src", help="Input artwork PNG/JPG")
+    p_up.add_argument("--out", required=True, help="Output upscaled PNG path")
+    p_up.add_argument("--model", default="realesrgan-x4plus", help="Real-ESRGAN model (default: realesrgan-x4plus)")
+    p_up.add_argument("--scale", type=int, default=4, choices=(2, 3, 4), help="Upscale factor (default: 4)")
+    p_up.add_argument("--min-side", type=int, default=0, help="Skip upscale when min(w,h) >= this value")
+    p_up.add_argument("--upscaler-cli", help="Explicit path to realesrgan-ncnn-vulkan executable")
+    p_up.set_defaults(func=cmd_upscale)
 
     p_comp = sub.add_parser("compose", help="Run a JSON cover recipe on a master PSD via PhotoCraft")
     p_comp.add_argument("recipe", help="Path to JSON recipe file")

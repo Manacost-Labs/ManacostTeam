@@ -1,0 +1,51 @@
+{
+  "template_type": "torn-parchment",
+  "slug": "cover_torn_parchment",
+  "title": "Прорванный пергамент + когти и шестерёнки (без панелей)",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.42
+  },
+  "slots": {
+    "bg": {
+      "path": "PATH_TO_WIDE_ENVIRONMENT_BG.png",
+      "ax": 0.5,
+      "ay": 0.45
+    },
+    "center": {
+      "path": "PATH_TO_CENTER_HERO_ART.jpg",
+      "ax": 0.5,
+      "ay": 0.28,
+      "crop_bottom": 0.0
+    },
+    "left": {
+      "path": "PATH_TO_LEFT_SYNERGY_ART.jpg",
+      "ax": 0.45,
+      "ay": 0.25,
+      "crop_bottom": 0.0
+    },
+    "right": {
+      "path": "PATH_TO_RIGHT_SYNERGY_ART.jpg",
+      "ax": 0.52,
+      "ay": 0.22,
+      "crop_bottom": 0.0
+    },
+    "parchment": {
+      "path": "PATH_TO_Parchment_DungeonCrawl.png"
+    },
+    "gear": {
+      "path": "PATH_TO_Gear_Bronze_A.png"
+    }
+  },
+  "options": {
+    "claw_rips": true,
+    "glow_color": "#38bdf8",
+    "hole_rx": 442,
+    "hole_ry": 262,
+    "bokeh_count": 26,
+    "seed": 372
+  }
+}

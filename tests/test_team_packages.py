@@ -1006,6 +1006,36 @@ with tempfile.TemporaryDirectory() as temporary:
         self.assertEqual(qc_data["status"], "PASS")
         self.assertEqual((qc_data["width"], qc_data["height"]), (1176, 597))
 
+        # 4. cover_templates.py list & init under python -S (all 9 templates bundled in ZIP)
+        tpl_list_proc = subprocess.run(
+            [sys.executable, "-S", str(skill / "scripts/cover_templates.py"), "list"],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(tpl_list_proc.returncode, 0, tpl_list_proc.stdout + tpl_list_proc.stderr)
+        tpl_data = json.loads(tpl_list_proc.stdout)
+        self.assertEqual(tpl_data["count"], 9)
+        self.assertTrue(all(item["exists"] for item in tpl_data["templates"]))
+
+        copied_spec = self.root / "starter-clash.json"
+        tpl_init_proc = subprocess.run(
+            [sys.executable, "-S", str(skill / "scripts/cover_templates.py"), "init", "diagonal-clash", "--out", str(copied_spec)],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(tpl_init_proc.returncode, 0, tpl_init_proc.stdout + tpl_init_proc.stderr)
+        self.assertEqual(json.loads(copied_spec.read_text(encoding="utf-8"))["template_type"], "diagonal-clash")
+
     def test_xml_runtime_contains_build_configs_lockfile_and_source_entrypoints(self):
         runtime = self.unpacked / "xml-team/runtime"
         for name in [

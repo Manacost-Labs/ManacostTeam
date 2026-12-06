@@ -1,0 +1,38 @@
+{
+  "template_type": "triptych-banners",
+  "slug": "cover_triptych_banners",
+  "title": "Три боевых штандарта (геральдический триптих)",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.42
+  },
+  "slots": {
+    "center": {
+      "path": "PATH_TO_TOP1_CENTER_BANNER_ART.png",
+      "ax": 0.5,
+      "ay": 0.14
+    },
+    "left": {
+      "path": "PATH_TO_TOP2_LEFT_BANNER_ART.png",
+      "ax": 0.5,
+      "ay": 0.18
+    },
+    "right": {
+      "path": "PATH_TO_TOP3_RIGHT_BANNER_ART.png",
+      "ax": 0.5,
+      "ay": 0.18
+    }
+  },
+  "options": {
+    "left_color": "#2dd4bf",
+    "center_color": "#fbbf24",
+    "right_color": "#f43f5e",
+    "ember_color": "#fbbf24",
+    "bg_blur": 2.4,
+    "bg_darken": 148,
+    "seed": 616
+  }
+}

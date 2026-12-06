@@ -1,8 +1,8 @@
 ---
 name: psd-team
-description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 6 архетипов композиций (рваный пергамент с когтями, V-разлом, пролом, портал, диегетическая сцена, лупа), маски, вырезка и 3D pop-out."
+description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 9 готовых однокомандных шаблонов (`cover_templates.py`), маски, вырезка, порталы/разломы и 3D pop-out."
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # PSDTeam
@@ -13,7 +13,7 @@ metadata:
 
 Прочитай из корня пакета:
 1. [cover-art-direction.md](references/cover-art-direction.md) — 6 жанровых языков, 8 крючков внимания, неприкосновенность фирменной шапки (`[389] логотип манакост` + `[354] bg` / значки классов), запрет рамочных карт с текстом на обычных обложках, запрет «скучного фона + двух персонажей по краям» и **6-пунктовый визуальный фильтр приёмки**.
-2. [cover-archetypes-cookbook.md](references/cover-archetypes-cookbook.md) — **каталог 6 разных композиционных архетипов** (Прорванный пергамент + когти/шестерёнки, Крылатый V-разлом, Пролом каменной стены, Разлом 4 миров + портал, Единая кинематографичная сцена, Лупа эксперта) с правилом анти-повтора и разбором технических ловушек VFX-спрайт-листов и водяных знаков.
+2. [cover-archetypes-cookbook.md](references/cover-archetypes-cookbook.md) — **каталог 9 однокомандных шаблонов (`scripts/cover_templates.py` + `templates/*.template.json`)** и 2 специальных сценарных форматов (Прорванный пергамент с когтями/шестерёнками, Крылатый V-разлом, Пролом каменной стены, Разлом 4 миров + портал, Косой разлом VS, Три боевых штандарта, Часовая астролябия, Доска таверны «Розыск», Парящие осколки кристалла, Единая диегетическая сцена, Лупа эксперта) с правилом анти-повтора и разбором технических ловушек VFX-спрайт-листов и водяных знаков.
 3. [black-empire-template.md](references/black-empire-template.md) — карта 309 слоёв `Black_Empire_shablon.psd` (шапка `MANACOST`/`VIP`, 11 классов + 7 рун ДК, 15 значков режимов включая `[354] bg`, флаги `[326]`, лианы Вольного, пресеты `[11] обзор лег`, `[123] лучшие карты поля`, `[200]`, `[267] косой срез`).
 4. [extract-hs-client-assets.md](references/extract-hs-client-assets.md) — выгрузка живых киартов сезонов (`BaconLobby_Keyart_Illustration`), нативно прозрачных `Talking_Heads_*`, `2:1` интерьеров (`PETFX_*_EndOfGameBackground*`), пергамента (`AdventureDungeonCrawl_Paper`), шестерёнок, рамок героев (`Hero_*_CM_Frame`), сплит-атласов `RGB+Mask` и официальных кириллических шрифтов (`BNT85.ttf`, `Belwe.ttf`) через `scripts/hs_client_assets.py`.
 5. [photocraft-masks-and-cutouts.md](references/photocraft-masks-and-cutouts.md) — 4-уровневая лестница чистоты вырезки, очистка островов и деконтаминация краёв, запрет маскировать брак жирным `Outer Glow`, технология «Лупы эксперта» и экспорт без 11,6 МБ XMP.
@@ -44,10 +44,15 @@ metadata:
      python scripts/photocraft_bridge.py slice-vfx work/FX_lightning_purple.png --cols 3 --rows 2 --col 0 --row 0 --tint "#46d2ff" --out work/arc_0.png
      ```
    - Если нужен внешний фулл-арт или вырезка: `asset_finder.py` → `photocraft_bridge.py cutout --engine auto --trim-letterbox --clean-islands --decontaminate --trim-alpha --qc-sheet work/hero_qc.jpg`.
-4. **Сборка в мастер-шаблоне через PhotoCraft.**
-   - Все тонкие диагональные линии/швы строй в `2×` supersampling, а центральный арт всегда дотягивай до `y = 0` (без пустой тёмной полосы под шапкой), держа лица героев ниже `y = 195`.
-   - Для 3D pop-out поверх `[291] рамка-империя`: дублируй слой выше `291`, **сними стили `layer.layerStyle.replace {"effects": []}`** и ограничивай маску только верхней планкой рамки (`x >= 28`, `x <= 1148`).
-   - Собери и экспортируй с `--metadata none`:
+4. **Быстрая однокомандная сборка по 9 сохранённым шаблонам (или кастомный рецепт PhotoCraft).**
+   - Посмотреть все 9 готовых шаблонов и их слоты:
+     ```powershell
+     python scripts/cover_templates.py list
+     python scripts/cover_templates.py init torn-parchment --out work/spec.json
+     python scripts/cover_templates.py build work/spec.json --out-dir out/my-cover --master-psd path/to/Black_Empire_shablon.psd
+     ```
+     Доступны 9 шаблонов: `torn-parchment`, `winged-v`, `shattered-breach`, `quad-portal`, `diagonal-clash`, `triptych-banners`, `arcane-astrolabe`, `tavern-wanted`, `prism-shards`. Каждый сам чистит белые поля, **автоматически апскейлит низкоразрешённые 512px арты в `4×` через GPU Real-ESRGAN** (`--upscale auto`, команда `photocraft_bridge.py upscale` при наличии `realesrgan-ncnn-vulkan`), держит лица ниже `[354] bg`, рендерит швы в `2×` supersampling и сохраняет нетронутую фирменную шапку шаблона.
+   - Для кастомной композиции и 3D pop-out поверх `[291] рамка-империя`: дублируй слой выше `291`, **сними стили `layer.layerStyle.replace {"effects": []}`** и ограничивай маску только верхней планкой рамки (`x >= 28`, `x <= 1148`), затем экспортируй с `--metadata none`:
      `python scripts/photocraft_bridge.py compose recipe.json --out-pcraft out/cover.pcraft --out-png out/cover.png --out-jpg out/cover.jpg --out-psd out/cover.psd`.
 5. **Технический QC + строгая визуальная приёмка (6 вопросов).**
    - Прогони `python scripts/cover_qc.py out/cover.jpg --genre <жанр> --contact-preview out/qc_preview.jpg`.

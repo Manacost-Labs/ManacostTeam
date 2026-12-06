@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "psd" / "scripts"))
 
 import asset_finder
 import cover_qc
+import cover_templates
 import hs_client_assets
 import photocraft_bridge
 
@@ -403,6 +404,114 @@ class PSDTeamClientAssetsTests(unittest.TestCase):
             with Image.open(out) as rgba:
                 self.assertEqual(rgba.mode, "RGBA")
                 self.assertEqual(rgba.getpixel((6, 6)), (160, 40, 210, 255))
+
+
+class PSDTeamCoverTemplatesTests(unittest.TestCase):
+    def test_all_nine_starter_templates_exist_and_parse(self):
+        tdir = cover_templates.find_templates_dir()
+        self.assertTrue(tdir.is_dir(), str(tdir))
+        self.assertEqual(len(cover_templates.TEMPLATE_CATALOG), 9)
+        for tid, info in cover_templates.TEMPLATE_CATALOG.items():
+            path = tdir / info["file"]
+            self.assertTrue(path.is_file(), f"Missing starter template {path}")
+            spec = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(spec["template_type"], tid)
+            self.assertIn("slots", spec)
+            self.assertIn("chrome", spec)
+
+    def test_chrome_presets_preserve_bg_crown_and_support_vip_wild_class(self):
+        bg_steps = cover_templates._chrome_steps({"chrome": {"mode": "battlegrounds"}})
+        self.assertIn(354, bg_steps[1]["params"]["layers"])
+        self.assertIn(389, bg_steps[1]["params"]["layers"])
+        self.assertIn(391, bg_steps[0]["params"]["layers"])
+
+        vip_wild = cover_templates._chrome_steps(
+            {"chrome": {"mode": "vip-battlegrounds", "wild": True, "class_layer": 374, "flag_layer": 321}}
+        )
+        self.assertIn(391, vip_wild[1]["params"]["layers"])
+        self.assertIn(307, vip_wild[1]["params"]["layers"])
+        self.assertIn(374, vip_wild[1]["params"]["layers"])
+        self.assertIn(321, vip_wild[1]["params"]["layers"])
+        self.assertNotIn(307, vip_wild[0]["params"]["layers"])
+
+    def test_all_nine_templates_prepare_valid_recipes_and_1176x597_layers(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Synthetic portrait art with white sidebars (tests _trim_white_bars without numpy)
+            def make_art(name: str, rgb: tuple[int, int, int]) -> str:
+                im = Image.new("RGB", (96, 96), (255, 255, 255))
+                for y in range(6, 90):
+                    for x in range(14, 82):
+                        im.putpixel((x, y), rgb)
+                p = root / name
+                im.save(p)
+                return str(p)
+
+            art_a = make_art("a.png", (210, 90, 40))
+            art_b = make_art("b.png", (40, 140, 220))
+            art_c = make_art("c.png", (150, 60, 210))
+            art_d = make_art("d.png", (60, 190, 95))
+            art_e = make_art("e.png", (220, 180, 50))
+            bg_p = make_art("bg.png", (28, 36, 62))
+            parch_p = make_art("parch.png", (215, 190, 145))
+            gear_p = root / "gear.png"
+            Image.new("RGBA", (64, 64), (175, 130, 65, 255)).save(gear_p)
+
+            cases = {
+                "torn-parchment": {"bg": bg_p, "center": art_a, "left": art_b, "right": art_c, "parchment": parch_p, "gear": str(gear_p)},
+                "winged-v": {"center": art_a, "center_sky": art_b, "top_left": art_b, "bottom_left": art_c, "top_right": art_d, "bottom_right": art_e},
+                "shattered-breach": {"center": art_a, "center_bottom_wave": art_e, "top_left": art_b, "bottom_left": art_c, "top_right": art_d, "bottom_right": art_e},
+                "quad-portal": {"portal": art_a, "top_left": art_b, "bottom_left": art_c, "top_right": art_d, "bottom_right": art_e},
+                "diagonal-clash": {"left": art_a, "right": art_b},
+                "triptych-banners": {"center": art_a, "left": art_b, "right": art_c, "bg": bg_p},
+                "arcane-astrolabe": {"center": art_a, "left": art_b, "right": art_c, "bg": bg_p, "gear": str(gear_p)},
+                "tavern-wanted": {"center": art_a, "left": art_b, "right": art_c, "parchment": parch_p},
+                "prism-shards": {"center": art_a, "top_left": art_b, "bottom_left": art_c, "top_right": art_d, "bottom_right": art_e, "bg": bg_p},
+            }
+            self.assertEqual(set(cases), set(cover_templates.TEMPLATE_CATALOG))
+
+            for tid, slots in cases.items():
+                work = root / f"work_{tid}"
+                spec = {
+                    "template_type": tid,
+                    "genre": "battlegrounds",
+                    "chrome": {"mode": "battlegrounds"},
+                    "slots": slots,
+                }
+                recipe = cover_templates.prepare_template_recipe(
+                    spec, base_dir=root, work_dir=work, upscale="off"
+                )
+                self.assertEqual(recipe["template_type"], tid)
+                self.assertEqual(recipe["canvas"], [1176, 597])
+                self.assertEqual(photocraft_bridge.validate_recipe(recipe), [])
+                placed = [s["params"]["path"] for s in recipe["steps"] if s["cmd"] == "file.placeEmbedded"]
+                self.assertGreaterEqual(len(placed), 1, tid)
+                for img_path in placed:
+                    with Image.open(img_path) as out_im:
+                        self.assertEqual(out_im.mode, "RGBA", tid)
+                        if tid != "quad-portal" or "portal" not in Path(img_path).name:
+                            self.assertEqual(out_im.size, (1176, 597), f"{tid}: {img_path}")
+
+    def test_upscale_image_skips_when_already_above_min_side_threshold(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hi = root / "hi.png"
+            out = root / "hi_out.png"
+            Image.new("RGB", (1200, 1000), (40, 80, 120)).save(hi)
+            res = photocraft_bridge.upscale_image(hi, out, min_side_threshold=920)
+            self.assertTrue(res["ok"])
+            self.assertFalse(res["upscaled"])
+            self.assertEqual(res["reason"], "already_high_res")
+            self.assertTrue(out.is_file())
 
 
 if __name__ == "__main__":

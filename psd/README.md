@@ -15,7 +15,9 @@
 ## Структура модуля
 
 - `references/cover-art-direction.md` — визуальная система прайма Манакоста: 6 жанров, 8 крючков внимания, запрет подмены фирменных значков (`[354] bg`), запрет лишних рамочных карт и антипаттерны.
-- `references/cover-archetypes-cookbook.md` — каталог 6 не повторяющихся архетипов композиций (прорванный пергамент с когтями/шестерёнками, крылатый V-разлом, пролом каменной стены, разлом 4 миров + портал, единая сцена/диегетический фрейм, лупа) и разбор технических ловушек VFX-спрайт-листов и водяных знаков.
+- `references/cover-archetypes-cookbook.md` — каталог **9 готовых однокомандных шаблонов** (прорванный пергамент с когтями/шестерёнками, крылатый V-разлом, пролом каменной стены, разлом 4 миров + портал, косой разлом VS, три боевых штандарта, часовая астролябия, доска таверны «Розыск», парящие осколки кристалла) + диегетическая сцена и лупа, а также разбор технических ловушек VFX-спрайт-листов и водяных знаков.
+- `templates/01_*.template.json` … `09_*.template.json` — готовые JSON-заготовки всех 9 шаблонов с настроенным chrome-пресетом (`battlegrounds` / `vip-battlegrounds` / `standard-neutral`, значки классов, лианы Вольного) и цветовой палитрой.
+- `scripts/cover_templates.py` — однокомандный сборщик всех 9 шаблонов (`list`, `init <template> --out spec.json`, `build spec.json --out-dir out/ --upscale auto`), автоматически подрезающий белые поля артов, апскейлящий низкоразрешённые 512px арты в `4×` через GPU `realesrgan-ncnn-vulkan` (`realesrgan-x4plus`), рисующий `2×` supersampled швы и запускающий PhotoCraft + `cover_qc.py`.
 - `references/black-empire-template.md` — полная карта 309 слоёв `Black_Empire_shablon.psd` и переключатели рубрик/классов/режимов.
 - `references/extract-hs-client-assets.md` — работа с локальным клиентом Hearthstone через `Manacost-Labs/extract-hs`: карта бандлов, автоопределение Unity, умный `alpha_mode`, сплит-атласы `RGB+Mask` и официальные кириллические шрифты.
 - `references/photocraft-masks-and-cutouts.md` — проверенные команды PhotoCraft v0.23.1: маски, вырезка персонажей, очистка сложных фонов, бесшовный 3D-выход за рамку, экспорт без XMP-раздувания.
@@ -38,7 +40,12 @@ python psd/scripts/hs_client_assets.py search --query "BaconLobby|Talking_Heads|
 python psd/scripts/hs_client_assets.py extract --bundle "initial_base_global-8411aad9-texture-36.unity3d" --match "Talking_Heads|ChapterArt" --out-dir build/cover-work/client --contact-sheet build/cover-work/client_sheet.jpg
 python psd/scripts/hs_client_assets.py extract-fonts --out-dir build/cover-work/fonts
 
-# 3. Собрать обложку поверх Black_Empire_shablon.psd (сохраняя фирменную шапку и [354] bg!) и проверить качество
+# 3. Быстро собрать обложку из одного из 9 сохранённых шаблонов в 1 команду:
+python psd/scripts/cover_templates.py list
+python psd/scripts/cover_templates.py init diagonal-clash --out build/cover-work/spec.json
+python psd/scripts/cover_templates.py build build/cover-work/spec.json --out-dir out/cover-demo --master-psd path/to/Black_Empire_shablon.psd
+
+# Или собрать кастомный рецепт поверх Black_Empire_shablon.psd (сохраняя фирменную шапку и [354] bg!) и проверить качество:
 python psd/scripts/photocraft_bridge.py compose recipe.json --out-pcraft out/cover.pcraft --out-png out/cover.png --out-jpg out/cover.jpg
 python psd/scripts/cover_qc.py out/cover.jpg --genre battlegrounds --contact-preview out/cover_qc_preview.jpg
 ```
