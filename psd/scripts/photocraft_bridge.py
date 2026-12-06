@@ -6,7 +6,9 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -566,6 +568,334 @@ def cmd_cutout(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_hex_rgb(hex_color: str) -> tuple[int, int, int]:
+    s = hex_color.strip().lstrip("#")
+    if len(s) == 3:
+        s = "".join(ch * 2 for ch in s)
+    if len(s) != 6:
+        raise ValueError(f"Expected #RRGGBB color, got {hex_color!r}")
+    return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+
+
+def _fbm_ring_radii(
+    n_pts: int,
+    *,
+    rx: float,
+    ry: float,
+    roughness: float = 0.11,
+    seed: int = 42,
+) -> list[tuple[float, float]]:
+    """Generate deterministic multi-octave jagged paper-tear contour points around (0, 0)."""
+    rng = random.Random(seed)
+    octaves = [
+        (3, 0.34, rng.uniform(0.0, math.tau)),
+        (5, 0.24, rng.uniform(0.0, math.tau)),
+        (9, 0.18, rng.uniform(0.0, math.tau)),
+        (17, 0.12, rng.uniform(0.0, math.tau)),
+        (31, 0.08, rng.uniform(0.0, math.tau)),
+        (59, 0.04, rng.uniform(0.0, math.tau)),
+    ]
+    pts: list[tuple[float, float]] = []
+    for i in range(n_pts):
+        ang = (i / n_pts) * math.tau
+        disp = 0.0
+        for freq, amp, phase in octaves:
+            disp += amp * math.sin(freq * ang + phase)
+        # Sharp micro-paper teeth
+        tooth = rng.uniform(-0.022, 0.022)
+        scale = 1.0 + roughness * disp + tooth
+        pts.append((math.cos(ang) * rx * scale, math.sin(ang) * ry * scale))
+    return pts
+
+
+def build_torn_parchment_overlay(
+    *,
+    width: int = 1176,
+    height: int = 597,
+    parchment_path: Path | None = None,
+    gear_path: Path | None = None,
+    center: tuple[float, float] | None = None,
+    hole_rx: float = 415.0,
+    hole_ry: float = 258.0,
+    roughness: float = 0.13,
+    lip_px: int = 7,
+    claw_rips: bool = False,
+    glow_color: str | None = None,
+    seed: int = 42,
+) -> Any:
+    """Build a prime-Manacost ragged torn-parchment RGBA overlay with fibrous white tear lips,
+    optional sepia tavern gears, optional glowing claw-slash rips, and cast drop shadow.
+    """
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+
+    cx, cy = center if center is not None else (width / 2.0, height * 0.53)
+
+    # 1. Base antique parchment paper canvas
+    if parchment_path and Path(parchment_path).is_file():
+        raw = Image.open(parchment_path).convert("RGB")
+        # If raw Blizzard AdventureDungeonCrawl_Paper (1024x1024 with dark wooden frame), crop its parchment center
+        if raw.size == (1024, 1024):
+            corner = raw.getpixel((12, 12))
+            mid = raw.getpixel((512, 320))
+            if sum(corner) < 160 and sum(mid) > 350:
+                raw = raw.crop((78, 62, 944, 620))
+        scale = max(width / raw.width, height / raw.height)
+        nw, nh = int(round(raw.width * scale)), int(round(raw.height * scale))
+        paper = raw.resize((nw, nh), Image.Resampling.LANCZOS)
+        x0, y0 = (nw - width) // 2, (nh - height) // 2
+        paper = paper.crop((x0, y0, x0 + width, y0 + height))
+        paper = ImageEnhance.Color(paper).enhance(1.06)
+        paper = ImageEnhance.Contrast(paper).enhance(1.08)
+    else:
+        # Procedural warm antique sepia parchment fallback (100% offline deterministic!)
+        rng = random.Random(seed)
+        paper = Image.new("RGB", (width, height), (206, 174, 126))
+        d = ImageDraw.Draw(paper)
+        for _ in range(180):
+            rx = rng.randint(0, width)
+            ry = rng.randint(0, height)
+            rad = rng.randint(18, 95)
+            shade = rng.randint(-16, 12)
+            col = (max(0, min(255, 206 + shade)), max(0, min(255, 174 + shade)), max(0, min(255, 126 + shade)))
+            d.ellipse([rx - rad, ry - rad, rx + rad, ry + rad], fill=col)
+        paper = paper.filter(ImageFilter.GaussianBlur(14))
+
+    paper_rgba = paper.convert("RGBA")
+
+    # Subtle dark aged vignette around the outer parchment perimeter
+    vig = Image.new("L", (width, height), 0)
+    vd = ImageDraw.Draw(vig)
+    vd.ellipse([width * 0.04, height * 0.02, width * 0.96, height * 0.98], fill=255)
+    vig = vig.filter(ImageFilter.GaussianBlur(55))
+    dark_tint = Image.new("RGBA", (width, height), (36, 20, 8, 130))
+    from PIL import ImageOps
+    dark_tint.putalpha(ImageOps.invert(vig).point(lambda v: int(v * 0.58)))
+    paper_rgba.alpha_composite(dark_tint)
+
+    # 2. Optional vintage sepia tavern gears printed onto the parchment margins (prime Manacost signature!)
+    if gear_path and Path(gear_path).is_file():
+        g_raw = Image.open(gear_path).convert("RGBA")
+        # Convert gear luminance/alpha to dark antique sepia silhouette (strips green VFX glow on MechaJaraxxus gears!)
+        g_gray = g_raw.convert("L")
+        g_alpha_src = g_raw.getchannel("A")
+        # Keep metallic gear core (brighter than dark background, avoiding soft green halo)
+        r_ch, g_ch, b_ch = g_raw.convert("RGB").split()
+        # Gear metal has low green-minus-red compared to neon green glow
+        r_b, g_b, b_b = r_ch.tobytes(), g_ch.tobytes(), b_ch.tobytes()
+        a_b = g_alpha_src.tobytes()
+        mask_bytes = bytearray(len(a_b))
+        for idx in range(len(a_b)):
+            rr, gg, bb, aa = r_b[idx], g_b[idx], b_b[idx], a_b[idx]
+            green_excess = gg - max(rr, bb)
+            luma = (rr + gg + bb) // 3
+            if aa > 40 and luma > 42 and green_excess < 28:
+                mask_bytes[idx] = min(255, aa)
+        g_mask = Image.frombytes("L", g_raw.size, bytes(mask_bytes)).filter(ImageFilter.GaussianBlur(0.8))
+        g_sepia = Image.new("RGBA", g_raw.size, (88, 54, 24, 255))
+        g_sepia.putalpha(g_mask.point(lambda v: int(v * 0.56)))
+        placements = [
+            (72, 115, 190, 12),
+            (132, 468, 148, -24),
+            (width - 78, 128, 185, -18),
+            (width - 122, 474, 152, 22),
+        ]
+        for gx, gy, gsize, gang in placements:
+            gp = g_sepia.resize((gsize, gsize), Image.Resampling.LANCZOS).rotate(gang, expand=True)
+            paper_rgba.alpha_composite(gp, (int(gx - gp.width // 2), int(gy - gp.height // 2)))
+
+    # 3. Carve organic multi-octave torn opening (2x supersampled!)
+    s_w, s_h = width * 2, height * 2
+    ring_outer = _fbm_ring_radii(240, rx=hole_rx, ry=hole_ry, roughness=roughness, seed=seed)
+    ring_inner = _fbm_ring_radii(240, rx=max(10.0, hole_rx - lip_px), ry=max(10.0, hole_ry - lip_px), roughness=roughness * 1.15, seed=seed + 7)
+
+    # hole_mask: 255 = open hole, 0 = parchment stays
+    hole_outer = Image.new("L", (s_w, s_h), 0)
+    hole_inner = Image.new("L", (s_w, s_h), 0)
+    d_out = ImageDraw.Draw(hole_outer)
+    d_in = ImageDraw.Draw(hole_inner)
+    d_out.polygon([((cx + x) * 2, (cy + y) * 2) for x, y in ring_outer], fill=255)
+    d_in.polygon([((cx + x) * 2, (cy + y) * 2) for x, y in ring_inner], fill=255)
+
+    # Optional organic curved jagged claw-slash rips cutting outward into the parchment wings!
+    claw_glow_mask = Image.new("L", (s_w, s_h), 0)
+    if claw_rips:
+        rng_c = random.Random(seed + 101)
+        d_cl = ImageDraw.Draw(claw_glow_mask)
+        # Asymmetric curved 3-claw arcs on left & right (natural jagged paper tear, never straight ruler triangles!)
+        claw_arcs = [
+            # Left wing (sweeping down-right into the opening)
+            (108, 198, 255, 258, -16, 8.5),
+            (78, 274, 240, 322, -12, 10.5),
+            (116, 356, 252, 392, -10, 8.0),
+            # Right wing (slightly offset vertically for hand-torn asymmetry!)
+            (width - 114, 214, width - 252, 270, 14, 8.0),
+            (width - 82, 294, width - 238, 338, 12, 10.0),
+            (width - 122, 372, width - 256, 404, 10, 7.5),
+        ]
+        for x0, y0, x1, y1, bend, half_w in claw_arcs:
+            steps = 18
+            top_edge_o, bot_edge_o = [], []
+            top_edge_i, bot_edge_i = [], []
+            dx, dy = x1 - x0, y1 - y0
+            ln = max(1.0, math.hypot(dx, dy))
+            nx, ny = -dy / ln, dx / ln
+            for k in range(steps + 1):
+                t = k / steps
+                arc = math.sin(t * math.pi)
+                # Tapered organic tear width (pointed at outer tip t=0, opens seamlessly into main rip at t=1)
+                w_out = half_w * (t ** 0.72) * (0.75 + 0.45 * arc)
+                w_in = max(0.0, w_out - lip_px * 0.62)
+                cx_t = x0 + dx * t + nx * bend * arc
+                cy_t = y0 + dy * t + ny * bend * arc
+                jit1 = rng_c.uniform(-2.6, 2.6) * (0.3 + 0.7 * arc)
+                jit2 = rng_c.uniform(-2.6, 2.6) * (0.3 + 0.7 * arc)
+                top_edge_o.append(((cx_t + nx * (w_out + jit1)) * 2, (cy_t + ny * (w_out + jit1)) * 2))
+                bot_edge_o.append(((cx_t - nx * (w_out + jit2)) * 2, (cy_t - ny * (w_out + jit2)) * 2))
+                top_edge_i.append(((cx_t + nx * (w_in + jit1 * 0.7)) * 2, (cy_t + ny * (w_in + jit1 * 0.7)) * 2))
+                bot_edge_i.append(((cx_t - nx * (w_in + jit2 * 0.7)) * 2, (cy_t - ny * (w_in + jit2 * 0.7)) * 2))
+            poly_o = top_edge_o + list(reversed(bot_edge_o))
+            poly_i = top_edge_i + list(reversed(bot_edge_i))
+            d_out.polygon(poly_o, fill=255)
+            d_in.polygon(poly_i, fill=255)
+            d_cl.polygon(poly_o, fill=255)
+
+    hole_outer_sm = hole_outer.resize((width, height), Image.Resampling.LANCZOS)
+    hole_inner_sm = hole_inner.resize((width, height), Image.Resampling.LANCZOS)
+
+    # 4. Build final RGBA canvas:
+    #    Layer A: Cast drop shadow falling from the parchment onto the scene inside the tear
+    #    Layer B: Optional subtle magic bleed glow along torn edges / claw rips
+    #    Layer C: Torn fibrous white paper inner lip (between hole_inner and hole_outer)
+    #    Layer D: Main aged parchment surface (outside hole_outer)
+    out = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+
+    # Drop shadow cast inward into the open tear cavity
+    parchment_solid = ImageOps.invert(hole_inner_sm)
+    shadow_alpha = parchment_solid.filter(ImageFilter.GaussianBlur(10))
+    # Restrict shadow so it only shows INSIDE the open hole (offset +3,+6 px)
+    shadow_shifted = Image.new("L", (width, height), 0)
+    shadow_shifted.paste(shadow_alpha, (3, 6))
+    # Multiply shadow by hole_inner_sm so shadow falls strictly inside the tear!
+    sh_b = shadow_shifted.tobytes()
+    hi_b = hole_inner_sm.tobytes()
+    sh_masked = Image.frombytes(
+        "L", (width, height), bytes((sh_b[i] * hi_b[i] * 185) // (255 * 255) for i in range(len(sh_b)))
+    )
+    shadow_rgba = Image.new("RGBA", (width, height), (8, 5, 14, 255))
+    shadow_rgba.putalpha(sh_masked)
+    out.alpha_composite(shadow_rgba)
+
+    # Optional glowing energy rim bleeding along claw rips & tear lip
+    if glow_color:
+        gr, gg, gb = _parse_hex_rgb(glow_color)
+        rim_src = claw_glow_mask.resize((width, height), Image.Resampling.LANCZOS) if claw_rips else hole_outer_sm
+        rim_blur = rim_src.filter(ImageFilter.GaussianBlur(8))
+        glow_rgba = Image.new("RGBA", (width, height), (gr, gg, gb, 255))
+        glow_rgba.putalpha(rim_blur.point(lambda v: int(v * 0.65)))
+        out.alpha_composite(glow_rgba)
+
+    # Creamy fibrous white torn-pulp inner edge (visible between hole_inner and hole_outer!)
+    ho_b = hole_outer_sm.tobytes()
+    lip_alpha = Image.frombytes(
+        "L", (width, height), bytes(max(0, ho_b[i] - hi_b[i]) for i in range(len(ho_b)))
+    )
+    lip_rgba = Image.new("RGBA", (width, height), (244, 232, 206, 255))
+    lip_rgba.putalpha(lip_alpha)
+
+    # Main aged parchment surface (strictly outside hole_outer)
+    paper_alpha = ImageOps.invert(hole_outer_sm)
+    paper_rgba.putalpha(paper_alpha)
+
+    out.alpha_composite(lip_rgba)
+    out.alpha_composite(paper_rgba)
+    return out
+
+
+def slice_vfx_cell(
+    src_path: Path,
+    out_path: Path,
+    *,
+    cols: int = 3,
+    rows: int = 2,
+    col: int = 0,
+    row: int = 0,
+    tint_color: str | None = None,
+    luma_to_alpha: bool = False,
+) -> dict[str, Any]:
+    """Slice ONE single cell from a Blizzard VFX sprite sheet so tiled grids never get stamped raw."""
+    from PIL import Image
+
+    if cols < 1 or rows < 1 or not (0 <= col < cols) or not (0 <= row < rows):
+        raise ValueError(f"Invalid sprite grid cell ({col},{row}) in {cols}x{rows}")
+
+    im = Image.open(src_path).convert("RGBA")
+    cw, ch = im.width // cols, im.height // rows
+    cell = im.crop((col * cw, row * ch, (col + 1) * cw, (row + 1) * ch))
+
+    if tint_color or luma_to_alpha:
+        rgb = _parse_hex_rgb(tint_color) if tint_color else None
+        raw_px = cell.tobytes()
+        out_px = bytearray(len(raw_px))
+        for i in range(0, len(raw_px), 4):
+            r, g, b, a = raw_px[i], raw_px[i + 1], raw_px[i + 2], raw_px[i + 3]
+            if luma_to_alpha:
+                luma = int(0.299 * r + 0.587 * g + 0.114 * b)
+                a = min(255, int(luma * 1.4))
+            if rgb is not None:
+                core = max(0.0, (a / 255.0 - 0.55) / 0.45)
+                r = int(rgb[0] * (1.0 - core) + 255.0 * core)
+                g = int(rgb[1] * (1.0 - core) + 255.0 * core)
+                b = int(rgb[2] * (1.0 - core) + 255.0 * core)
+            out_px[i : i + 4] = bytes((r, g, b, a))
+        cell = Image.frombytes("RGBA", cell.size, bytes(out_px))
+
+    bbox = cell.getbbox()
+    if bbox:
+        cell = cell.crop(bbox)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    cell.save(out_path)
+    return {"output": str(out_path), "size": [cell.width, cell.height], "grid": [cols, rows], "cell": [col, row]}
+
+
+def cmd_torn_parchment(args: argparse.Namespace) -> int:
+    cx = float(args.center_x) if args.center_x is not None else args.width / 2.0
+    cy = float(args.center_y) if args.center_y is not None else args.height * 0.53
+    img = build_torn_parchment_overlay(
+        width=args.width,
+        height=args.height,
+        parchment_path=Path(args.parchment) if args.parchment else None,
+        gear_path=Path(args.gear) if args.gear else None,
+        center=(cx, cy),
+        hole_rx=float(args.hole_rx),
+        hole_ry=float(args.hole_ry),
+        roughness=float(args.roughness),
+        lip_px=int(args.lip_px),
+        claw_rips=bool(args.claw_rips),
+        glow_color=args.glow_color,
+        seed=int(args.seed),
+    )
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out)
+    print(json.dumps({"ok": True, "output": str(out), "size": list(img.size)}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_slice_vfx(args: argparse.Namespace) -> int:
+    res = slice_vfx_cell(
+        Path(args.src),
+        Path(args.out),
+        cols=int(args.cols),
+        rows=int(args.rows),
+        col=int(args.col),
+        row=int(args.row),
+        tint_color=args.tint,
+        luma_to_alpha=bool(args.luma_alpha),
+    )
+    print(json.dumps({"ok": True, **res}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_build_card_fan(args: argparse.Namespace) -> int:
     spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
     out_outer = Path(args.out)
@@ -705,6 +1035,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_fan.add_argument("--out-lens", help="Optional optically magnified card fan RGBA .png for magnifying glass lens")
     p_fan.add_argument("--scale-mult", type=float, default=1.04, help="Optical zoom multiplier inside lens (default 1.04)")
     p_fan.set_defaults(func=cmd_build_card_fan)
+
+    p_torn = sub.add_parser("torn-parchment", help="Generate prime-Manacost torn-parchment RGBA overlay with fibrous lips, gears & optional claw rips")
+    p_torn.add_argument("--out", required=True, help="Output RGBA PNG path")
+    p_torn.add_argument("--parchment", help="Optional Blizzard parchment texture PNG (e.g. AdventureDungeonCrawl_Paper.png)")
+    p_torn.add_argument("--gear", help="Optional Blizzard gear texture PNG (e.g. MechaJaraxxus_GearBox_Gear_A.png)")
+    p_torn.add_argument("--width", type=int, default=1176)
+    p_torn.add_argument("--height", type=int, default=597)
+    p_torn.add_argument("--center-x", type=float, default=None)
+    p_torn.add_argument("--center-y", type=float, default=None)
+    p_torn.add_argument("--hole-rx", type=float, default=415.0)
+    p_torn.add_argument("--hole-ry", type=float, default=258.0)
+    p_torn.add_argument("--roughness", type=float, default=0.13)
+    p_torn.add_argument("--lip-px", type=int, default=7)
+    p_torn.add_argument("--claw-rips", action="store_true", help="Carve 3 parallel diagonal claw-slash rips on left & right wings")
+    p_torn.add_argument("--glow-color", help="Optional #RRGGBB magic bleed along torn edges / claw rips")
+    p_torn.add_argument("--seed", type=int, default=42)
+    p_torn.set_defaults(func=cmd_torn_parchment)
+
+    p_vfx = sub.add_parser("slice-vfx", help="Slice a single clean cell from a Blizzard VFX sprite sheet with optional tint/luma-alpha")
+    p_vfx.add_argument("src", help="Source VFX sprite sheet PNG")
+    p_vfx.add_argument("--out", required=True, help="Output sliced cell PNG")
+    p_vfx.add_argument("--cols", type=int, default=3)
+    p_vfx.add_argument("--rows", type=int, default=2)
+    p_vfx.add_argument("--col", type=int, default=0)
+    p_vfx.add_argument("--row", type=int, default=0)
+    p_vfx.add_argument("--tint", help="Optional #RRGGBB tint color")
+    p_vfx.add_argument("--luma-alpha", action="store_true", help="Convert additive black-background luminance to alpha")
+    p_vfx.set_defaults(func=cmd_slice_vfx)
 
     p_comp = sub.add_parser("compose", help="Run a JSON cover recipe on a master PSD via PhotoCraft")
     p_comp.add_argument("recipe", help="Path to JSON recipe file")

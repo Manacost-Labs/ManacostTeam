@@ -859,6 +859,7 @@ with tempfile.TemporaryDirectory() as temporary:
         skill = self.unpacked / "psd-team"
         for ref in (
             "references/cover-art-direction.md",
+            "references/cover-archetypes-cookbook.md",
             "references/black-empire-template.md",
             "references/extract-hs-client-assets.md",
             "references/photocraft-masks-and-cutouts.md",

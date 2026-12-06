@@ -172,6 +172,46 @@ class PSDTeamBridgeTests(unittest.TestCase):
             self.assertEqual(outer.getpixel((0, 0))[3], 0)
             self.assertGreater(outer.getpixel((150, 150))[3], 200)
 
+    def test_build_torn_parchment_overlay_and_slice_vfx_cell(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Procedural torn parchment with curved claw rips & glow
+            torn = photocraft_bridge.build_torn_parchment_overlay(
+                width=300,
+                height=160,
+                hole_rx=90.0,
+                hole_ry=55.0,
+                claw_rips=True,
+                glow_color="#38bdf8",
+                seed=7,
+            )
+            self.assertEqual(torn.size, (300, 160))
+            self.assertEqual(torn.mode, "RGBA")
+            # Corner stays opaque parchment; center of torn hole stays transparent
+            self.assertEqual(torn.getpixel((5, 5))[3], 255)
+            self.assertLess(torn.getpixel((150, 84))[3], 15)
+
+            # 2. Slice single cell from a 3x2 VFX sprite sheet with tint & luma-to-alpha
+            sheet = Image.new("RGB", (60, 40), (0, 0, 0))
+            for y in range(25, 35):
+                for x in range(24, 36):
+                    sheet.putpixel((x, y), (220, 220, 220))
+            src = root / "vfx_sheet.png"
+            out = root / "vfx_cell.png"
+            sheet.save(src)
+            res = photocraft_bridge.slice_vfx_cell(
+                src, out, cols=3, rows=2, col=1, row=1, tint_color="#38bdf8", luma_to_alpha=True
+            )
+            self.assertEqual(res["cell"], [1, 1])
+            self.assertEqual(res["size"], [12, 10])
+            with Image.open(out) as cell:
+                self.assertEqual(cell.mode, "RGBA")
+                self.assertGreater(cell.getpixel((6, 5))[3], 200)
+
 
 class PSDTeamAssetFinderTests(unittest.TestCase):
     def test_search_cards_matches_ru_en_and_id_excluding_golden_by_default(self):
