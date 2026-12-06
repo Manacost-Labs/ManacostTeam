@@ -1,0 +1,4 @@
+interface:
+  display_name: "psd-team"
+  short_description: "Обложки Hearthstone 1176×597 в стиле прайма hs-manacost.ru через PhotoCraft и мастер-PSD"
+  default_prompt: "Use $psd-team to design and assemble a Manacost Hearthstone cover in PhotoCraft."

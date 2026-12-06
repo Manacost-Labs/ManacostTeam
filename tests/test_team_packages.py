@@ -18,12 +18,13 @@ class TeamPackageTests(unittest.TestCase):
         import build_team_skills as builder
 
         entries = builder.load_registry(ROOT)
-        self.assertEqual(len(entries), 12)
-        self.assertEqual(len({entry["team"] for entry in entries}), 7)
+        self.assertEqual(len(entries), 13)
+        self.assertEqual(len({entry["team"] for entry in entries}), 8)
         self.assertIn("card-shortcodes", {entry["name"] for entry in entries})
         self.assertIn("article-seo", {entry["name"] for entry in entries})
         self.assertIn("article-titles", {entry["name"] for entry in entries})
         self.assertIn("guide-infographics", {entry["name"] for entry in entries})
+        self.assertIn("psd-team", {entry["name"] for entry in entries})
         self.assertIn("manacost-publish", {entry["name"] for entry in entries})
 
     def test_zip_is_reproducible_and_rejects_unsafe_resources(self):
@@ -245,7 +246,7 @@ with tempfile.TemporaryDirectory() as temporary:
             (plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
         )
         self.assertEqual(portable["name"], claude["name"])
-        self.assertEqual(len(list((plugin / "skills").glob("*/SKILL.md"))), 12)
+        self.assertEqual(len(list((plugin / "skills").glob("*/SKILL.md"))), 13)
 
     def test_editor_config_and_audit_work_without_repository_or_installed_dependencies(
         self,
@@ -853,6 +854,124 @@ with tempfile.TemporaryDirectory() as temporary:
         svg_text = out_svg.read_text(encoding="utf-8")
         self.assertIn("data:image/png;base64,", svg_text)
         self.assertIn("#3B1E4A", svg_text)
+
+    def test_psd_team_helpers_run_from_package_without_site_packages(self):
+        skill = self.unpacked / "psd-team"
+        for ref in (
+            "references/cover-art-direction.md",
+            "references/black-empire-template.md",
+            "references/photocraft-masks-and-cutouts.md",
+            "references/asset-and-screenshot-sourcing.md",
+        ):
+            self.assertTrue((skill / ref).is_file(), ref)
+
+        # 1. Offline card search from unpacked ZIP using python -S
+        ru_cards = self.root / "psd-cards-ru.json"
+        en_cards = self.root / "psd-cards-en.json"
+        ru_cards.write_text(
+            json.dumps(
+                [
+                    {"id": "BE_017", "name": "Н'Зот, Гибель Сна", "type": "MINION", "set": "BE"},
+                    {"id": "BG22_402", "name": "Королева богомолов", "type": "MINION", "set": "BATTLEGROUNDS", "techLevel": 6},
+                ],
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        en_cards.write_text(
+            json.dumps(
+                [
+                    {"id": "BE_017", "name": "N'Zoth, Dream's End"},
+                    {"id": "BG22_402", "name": "Mantid Queen"},
+                ],
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        search_proc = subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                str(skill / "scripts/asset_finder.py"),
+                "search",
+                "Н'Зот",
+                "--cards-ru",
+                str(ru_cards),
+                "--cards-en",
+                str(en_cards),
+            ],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(search_proc.returncode, 0, search_proc.stdout + search_proc.stderr)
+        search_res = json.loads(search_proc.stdout)
+        self.assertEqual(search_res["count"], 1)
+        self.assertEqual(search_res["matches"][0]["id"], "BE_017")
+        self.assertEqual(search_res["matches"][0]["name_en"], "N'Zoth, Dream's End")
+
+        # 2. Recipe dry-run validation via photocraft_bridge.py under python -S
+        recipe_path = self.root / "psd-recipe.json"
+        recipe_path.write_text(
+            json.dumps(
+                {
+                    "template": "Black_Empire_shablon.psd",
+                    "steps": [{"cmd": "layer.setProps", "params": {"layer": 387, "visible": True}}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        dry_proc = subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                str(skill / "scripts/photocraft_bridge.py"),
+                "compose",
+                str(recipe_path),
+                "--out-pcraft",
+                str(self.root / "out.pcraft"),
+                "--dry-run",
+            ],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(dry_proc.returncode, 0, dry_proc.stdout + dry_proc.stderr)
+        self.assertTrue(json.loads(dry_proc.stdout)["ok"])
+
+        # 3. cover_qc.py header check under python -S (no Pillow required)
+        import struct
+
+        png_header = (
+            b"\x89PNG\r\n\x1a\n"
+            + struct.pack(">I4sIIBBBBB", 13, b"IHDR", 1176, 597, 8, 2, 0, 0, 0)
+            + b"\x00\x00\x00\x00"
+            + b"\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        sample_png = self.root / "canonical-cover.png"
+        sample_png.write_bytes(png_header)
+        qc_proc = subprocess.run(
+            [sys.executable, "-S", str(skill / "scripts/cover_qc.py"), str(sample_png)],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(qc_proc.returncode, 0, qc_proc.stdout + qc_proc.stderr)
+        qc_data = json.loads(qc_proc.stdout)
+        self.assertEqual(qc_data["status"], "PASS")
+        self.assertEqual((qc_data["width"], qc_data["height"]), (1176, 597))
 
     def test_xml_runtime_contains_build_configs_lockfile_and_source_entrypoints(self):
         runtime = self.unpacked / "xml-team/runtime"

@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [1.20.32] — 2026-12-06
+
+- `psd`: добавлено восьмое направление **PSDTeam** (`psd/` + переносимый навык `psd-team` `1.0.0`, `/psd-team`, `$psd-team`) для создания редакционных обложек Hearthstone и Полей сражений (`1176×597`) в стиле прайма `hs-manacost.ru` через headless **PhotoCraft** (`photocraft-cli` + навык `photocraft`) поверх актуального мастер-шаблона PSD (`Black_Empire_shablon.psd`). Включает руководства по арт-дирекшну (по анализу 1 629 обложек 2020–2023), карту 309 слоёв `Black_Empire_shablon.psd`, проверенные рецепты масок/вырезки персонажей/бесшовного 3D pop-out без XMP-раздувания (`--metadata none`), пайплайн поиска официальных фулл-артов и гигиены скриншотов (`hearthstone.wiki.gg` → `art.hearthstonejson.com` → Blizzard Press/ArtStation) и 3 CLI-инструмента (`photocraft_bridge.py`, `asset_finder.py`, `cover_qc.py`) с unit-тестами. Подготовлены пакеты 1.20.32: psd-team 1.0.0.
+
 ## [1.20.31] — 2026-12-06
 
 - `editor`: углублённое исследование всех 8 342 статей `hs-manacost.ru` встроено в `article-titles` `1.1.0`: добавлен [deep-archive-study.md](teams/article-titles/references/deep-archive-study.md) (VIP log-odds до 85,8×, эволюция 209 выпусков Vicious Syndicate, сдвиг от format-first 87,4% к hook-first 65,9%, 512 живых редакторских правок URL→H1, «золотое сечение 68+68» для подзаголовков, персонификация героями и 8 фаз цикла дополнения). В `prime-examples.json` добавлены 6 примеров жанра `card_reveal`, 18 реальных пар правок URL→H1, 8 фаз цикла дополнения и 2 новых антипаттерна (`bureaucratic_oznakomtes`, `dry_card_reveal`). В `title_check.py` добавлены жанр `card_reveal`, ловля канцелярского «Ознакомьтесь», метрики `lead_style` и баланса `s1_chars`/`s2_chars`, рычаг `hero_personification` и CLI-команды `--rewrites` / `--phases` / `--phase`. Подготовлены пакеты 1.20.31: article-titles 1.1.0.

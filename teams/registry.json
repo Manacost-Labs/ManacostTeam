@@ -562,7 +562,24 @@
           "destination": "assets/mana.png"
         }
       ]
+    },
+    {
+      "name": "psd-team",
+      "team": "PSDTeam",
+      "module": "psd",
+      "version": "1.0.0",
+      "source": "teams/psd-team",
+      "resources": [
+        {
+          "source": "psd/references",
+          "destination": "references"
+        },
+        {
+          "source": "psd/scripts",
+          "destination": "scripts"
+        }
+      ]
     }
   ],
-  "release_version": "1.20.31"
+  "release_version": "1.20.32"
 }
