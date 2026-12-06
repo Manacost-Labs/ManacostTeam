@@ -748,6 +748,26 @@ with tempfile.TemporaryDirectory() as temporary:
         )
         self.assertEqual(ex_proc.returncode, 0, ex_proc.stdout + ex_proc.stderr)
         self.assertEqual(len(json.loads(ex_proc.stdout)), 3)
+        rw_proc = subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                str(skill / "scripts/title_check.py"),
+                "--rewrites",
+                "--limit",
+                "4",
+            ],
+            cwd=skill,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(rw_proc.returncode, 0, rw_proc.stdout + rw_proc.stderr)
+        self.assertEqual(len(json.loads(rw_proc.stdout)), 4)
+        self.assertTrue((skill / "references/deep-archive-study.md").is_file())
 
     def test_guide_infographics_helper_runs_from_package_without_site_packages(self):
         skill = self.unpacked / "guide-infographics"

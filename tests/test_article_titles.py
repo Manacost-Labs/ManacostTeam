@@ -135,14 +135,18 @@ class PrimePairChecksTests(unittest.TestCase):
 
     def test_all_curated_anti_patterns_are_caught(self):
         bank = title_check.load_examples_bank()
-        self.assertGreaterEqual(len(bank["examples"]), 70)
-        self.assertEqual(len(bank["anti_patterns"]), 8)
+        self.assertGreaterEqual(len(bank["examples"]), 85)
+        self.assertEqual(len(bank["anti_patterns"]), 10)
+        self.assertEqual(len(bank["editorial_rewrites"]), 18)
+        self.assertEqual(len(bank["expansion_phases"]), 8)
         for ap in bank["anti_patterns"]:
             genre = "bg_guide" if "Полей сражений" in ap["bad_title"] else "deck_guide"
             if "Мета-отчет" in ap["bad_title"]:
                 genre = "meta_report"
             elif "Тизер патча" in ap["bad_title"]:
                 genre = "patch_balance"
+            elif "новых карт" in ap["bad_title"]:
+                genre = "card_reveal"
             report = title_check.evaluate_pair(
                 ap["bad_title"],
                 ap["bad_subtitle"],
@@ -154,6 +158,47 @@ class PrimePairChecksTests(unittest.TestCase):
                 0,
                 f"Anti-pattern {ap['id']} was not flagged",
             )
+
+    def test_deep_forensic_checks_card_reveal_oznakomtes_hero_and_s1_balance(self):
+        dry_reveal = title_check.evaluate_pair(
+            "(17.09 22:00) 10 новых карт дополнения Темная Империя",
+            "Анонс новых карт дополнения Темная Империя от 17 сентября.",
+            genre="card_reveal",
+        )
+        self.assertEqual(checks_map(dry_reveal)["card_reveal_specificity"]["status"], "orange")
+
+        strong_reveal = title_check.evaluate_pair(
+            "Клинок Ксал'атат, массовый рывок и немота за 1 ману — анонсы Темной Империи",
+            "Разработчики показали свежую порцию карт для классов. Разбираем главные синергии и какие старые архетипы вернутся в мету.",
+            genre="card_reveal",
+        )
+        self.assertNotIn("card_reveal_specificity", checks_map(strong_reveal))
+        self.assertEqual(strong_reveal["lead_style"], "hook_first")
+
+        hero_meta = title_check.evaluate_pair(
+            "Гаррош прокладывает путь Огнем. Мета-отчет Vicious Syndicate #347",
+            "Воин снова врывается в мету КАТАКЛИЗМА, подвинув прежних лидеров. Что именно придумал класс — разбираем в свежем отчете.",
+            genre="meta_report",
+        )
+        self.assertIn("hero_personification", hero_meta["hooks"])
+        self.assertEqual(hero_meta["lead_style"], "hook_first")
+        self.assertGreater(hero_meta["metrics"]["s1_chars"], 0)
+        self.assertGreater(hero_meta["metrics"]["s2_chars"], 0)
+
+        oznak = title_check.evaluate_pair(
+            "Мета-отчет по Полям сражений #7",
+            "Ознакомьтесь с лучшими стратегиями 13-го сезона и узнайте, как побеждать в текущей мете Полей сражений.",
+            genre="meta_report",
+        )
+        self.assertEqual(checks_map(oznak)["subtitle_no_cliche"]["status"], "orange")
+        self.assertIn("Ознакомьтесь", checks_map(oznak)["subtitle_no_cliche"]["message"])
+
+        bloated_s1 = title_check.evaluate_pair(
+            "Гайд по Радужному Рыцарю смерти — топ-10 Легенды",
+            "Радужный Рыцарь смерти долгое время оставался в тени более агрессивных сборок, но после последнего патча неожиданно стал одной из самых универсальных и популярных колод Стандарта. Разбираем муллиган.",
+            genre="deck_guide",
+        )
+        self.assertEqual(checks_map(bloated_s1)["subtitle_rhythm"]["status"], "orange")
 
 
 class PackAndSubheadingsTests(unittest.TestCase):
@@ -236,6 +281,20 @@ class CliTests(unittest.TestCase):
         w = self.run_cli("--title-width", "Масса урона за один ход — гайд на Берн Мага от TrueBench")
         self.assertEqual(w.returncode, 0, w.stderr)
         self.assertEqual(w.stdout.strip(), "557")
+
+        rew = self.run_cli("--rewrites", "--transform", "topic_to_number", "--limit", "5")
+        self.assertEqual(rew.returncode, 0, rew.stderr)
+        rew_items = json.loads(rew.stdout)
+        self.assertEqual(len(rew_items), 3)
+        self.assertTrue(all(x["transform"] == "topic_to_number" for x in rew_items))
+
+        ph = self.run_cli("--phase", "6", "--card")
+        self.assertEqual(ph.returncode, 0, ph.stderr)
+        self.assertIn("Фаза 6:", ph.stdout)
+
+        bad_ph = self.run_cli("--phase", "99")
+        self.assertEqual(bad_ph.returncode, 2)
+        self.assertNotIn("Traceback", bad_ph.stderr)
 
     def test_cli_candidates_and_invalid_inputs_without_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:

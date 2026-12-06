@@ -33,6 +33,7 @@ VALID_GENRES = {
     "deck_collection",
     "tierlist_rating",
     "patch_balance",
+    "card_reveal",
     "editorial_feature",
     "news",
     "brawl",
@@ -43,6 +44,7 @@ EDITORIAL_GENRES = {
     "meta_report",
     "deck_collection",
     "tierlist_rating",
+    "card_reveal",
     "editorial_feature",
 }
 
@@ -225,10 +227,28 @@ SUBTITLE_CLICHES = [
     ("«речь пойдет»", re.compile(r"\bречь\s+пойд[её]т\b", re.IGNORECASE)),
     ("штамп «с огромным потенциалом»", re.compile(r"с\s+огромным\s+потенциалом", re.IGNORECASE)),
     ("копипаст-шаблон БГ мета-отчета", re.compile(r"ознакомьтесь\s+с\s+нашим\s+мета-отч[её]том:\s*в\s+н[её]м\s+мы\s+покажем", re.IGNORECASE)),
+    ("канцелярское «Ознакомьтесь» (в прайме — «Узнайте/Знакомьтесь/Разбираем»)", re.compile(r"\bознакомьтесь\b", re.IGNORECASE)),
     ("копипаст-шаблон с опечаткой «о положение»", re.compile(r"узнайте\s+о\s+положение\s+класса", re.IGNORECASE)),
     ("штамп «все это и многое другое ждет вас»", re.compile(r"вс[её]\s+это\s+и\s+многое\s+другое\s+жд[её]т\s+вас", re.IGNORECASE)),
     ("канцелярское «вашему вниманию»", re.compile(r"вашему\s+вниманию\s+представлен", re.IGNORECASE)),
 ]
+DRY_CARD_REVEAL_RE = re.compile(
+    r"^(?:\([^)]+\)\s*)?\d+\s+нов(?:ых|ые|ая)\s+(?:общих\s+|классовых\s+)?карт[аы]?\b",
+    re.IGNORECASE,
+)
+FORMAT_FIRST_RE = re.compile(
+    r"^(?:\([^)]+\)\s*|\{[^}]+\}\s*)?(?:большой\s+|подробный\s+|авторский раздел:\s*|первый\s+|полный\s+)?(?:гайд|обзор|мета-?отч[её]т|руководство)\b",
+    re.IGNORECASE,
+)
+HOOK_BEFORE_FORMAT_RE = re.compile(
+    r"[—–:?.!]\s*(?:большой\s+|подробный\s+)?(?:гайд|обзор|мета-?отч[её]т|vicious|анонс)",
+    re.IGNORECASE,
+)
+HERO_PERSONIFICATION_RE = re.compile(
+    r"\b(?:гаррош[ауе]?|валир[аыеу]?|гул['’]дан[ауе]?|тралл[ауе]?|утер[ауе]?|рексар[ауе]?|"
+    r"малфурион[ауе]?|андуин[ауе]?|джайн[аыеу]?|иллидан[ауе]?|артас[ауе]?)\b",
+    re.IGNORECASE,
+)
 INDEXPILOT_GUIDE_COLLISION_RE = re.compile(
     r"(?<![^\W_])(?:нерф|обновлени|патч|муллиган|мулиган|матчап)",
     re.IGNORECASE,
@@ -297,6 +317,7 @@ HOOK_DETECTORS: list[tuple[str, re.Pattern[str]]] = [
         r"\bпрокладывает\s+путь|\bуничтожает\s+мету|\bзахватил[аи]?\s+ладдер)",
         re.IGNORECASE,
     )),
+    ("hero_personification", HERO_PERSONIFICATION_RE),
 ]
 
 # --- Обязательные разделы для H2/H3 (совместимы с article-seo / IndexPilot) --
@@ -587,9 +608,20 @@ def evaluate_pair(
             f"Слово «{hit}» в H1 гайда переключает тип материала IndexPilot с «Гайд» на «Патч/Муллиган/Матчапы». Вынесите его в подзаголовок или проверьте тип.",
         )
 
-    # 15. Subtitle length & rhythm
+    # 14b. Dry card reveal template (2026 revolution: name 2-3 juicy cards/mechanics first)
+    if genre == "card_reveal" and title and DRY_CARD_REVEAL_RE.match(title):
+        add(
+            "card_reveal_specificity",
+            "orange",
+            "Устаревший сухой шаблон анонсов («N новых карт…»): по стандарту 2026 вынесите в начало 2–3 самые яркие карты или механики батча до «— анонсы …».",
+        )
+
+    # 15. Subtitle length, rhythm & golden ratio (68 + 68)
     s_len = len(subtitle)
-    s_sent = sentence_count(subtitle)
+    s_parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", subtitle) if p.strip()] if subtitle else []
+    s_sent = len(s_parts)
+    s1_len = len(s_parts[0]) if s_parts else 0
+    s2_len = len(s_parts[1]) if len(s_parts) >= 2 else 0
     min_sub = BRAWL_SUBTITLE_MIN if genre == "brawl" else SUBTITLE_MIN_CHARS
     if not subtitle:
         add("subtitle_length", "orange", "Подзаголовок карточки пустой (в прайме и 2026 заполняется у 83–95% статей).")
@@ -602,8 +634,21 @@ def evaluate_pair(
     else:
         add("subtitle_length", "green", f"Длина подзаголовка допустима: {s_len} знаков, {s_sent} предл. (идеал 90–180).")
 
-    if subtitle and genre in EDITORIAL_GENRES and s_sent < 2:
-        add("subtitle_rhythm", "info", "В подзаголовке 1 предложение: в прайме 66% редакционных статей используют двухшаговый ритм (зацепка → активное приглашение + начинка).")
+    if subtitle and genre in EDITORIAL_GENRES:
+        if s_sent < 2:
+            add("subtitle_rhythm", "info", "В подзаголовке 1 предложение: в прайме 66% редакционных статей используют двухшаговый ритм ~68+68 знаков (зацепка → активный глагол + начинка).")
+        elif s1_len > 140:
+            add("subtitle_rhythm", "orange", f"1-е предложение подзаголовка перегружено ({s1_len} знаков при медиане прайма 68): сделайте зацепку короче и резче.")
+
+    # Lead positioning (format_first vs hook_first)
+    if not title:
+        lead_style = "empty"
+    elif FORMAT_FIRST_RE.match(title):
+        lead_style = "format_first"
+    elif HOOK_BEFORE_FORMAT_RE.search(title):
+        lead_style = "hook_first"
+    else:
+        lead_style = "subject_first"
 
     # 16. Subtitle adds value (anti-tautology vs H1)
     t_stems = significant_stems(title)
@@ -713,12 +758,15 @@ def evaluate_pair(
         "subtitle": subtitle,
         "seo_title": seo_title,
         "genre": genre,
+        "lead_style": lead_style,
         "metrics": {
             "title_chars": t_len,
             "title_px": title_width(title),
             "seo_title_px": title_width(seo_title) if seo_title else None,
             "subtitle_chars": s_len,
             "subtitle_sentences": s_sent,
+            "s1_chars": s1_len,
+            "s2_chars": s2_len,
             "overlap_pct": overlap_pct,
             "new_subtitle_words": new_words,
         },
@@ -967,6 +1015,25 @@ def query_examples(genre: str | None = None, hook: str | None = None, limit: int
     return items[: max(1, limit)]
 
 
+def query_rewrites(transform: str | None = None, limit: int = 18) -> list[dict]:
+    bank = load_examples_bank()
+    items = bank.get("editorial_rewrites", [])
+    if transform:
+        items = [x for x in items if x.get("transform") == transform]
+    return items[: max(1, limit)]
+
+
+def query_phases(phase: int | None = None) -> list[dict]:
+    bank = load_examples_bank()
+    items = bank.get("expansion_phases", [])
+    if phase is not None:
+        matched = [x for x in items if x.get("phase") == phase]
+        if not matched:
+            raise ValueError(f"Фаза должна быть от 1 до 8, получено: {phase}.")
+        return matched
+    return items
+
+
 def _configure_utf8_streams() -> None:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -993,7 +1060,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--title-width", dest="measure_width", help="Посчитать ширину заголовка в пикселях IndexPilot")
     parser.add_argument("--examples", action="store_true", help="Показать проверенные примеры прайма hs-manacost.ru")
     parser.add_argument("--hook", default="", help="Фильтр по рычагу для --examples")
-    parser.add_argument("--limit", type=int, default=8, help="Максимум примеров для --examples")
+    parser.add_argument("--limit", type=int, default=8, help="Максимум примеров для --examples / --rewrites")
+    parser.add_argument("--rewrites", action="store_true", help="Показать реальные редакторские правки URL-черновик → финальный H1")
+    parser.add_argument("--transform", default="", help="Фильтр по типу правки для --rewrites")
+    parser.add_argument("--phases", action="store_true", help="Показать матрицу 8 фаз цикла дополнения Hearthstone")
+    parser.add_argument("--phase", type=int, default=None, help="Показать конкретную фазу цикла дополнения (1–8)")
     parser.add_argument("--benchmarks", action="store_true", help="Показать сводную статистику корпуса (8 342 статьи)")
     args = parser.parse_args(argv)
 
@@ -1005,6 +1076,32 @@ def main(argv: list[str] | None = None) -> int:
         if args.benchmarks:
             bank = load_examples_bank()
             print(json.dumps(bank["source_corpus"], ensure_ascii=False, indent=2))
+            return 0
+
+        if args.rewrites:
+            items = query_rewrites(transform=args.transform or None, limit=args.limit)
+            if args.card:
+                for it in items:
+                    print(f"- [{it['date']}] ({it['transform']})")
+                    print(f"  Черновик (URL): {it['draft_slug']}")
+                    print(f"  Финальный H1:   {it['final_title']}")
+                    print(f"  Ход редактора:  {it['lesson']}")
+            else:
+                print(json.dumps(items, ensure_ascii=False, indent=2))
+            return 0
+
+        if args.phases or args.phase is not None:
+            items = query_phases(phase=args.phase)
+            if args.card:
+                for ph in items:
+                    print(f"### Фаза {ph['phase']}: {ph['name']}")
+                    print(f"- **Запрос читателя:** {ph['reader_state']}")
+                    print(f"- **Рычаги:** {', '.join(ph['best_hooks'])}")
+                    print(f"- **Префикс:** {ph['recommended_prefix']}")
+                    print(f"- **Пример H1:** {ph['example_title']}")
+                    print(f"- **Пример подзаголовка:** {ph['example_subtitle']}\n")
+            else:
+                print(json.dumps(items, ensure_ascii=False, indent=2))
             return 0
 
         if args.examples:

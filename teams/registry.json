@@ -502,7 +502,7 @@
       "name": "article-titles",
       "team": "EditorTeam",
       "module": "editor",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "source": "teams/article-titles",
       "resources": []
     },
@@ -564,5 +564,5 @@
       ]
     }
   ],
-  "release_version": "1.20.30"
+  "release_version": "1.20.31"
 }

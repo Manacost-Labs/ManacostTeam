@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [1.20.31] — 2026-12-06
+
+- `editor`: углублённое исследование всех 8 342 статей `hs-manacost.ru` встроено в `article-titles` `1.1.0`: добавлен [deep-archive-study.md](teams/article-titles/references/deep-archive-study.md) (VIP log-odds до 85,8×, эволюция 209 выпусков Vicious Syndicate, сдвиг от format-first 87,4% к hook-first 65,9%, 512 живых редакторских правок URL→H1, «золотое сечение 68+68» для подзаголовков, персонификация героями и 8 фаз цикла дополнения). В `prime-examples.json` добавлены 6 примеров жанра `card_reveal`, 18 реальных пар правок URL→H1, 8 фаз цикла дополнения и 2 новых антипаттерна (`bureaucratic_oznakomtes`, `dry_card_reveal`). В `title_check.py` добавлены жанр `card_reveal`, ловля канцелярского «Ознакомьтесь», метрики `lead_style` и баланса `s1_chars`/`s2_chars`, рычаг `hero_personification` и CLI-команды `--rewrites` / `--phases` / `--phase`. Подготовлены пакеты 1.20.31: article-titles 1.1.0.
+
 ## [1.20.30] — 2026-12-06
 
 - `editor`: добавлен переносимый навык `article-titles` (`1.0.0`, `/article-titles`, `$article-titles`, команда `EditorTeam`) для подбора и аудита заголовков (H1), подзаголовков карточек (лидов), SEO-заголовков и подзаголовков разделов (H2/H3) в стиле прайма `hs-manacost.ru` по данным 8 342 опубликованных статей (2014–2026, включая 620 флагманских VIP-материалов). Включает руководство прайма (`references/prime-playbook.md`), банк из 81 проверенного реального примера и 8 антипаттернов (`references/prime-examples.json`) и офлайн-чекер `scripts/title_check.py` (8 рычагов привлечения, анти-тавтология H1∩Подзаголовок, канцелярит/копипаст, длина H1/подзаголовка, ширина SEO-заголовка IndexPilot, честность оценок, нормы `СТИЛЬ.md` и терминология БГ, ранжирование пакета кандидатов). Подготовлены пакеты 1.20.30: article-titles 1.0.0.
