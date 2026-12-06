@@ -1,0 +1,35 @@
+{
+  "template_type": "diagonal-clash",
+  "slug": "cover_diagonal_clash",
+  "title": "Косой разлом VS (столкновение двух стихий и сборок)",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.42
+  },
+  "slots": {
+    "left": {
+      "path": "PATH_TO_LEFT_CHAMPION_ART.png",
+      "ax": 0.42,
+      "ay": 0.16
+    },
+    "right": {
+      "path": "PATH_TO_RIGHT_CHAMPION_ART.png",
+      "ax": 0.56,
+      "ay": 0.18
+    }
+  },
+  "options": {
+    "top_x": 692,
+    "bot_x": 484,
+    "impact_x": 588,
+    "impact_y": 344,
+    "jagged": 7.0,
+    "left_color": "#ff8c1a",
+    "right_color": "#38bdf8",
+    "core_color": "#fff7d6",
+    "seed": 515
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "template_type": "tavern-wanted",
+  "slug": "cover_tavern_wanted",
+  "title": "Доска таверны «Розыск» (3 пергаментных плаката с печатями)",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.42
+  },
+  "slots": {
+    "center": {
+      "path": "PATH_TO_MAIN_BOUNTY_ART.png",
+      "ax": 0.5,
+      "ay": 0.16
+    },
+    "left": {
+      "path": "PATH_TO_LEFT_BOUNTY_ART.png",
+      "ax": 0.5,
+      "ay": 0.18
+    },
+    "right": {
+      "path": "PATH_TO_RIGHT_BOUNTY_ART.png",
+      "ax": 0.5,
+      "ay": 0.18
+    },
+    "parchment": {
+      "path": "OPTIONAL_Parchment_DungeonCrawl.png"
+    }
+  },
+  "options": {
+    "seal_color": "#991b1b",
+    "ink_color": "#3b2314",
+    "bg_brightness": 0.68,
+    "bg_blur": 1.1,
+    "left_angle": 7.2,
+    "center_angle": -1.8,
+    "right_angle": -7.2,
+    "seed": 818
+  }
+}

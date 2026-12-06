@@ -1,0 +1,46 @@
+{
+  "template_type": "quad-portal",
+  "slug": "cover_quad_portal",
+  "title": "Разлом 4 миров + центральный круглый портал",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.42
+  },
+  "slots": {
+    "portal": {
+      "path": "PATH_TO_CENTER_PORTAL_KEYART.png",
+      "ax": 0.5,
+      "ay": 0.3
+    },
+    "top_left": {
+      "path": "PATH_TO_WORLD_1_ART.png",
+      "ax": 0.45,
+      "ay": 0.25
+    },
+    "bottom_left": {
+      "path": "PATH_TO_WORLD_2_ART.png",
+      "ax": 0.45,
+      "ay": 0.35
+    },
+    "top_right": {
+      "path": "PATH_TO_WORLD_3_ART.png",
+      "ax": 0.55,
+      "ay": 0.25
+    },
+    "bottom_right": {
+      "path": "PATH_TO_WORLD_4_ART.png",
+      "ax": 0.55,
+      "ay": 0.35
+    }
+  },
+  "options": {
+    "portal_radius": 182,
+    "portal_ring_color": "#38bdf8",
+    "portal_glow_inner": "#4ade80",
+    "portal_glow_outer": "#9333ea",
+    "seam_color": "#c084fc"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "template_type": "shattered-breach",
+  "slug": "cover_shattered_breach",
+  "title": "Пролом каменной стены + нижняя волна орды",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.42
+  },
+  "slots": {
+    "center": {
+      "path": "PATH_TO_CENTER_BREACH_BOSS.jpg",
+      "ax": 0.5,
+      "ay": 0.2
+    },
+    "center_bottom_wave": {
+      "path": "OPTIONAL_LOWER_HORDE_WAVE_ART.jpg",
+      "ax": 0.5,
+      "ay": 0.45
+    },
+    "top_left": {
+      "path": "PATH_TO_TOP_LEFT_UNIT.jpg",
+      "ax": 0.48,
+      "ay": 0.16
+    },
+    "bottom_left": {
+      "path": "PATH_TO_BOTTOM_LEFT_UNIT.jpg",
+      "ax": 0.5,
+      "ay": 0.08
+    },
+    "top_right": {
+      "path": "PATH_TO_TOP_RIGHT_UNIT.jpg",
+      "ax": 0.5,
+      "ay": 0.2
+    },
+    "bottom_right": {
+      "path": "PATH_TO_BOTTOM_RIGHT_UNIT.jpg",
+      "ax": 0.5,
+      "ay": 0.22
+    }
+  },
+  "options": {
+    "breach_color": "#f97316",
+    "left_color": "#a855f7",
+    "right_color": "#4ade80"
+  }
+}

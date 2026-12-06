@@ -1,0 +1,49 @@
+{
+  "template_type": "winged-v",
+  "slug": "cover_winged_v",
+  "title": "Крылатый V-разлом (широкая корона сверху + 4 фланга)",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.42
+  },
+  "slots": {
+    "center": {
+      "path": "PATH_TO_CENTER_FLAGSHIP_ART.jpg",
+      "ax": 0.5,
+      "ay": 0.22
+    },
+    "center_sky": {
+      "path": "OPTIONAL_STORM_OR_WING_CROWN_ART.jpg",
+      "ax": 0.5,
+      "ay": 0.25
+    },
+    "top_left": {
+      "path": "PATH_TO_TOP_LEFT_SYNERGY.jpg",
+      "ax": 0.48,
+      "ay": 0.2
+    },
+    "bottom_left": {
+      "path": "PATH_TO_BOTTOM_LEFT_SYNERGY.jpg",
+      "ax": 0.5,
+      "ay": 0.25
+    },
+    "top_right": {
+      "path": "PATH_TO_TOP_RIGHT_SYNERGY.jpg",
+      "ax": 0.5,
+      "ay": 0.22
+    },
+    "bottom_right": {
+      "path": "PATH_TO_BOTTOM_RIGHT_SYNERGY.jpg",
+      "ax": 0.52,
+      "ay": 0.25
+    }
+  },
+  "options": {
+    "seam_color": "#38bdf8",
+    "left_color": "#60a5fa",
+    "right_color": "#4ade80"
+  }
+}
