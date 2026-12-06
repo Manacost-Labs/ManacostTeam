@@ -1,0 +1,4 @@
+name: psd-team
+version: "1.0.0"
+team: PSDTeam
+entrypoint: SKILL.md

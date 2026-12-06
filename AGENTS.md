@@ -4,12 +4,12 @@
 
 ## Начало задачи
 
-1. Определите модуль: `editor`, `research`, `svg`, `translate`, `job`, `XMLTeam`, `marketing` или общий каталог `skills`/`teams`.
+1. Определите модуль: `editor`, `research`, `svg`, `psd`, `translate`, `job`, `XMLTeam`, `marketing` или общий каталог `skills`/`teams`.
 2. Проверьте `git status --short` и не затрагивайте чужие незакоммиченные пути.
 3. Прочитайте локальные инструкции и используйте только необходимые зависимости/команды модуля.
 4. Сформулируйте проверяемый результат до внесения изменений.
 
-Основная рабочая копия: `C:\Users\zulut\Documents\ManacostTeam-unified`. Все семь Teams и переносимые entrypoints перечислены в `teams/registry.json`; общий стандарт — `docs/TEAM_STANDARD.md`. MarketingTeam находится в `marketing/`, TranslateTeam — в `translate/`.
+Основная рабочая копия: `C:\Users\zulut\Documents\ManacostTeam-unified`. Все восемь Teams и переносимые entrypoints перечислены в `teams/registry.json`; общий стандарт — `docs/TEAM_STANDARD.md`. MarketingTeam находится в `marketing/`, TranslateTeam — в `translate/`, PSDTeam — в `psd/`.
 
 Для любого пайплайна, который пишет или правит текст о Полях сражений, обязателен раздел «Терминология Полей сражений» в `docs/TEAM_STANDARD.md` (в том числе строгий запрет на слово «племя/племена» — пишите только «тип существ»). Применяйте его и к тексту в чате, и к файлам; перед выдачей проверяйте готовую формулировку. Это редакционная норма, а не повод менять дословные цитаты и материалы о других играх. Для материалов о Полях сражений обязательно собирайте полное досье карт вместе со связанными токенами и заклинаниями пула (`python -m editorteam.bg_dossier`), используйте штатный симулятор `python -m editorteam.bg_sim` вместо одноразовых скриптов в `Temp`, прогоняйте детерминированный гейт `python -m editorteam.bg_mechanics_gate`, а для тир-листов и рейтингов пула выбирайте профиль `battlegrounds-tierlist`. Для гайдов по колодам Стандарта и Вольного до `fact_review` прогоняйте детерминированный гейт `python -m editorteam.ladder_mechanics_gate статья.md --cards cards.ruRU.json` (ruRU `cards.collectible.json` из HearthstoneJSON): стоимость, статы, свойства карт, копии легендарок и дек-коды.
 

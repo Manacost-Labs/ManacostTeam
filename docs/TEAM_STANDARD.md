@@ -2,7 +2,7 @@
 
 Основной Git-репозиторий — https://github.com/Manacost-Labs/ManacostTeam. Основная локальная рабочая копия — `C:\Users\zulut\Documents\ManacostTeam-unified`. Соседняя папка ManacostTeam сохраняется как источник прежних рабочих копий и локальных материалов; её команды должны направлять работу в основной репозиторий.
 
-Семь направлений: EditorTeam, ResearchTeam, SVGTeam, TranslateTeam, XMLTeam, JobTeam и MarketingTeam. У модулей остаются собственные зависимости, инструменты и тесты. Общими являются карта команд, упаковка переносимых навыков и правила передачи результата.
+Восемь направлений: EditorTeam, ResearchTeam, SVGTeam, PSDTeam, TranslateTeam, XMLTeam, JobTeam и MarketingTeam. У модулей остаются собственные зависимости, инструменты и тесты. Общими являются карта команд, упаковка переносимых навыков и правила передачи результата.
 
 ## Терминология Полей сражений
 
@@ -71,6 +71,7 @@ python tools/publish_team_skills.py release --execute  # GitHub Release v<вер
 | SEO к статье | article-seo-1.1.0 | /article-seo |
 | Заголовки и подзаголовки | article-titles-1.1.0 | /article-titles |
 | Инфографика гайдов (без пергамента) | guide-infographics-1.0.0 | /guide-infographics |
+| PSDTeam (обложки в PhotoCraft) | psd-team-1.0.0 | /psd-team |
 
 **Claude web:** загрузите отдельный ZIP в Customize → Skills при включённом Code execution. Доступность меню зависит от настроек аккаунта/организации. [Официальная инструкция](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
 
