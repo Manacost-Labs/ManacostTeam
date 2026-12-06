@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import struct
 import sys
 import tempfile
@@ -10,6 +11,7 @@ sys.path.insert(0, str(ROOT / "psd" / "scripts"))
 
 import asset_finder
 import cover_qc
+import hs_client_assets
 import photocraft_bridge
 
 
@@ -280,6 +282,87 @@ class PSDTeamCoverQCTests(unittest.TestCase):
                         any(ctx in text for ctx in ("не используй", "без «", "запрет")),
                         f"Unexpected BG forbidden term {word!r} in {md}",
                     )
+
+
+class PSDTeamClientAssetsTests(unittest.TestCase):
+    def test_detect_unity_version_and_alpha_mode_classification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp) / "Hearthstone"
+            cfg = game / "Hearthstone_Data" / "globalgamemanagers"
+            cfg.parent.mkdir(parents=True)
+            cfg.write_bytes(b"\x00\x00\x00\x14header6000.3.25f1\x00rest")
+            self.assertEqual(hs_client_assets.detect_unity_version(game), "6000.3.25f1")
+
+        self.assertEqual(hs_client_assets.classify_alpha_extrema("RGB", None), "none")
+        self.assertEqual(hs_client_assets.classify_alpha_extrema("RGBA", 255, 255), "none")
+        self.assertEqual(hs_client_assets.classify_alpha_extrema("RGBA", 14, 255), "mask")
+        self.assertEqual(hs_client_assets.classify_alpha_extrema("RGBA", 0, 255), "transparent")
+
+    def test_search_index_db_and_scan_csv_offline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "Data" / "Win"
+            data_dir.mkdir(parents=True)
+            (data_dir / "initial_base_global-8411aad9-texture-36.unity3d").write_bytes(b"stub")
+
+            db_path = root / "index.db"
+            con = sqlite3.connect(str(db_path))
+            con.execute("CREATE TABLE bundles (id INTEGER PRIMARY KEY, name TEXT, grp TEXT, path TEXT, size INTEGER, n INTEGER)")
+            con.execute("CREATE TABLE assets (bundle_id INTEGER, path_id INTEGER, type TEXT, name TEXT, w INTEGER, h INTEGER)")
+            con.execute("INSERT INTO bundles VALUES (1, 'initial_base_global-8411aad9-texture-36.unity3d', 'initial', '', 100, 2)")
+            con.execute("INSERT INTO bundles VALUES (2, 'old_missing.unity3d', 'old', '', 50, 1)")
+            con.execute("INSERT INTO assets VALUES (1, 8937724206786233024, 'Sprite', 'Talking_Heads_YSHAARJ', 1024, 1024)")
+            con.execute("INSERT INTO assets VALUES (1, -71580697367752758, 'Texture2D', '37-2_ChapterArt_01-YShaarj', 1024, 820)")
+            con.execute("INSERT INTO assets VALUES (2, 111, 'Texture2D', 'Tiny_YShaarj_Icon', 64, 64)")
+            con.commit()
+            con.close()
+
+            hits = hs_client_assets.search_index_db(
+                db_path,
+                query="YSHAARJ",
+                min_size=512,
+                data_dir=data_dir,
+            )
+            self.assertEqual(len(hits), 2)
+            self.assertEqual(hits[0]["name"], "37-2_ChapterArt_01-YShaarj")
+            self.assertTrue(hits[0]["on_disk"])
+            self.assertEqual(hits[1]["name"], "Talking_Heads_YSHAARJ")
+
+            csv_path = root / "index.csv"
+            csv_path.write_text(
+                "bundle,type,name,path_id\n"
+                "initial_base_global-8411aad9-texture-36.unity3d,Sprite,Talking_Heads_YSHAARJ,8937724206786233024\n"
+                "initial_base_global-8411aad9-texture-36.unity3d,MonoBehaviour,SomeController,12345\n",
+                encoding="utf-8",
+            )
+            csv_hits = hs_client_assets.search_scan_csv(csv_path, query="Talking_Heads", data_dir=data_dir)
+            self.assertEqual(len(csv_hits), 1)
+            self.assertEqual(csv_hits[0]["type"], "Sprite")
+            self.assertTrue(csv_hits[0]["on_disk"])
+
+    def test_combine_split_mask_atlas_builds_clean_rgba(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 40x40 atlas: top-left 20x20 purple icon RGB, top-right 20x20 inverted mask (black center = opaque)
+            atlas = Image.new("RGB", (40, 40), (255, 255, 255))
+            for y in range(20):
+                for x in range(20):
+                    atlas.putpixel((x, y), (160, 40, 210))
+            for y in range(4, 16):
+                for x in range(24, 36):
+                    atlas.putpixel((x, y), (0, 0, 0))
+            src = root / "atlas.png"
+            out = root / "shield.png"
+            atlas.save(src)
+            res = hs_client_assets.combine_split_mask_atlas(src, out, quadrant="top", trim_alpha=True)
+            self.assertEqual(res["size"], [12, 12])
+            with Image.open(out) as rgba:
+                self.assertEqual(rgba.mode, "RGBA")
+                self.assertEqual(rgba.getpixel((6, 6)), (160, 40, 210, 255))
 
 
 if __name__ == "__main__":
