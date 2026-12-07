@@ -2,7 +2,7 @@
 name: psd-team
 description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 9 готовых однокомандных шаблонов (`cover_templates.py`), маски, вырезка, порталы/разломы и 3D pop-out."
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # PSDTeam
@@ -51,7 +51,7 @@ metadata:
      python scripts/cover_templates.py init torn-parchment --out work/spec.json
      python scripts/cover_templates.py build work/spec.json --out-dir out/my-cover --master-psd path/to/Black_Empire_shablon.psd
      ```
-     Доступны 9 шаблонов: `torn-parchment`, `winged-v`, `shattered-breach`, `quad-portal`, `diagonal-clash`, `triptych-banners`, `arcane-astrolabe`, `tavern-wanted`, `prism-shards`. Каждый сам чистит белые поля, **автоматически апскейлит низкоразрешённые 512px арты в `4×` через GPU Real-ESRGAN** (`--upscale auto`, команда `photocraft_bridge.py upscale` при наличии `realesrgan-ncnn-vulkan`), держит лица ниже `[354] bg`, рендерит швы в `2×` supersampling и сохраняет нетронутую фирменную шапку шаблона.
+     Доступны 9 шаблонов: `torn-parchment`, `winged-v`, `shattered-breach`, `quad-portal`, `diagonal-clash`, `triptych-banners`, `arcane-astrolabe`, `tavern-wanted`, `prism-shards`. Приоритет №1 для артов — нативные `1024–4677 px` исходники с `hearthstone.wiki.gg` (`asset_finder.py` проверяет страницы `Battlegrounds/<Card>` + `<Card>`), а для 512px-карт сборщик автоматически выбирает живописную GPU-модель `4x_NMKD-Superscale-SP_178000_G` (без воскового замыливания `realesrgan-x4plus`), сохраняет **оригинальную гамму художника (`contrast=1.0`, `color=1.0`)**, держит лица ниже `[354] bg`, рендерит швы в `2×` supersampling и экспортирует чёткий JPEG `4:4:4` (`subsampling=0`) без XMP.
    - Для кастомной композиции и 3D pop-out поверх `[291] рамка-империя`: дублируй слой выше `291`, **сними стили `layer.layerStyle.replace {"effects": []}`** и ограничивай маску только верхней планкой рамки (`x >= 28`, `x <= 1148`), затем экспортируй с `--metadata none`:
      `python scripts/photocraft_bridge.py compose recipe.json --out-pcraft out/cover.pcraft --out-png out/cover.png --out-jpg out/cover.jpg --out-psd out/cover.psd`.
 5. **Технический QC + строгая визуальная приёмка (6 вопросов).**

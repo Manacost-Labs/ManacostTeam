@@ -8,7 +8,10 @@ python scripts/cover_templates.py init <template_id> --out work/spec.json
 python scripts/cover_templates.py build work/spec.json --out-dir out/cover --upscale auto
 ```
 
-> **Апскейл артов карт (`realesrgan-ncnn-vulkan`):** `art.hearthstonejson.com` отдаёт текстуры `512×512` (после обрезки белых полей `~340×512`), поэтому при `--upscale auto` сборщик автоматически прогоняет все арты с меньшей стороной `< 920 px` через `realesrgan-x4plus` (`4×`, с кешем в `_upscaled_cache/`). Отдельный арт можно апскейлить командой `python scripts/photocraft_bridge.py upscale in.png --out out_4x.png --model realesrgan-x4plus --scale 4`.
+> **Качество артов и точная оригинальная гамма:**
+> 1. Всегда сначала бери нативные `1024–4677 px` студийные фулл-арты со страниц `Battlegrounds/<Card>` / `<Card>` на `hearthstone.wiki.gg` (`asset_finder.py` теперь ищет их автоматически, включая переиспользованные фулл-арты вроде `LT24_019H_01_full.jpg` и `Sunken_Defector_full.jpg`).
+> 2. Только если карта существует лишь в `512×512`, `--upscale auto --upscale-model auto` автоматически запускает живописную модель **`4x_NMKD-Superscale-SP_178000_G`** (сохраняет мазки кисти без пластиково-воскового замыливания `realesrgan-x4plus`).
+> 3. **Оригинальная гамма художников Blizzard (`contrast=1.0`, `color=1.0`)** не искажается принудительным переконтрастом и цветными заливками поверх портретов, а финальный JPEG сохраняется в полном цвете **`4:4:4` (`subsampling=0`, `quality=95`, `0 B` XMP)** без `4:2:0`-размытия цветных кромок.
 
 > **Неприкосновенные правила для всех шаблонов:**
 > 1. Фирменная шапка `[389] логотип манакост` (или `[391] VIP`) и подвесной медальон (`[354] bg` золотая корона Полей сражений, значки классов `[386]`, флаги `[326]`) **никогда не удаляются и не подменяются сторонними иконками**.

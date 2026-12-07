@@ -907,11 +907,30 @@ def find_realesrgan_cli(explicit: str | None = None) -> Path | None:
     return None
 
 
+PREFERRED_UPSCALE_MODELS = (
+    "4x_NMKD-Superscale-SP_178000_G",
+    "4x_NMKD-Siax_200k",
+    "realesrgan-x4plus",
+)
+
+
+def pick_default_upscale_model(cli: Path | None = None) -> str:
+    """Pick the best painterly digital-art NCNN model installed alongside `realesrgan-ncnn-vulkan`."""
+    exe = cli or find_realesrgan_cli()
+    if exe is not None:
+        models_dir = exe.parent / "models"
+        if models_dir.is_dir():
+            for name in PREFERRED_UPSCALE_MODELS:
+                if (models_dir / f"{name}.param").is_file() and (models_dir / f"{name}.bin").is_file():
+                    return name
+    return "realesrgan-x4plus"
+
+
 def upscale_image(
     src_path: Path,
     out_path: Path,
     *,
-    model: str = "realesrgan-x4plus",
+    model: str = "auto",
     scale: int = 4,
     cli: Path | None = None,
     min_side_threshold: int = 0,
@@ -938,6 +957,7 @@ def upscale_image(
     exe = cli or find_realesrgan_cli()
     if exe is None:
         raise FileNotFoundError("realesrgan-ncnn-vulkan executable not found")
+    resolved_model = pick_default_upscale_model(exe) if model == "auto" else model
     models_dir = exe.parent / "models"
     argv = [
         str(exe),
@@ -946,7 +966,7 @@ def upscale_image(
         "-o",
         str(out_path),
         "-n",
-        model,
+        resolved_model,
         "-s",
         str(scale),
         "-f",
@@ -963,7 +983,7 @@ def upscale_image(
         "ok": True,
         "upscaled": True,
         "engine": str(exe),
-        "model": model,
+        "model": resolved_model,
         "scale": scale,
         "input_size": [orig_w, orig_h],
         "output_size": [out_w, out_h],
@@ -1069,15 +1089,32 @@ def cmd_compose(args: argparse.Namespace) -> int:
     if args.out_jpg:
         jpg_path = Path(args.out_jpg)
         jpg_path.parent.mkdir(parents=True, exist_ok=True)
-        r = _run_cli(
-            cli,
-            ["convert", str(out_pcraft), str(jpg_path), "--quality", str(args.quality), "--metadata", "none"],
-            timeout=180,
-        )
-        if r.returncode != 0:
-            print(r.stderr or r.stdout, file=sys.stderr)
-            return r.returncode
-        exports["jpg"] = {"path": str(jpg_path), "bytes": jpg_path.stat().st_size}
+        encoded_444 = False
+        if args.out_png and Path(args.out_png).is_file():
+            try:
+                from PIL import Image
+
+                with Image.open(args.out_png) as src_png:
+                    src_png.convert("RGB").save(
+                        jpg_path,
+                        format="JPEG",
+                        quality=int(args.quality),
+                        subsampling=0,
+                        optimize=True,
+                    )
+                encoded_444 = True
+            except ImportError:
+                encoded_444 = False
+        if not encoded_444:
+            r = _run_cli(
+                cli,
+                ["convert", str(out_pcraft), str(jpg_path), "--quality", str(args.quality), "--metadata", "none"],
+                timeout=180,
+            )
+            if r.returncode != 0:
+                print(r.stderr or r.stdout, file=sys.stderr)
+                return r.returncode
+        exports["jpg"] = {"path": str(jpg_path), "bytes": jpg_path.stat().st_size, "subsampling": "4:4:4" if encoded_444 else "4:2:0"}
     if args.out_psd:
         psd_path = Path(args.out_psd)
         psd_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1174,7 +1211,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_up = sub.add_parser("upscale", help="AI-upscale low-res Hearthstone card art via GPU realesrgan-ncnn-vulkan")
     p_up.add_argument("src", help="Input artwork PNG/JPG")
     p_up.add_argument("--out", required=True, help="Output upscaled PNG path")
-    p_up.add_argument("--model", default="realesrgan-x4plus", help="Real-ESRGAN model (default: realesrgan-x4plus)")
+    p_up.add_argument("--model", default="auto", help="NCNN upscaler model (default: auto -> prefers 4x_NMKD-Superscale-SP_178000_G)")
     p_up.add_argument("--scale", type=int, default=4, choices=(2, 3, 4), help="Upscale factor (default: 4)")
     p_up.add_argument("--min-side", type=int, default=0, help="Skip upscale when min(w,h) >= this value")
     p_up.add_argument("--upscaler-cli", help="Explicit path to realesrgan-ncnn-vulkan executable")
