@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [1.20.43] — 2026-12-07
+
+- `psd`: обновлён `psd-team` до `1.5.4` — в стартовой заготовке `psd/templates/11_speech_hero.template.json` по умолчанию включён фирменный VIP-значок сверху (`chrome.mode: "vip-battlegrounds"`, слой `[391]` + корона БГ `[354]` из `Black_Empire_shablon.psd`) под флагманские VIP-обзоры меты и тир-листы героев. Подготовлены пакеты 1.20.43: psd-team 1.5.4.
+
 ## [1.20.42] — 2026-12-07
 
 - `psd`: обновлён `psd-team` до `1.5.3` — исправлена типографика на лентах Blizzard в `06_triptych_banners` и закреплён киарт строго актуального сезона в `11_speech_hero`. В `psd/scripts/cover_templates.py` добавлен автозамер центральной бархатной области свитка (`_measure_ribbon_velvet_box`, отсекает свисающие боковые завитки `RewardBanners` ниже `0.68h`, чтобы буквы не сползали на нижнюю золотую кромку) и единый выровненный кегль шрифта по всем трём лентам (`_fit_ribbon_font_size` + `font_size` в `_render_ribbon_banner`, без скачков размера между короткими и длинными названиями). Стартовая заготовка `psd/templates/11_speech_hero.template.json` и `psd/references/cover-archetypes-cookbook.md` переведены на официальный `2048×2048` киарт текущего 15-го сезона (`BaconLobby_Keyart_Illustration`, патч 37.2 «Искажённая империя») вместо старого киарта Дуэтов. Расширены unit-тесты в `tests/test_psd_team.py`. Подготовлены пакеты 1.20.42: psd-team 1.5.3.

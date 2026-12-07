@@ -2,7 +2,7 @@
 name: psd-team
 description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 11 готовых однокомандных шаблонов (`cover_templates.py`), рисованные рамки/кольца/самоцветы/баблы из ассетов Blizzard (`frame-kit`), вырезка, порталы и 3D pop-out."
 metadata:
-  version: "1.5.3"
+  version: "1.5.4"
 ---
 
 # PSDTeam
