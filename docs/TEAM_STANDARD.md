@@ -71,7 +71,7 @@ python tools/publish_team_skills.py release --execute  # GitHub Release v<вер
 | SEO к статье | article-seo-1.1.0 | /article-seo |
 | Заголовки и подзаголовки | article-titles-1.1.0 | /article-titles |
 | Инфографика гайдов (без пергамента) | guide-infographics-1.0.0 | /guide-infographics |
-| PSDTeam (обложки в PhotoCraft) | psd-team-1.6.0 | /psd-team |
+| PSDTeam (обложки в PhotoCraft) | psd-team-1.6.1 | /psd-team |
 
 **Claude web:** загрузите отдельный ZIP в Customize → Skills при включённом Code execution. Доступность меню зависит от настроек аккаунта/организации. [Официальная инструкция](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
 
