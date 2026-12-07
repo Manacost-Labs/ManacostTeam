@@ -44,17 +44,17 @@ CHROME_PRESETS: dict[str, dict[str, Any]] = {
     "battlegrounds": {
         "hide": [171, 11, 123, 136, 391, 386, 307],
         "show": [389, 387, 355, 354, 326, 324, 308, 291, 283],
-        "shadow_opacity": 0.22,
+        "shadow_opacity": 0.08,
     },
     "vip-battlegrounds": {
         "hide": [171, 11, 123, 136, 389, 386, 307],
         "show": [391, 387, 355, 354, 326, 324, 308, 291, 283],
-        "shadow_opacity": 0.22,
+        "shadow_opacity": 0.08,
     },
     "standard-neutral": {
         "hide": [171, 11, 123, 136, 391, 386, 354, 307],
         "show": [389, 387, 355, 326, 324, 308, 291, 283],
-        "shadow_opacity": 0.22,
+        "shadow_opacity": 0.08,
     },
 }
 
@@ -339,11 +339,21 @@ def _feather_edges(im: Any, *, left: int = 0, right: int = 0, top: int = 0, bott
     return rgba
 
 
-def _radial_soft_mask(w: int, h: int, cx_rel: float = 0.5, cy_rel: float = 0.48, rx_rel: float = 0.49, ry_rel: float = 0.49, power: float = 1.5) -> Any:
+def _radial_soft_mask(
+    w: int,
+    h: int,
+    cx_rel: float = 0.5,
+    cy_rel: float = 0.48,
+    rx_rel: float = 0.49,
+    ry_rel: float = 0.49,
+    power: float = 1.5,
+    flat_core: float = 0.0,
+) -> Any:
     from PIL import Image
 
     cx, cy = w * cx_rel, h * cy_rel
     rx, ry = max(1.0, w * rx_rel), max(1.0, h * ry_rel)
+    fc = max(0.0, min(0.95, float(flat_core)))
     buf = bytearray(w * h)
     for y in range(h):
         dy = (y - cy) / ry
@@ -351,7 +361,11 @@ def _radial_soft_mask(w: int, h: int, cx_rel: float = 0.5, cy_rel: float = 0.48,
         for x in range(w):
             dx = (x - cx) / rx
             d = math.hypot(dx, dy)
-            val = max(0.0, min(1.0, (1.0 - d) / 0.42)) ** power
+            if d <= fc:
+                val = 1.0
+            else:
+                d_norm = (d - fc) / max(1e-6, 1.0 - fc)
+                val = max(0.0, min(1.0, (1.0 - d_norm) / 0.42 if fc == 0.0 else (1.0 - d_norm))) ** power
             buf[row_off + x] = int(val * 255)
     return Image.frombytes("L", (w, h), bytes(buf))
 
@@ -433,20 +447,20 @@ def _prepare_torn_parchment(spec: dict[str, Any], base_dir: Path, work_dir: Path
         lc = _slot_cfg(slots["left"])
         lim = _load_slot_image(slots["left"], base_dir)
         lrs = _fit_cover(lim, int(lc.get("w", 455)), int(lc.get("h", 485)), float(lc.get("ax", 0.52)), float(lc.get("ay", 0.35))).convert("RGBA")
-        lrs.putalpha(_radial_soft_mask(lrs.width, lrs.height, cx_rel=0.45, cy_rel=0.46))
+        lrs.putalpha(_radial_soft_mask(lrs.width, lrs.height, cx_rel=0.45, cy_rel=0.46, power=1.6, flat_core=0.52))
         diorama.alpha_composite(lrs, (int(lc.get("x", 105)), int(lc.get("y", 68))))
 
     if "right" in slots and slots["right"]:
         rc = _slot_cfg(slots["right"])
         rim = _load_slot_image(slots["right"], base_dir)
         rrs = _fit_cover(rim, int(rc.get("w", 430)), int(rc.get("h", 480)), float(rc.get("ax", 0.48)), float(rc.get("ay", 0.35))).convert("RGBA")
-        rrs.putalpha(_radial_soft_mask(rrs.width, rrs.height, cx_rel=0.54, cy_rel=0.47))
+        rrs.putalpha(_radial_soft_mask(rrs.width, rrs.height, cx_rel=0.54, cy_rel=0.47, power=1.6, flat_core=0.52))
         diorama.alpha_composite(rrs, (int(rc.get("x", w - 550)), int(rc.get("y", 70))))
 
     cc = _slot_cfg(slots["center"])
     cim = _load_slot_image(slots["center"], base_dir)
     crs = _fit_cover(cim, int(cc.get("w", 490)), int(cc.get("h", 470)), float(cc.get("ax", 0.52)), float(cc.get("ay", 0.44))).convert("RGBA")
-    crs.putalpha(_radial_soft_mask(crs.width, crs.height, cx_rel=0.50, cy_rel=0.48, power=1.45))
+    crs.putalpha(_radial_soft_mask(crs.width, crs.height, cx_rel=0.50, cy_rel=0.48, power=1.6, flat_core=0.55))
     diorama.alpha_composite(crs, (int(cc.get("x", 588 - crs.width // 2)), int(cc.get("y", 138))))
 
     p_diorama = work_dir / "tpl_torn_diorama.png"
@@ -478,37 +492,45 @@ def _prepare_torn_parchment(spec: dict[str, Any], base_dir: Path, work_dir: Path
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_diorama), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Diorama_Scene"}},
         {"cmd": "layer.moveTo", "params": {"target": 283, "position": "below"}},
-        {"cmd": "layer.select", "params": {"name": "Tpl_Diorama_Scene"}},
-        {"cmd": "gradient.fill.create", "params": {
-            "from": [588, 330], "to": [860, 330], "style": "radial",
-            "stops": [[0.0, glow_color or "#7dd3fc"], [0.55, opts.get("aura_mid_color", "#0284c7")], [1.0, "#000000"]],
-            "transparency": [[0.0, 44], [0.65, 16], [1.0, 0]],
-            "mode": "screen", "opacity": 58,
-        }},
-        {"cmd": "layer.setProps", "params": {"name": "Tpl_Center_Aura"}},
-        {"cmd": "layer.select", "params": {"name": "Tpl_Center_Aura"}},
+    ]
+    aura_op = int(opts.get("center_aura_opacity", 0))
+    prev_layer = "Tpl_Diorama_Scene"
+    if aura_op > 0:
+        steps.extend([
+            {"cmd": "layer.select", "params": {"name": prev_layer}},
+            {"cmd": "gradient.fill.create", "params": {
+                "from": [588, 330], "to": [860, 330], "style": "radial",
+                "stops": [[0.0, glow_color or "#7dd3fc"], [0.55, opts.get("aura_mid_color", "#0284c7")], [1.0, "#000000"]],
+                "transparency": [[0.0, 44], [0.65, 16], [1.0, 0]],
+                "mode": "screen", "opacity": aura_op,
+            }},
+            {"cmd": "layer.setProps", "params": {"name": "Tpl_Center_Aura"}},
+        ])
+        prev_layer = "Tpl_Center_Aura"
+    steps.extend([
+        {"cmd": "layer.select", "params": {"name": prev_layer}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_torn), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Torn_Parchment_Overlay"}},
-    ]
+    ])
 
     if opts.get("motes", True):
         rng = random.Random(int(opts.get("seed", 15)) + 4)
         motes = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         md = ImageDraw.Draw(motes)
         gc = _parse_hex(glow_color or "#7dd3fc")
-        for _ in range(26):
+        for _ in range(24):
             mx = rng.uniform(155, w - 155)
             my = rng.uniform(95, h - 70)
-            rad = rng.uniform(2.0, 5.2)
+            rad = rng.uniform(1.8, 4.4)
             col = gc if rng.random() < 0.72 else (255, 224, 160)
-            md.ellipse([mx - rad, my - rad, mx + rad, my + rad], fill=(*col, rng.randint(95, 185)))
-        motes = motes.filter(ImageFilter.GaussianBlur(3.2))
+            md.ellipse([mx - rad, my - rad, mx + rad, my + rad], fill=(*col, rng.randint(90, 175)))
+        motes = motes.filter(ImageFilter.GaussianBlur(2.8))
         p_motes = work_dir / "tpl_torn_motes.png"
         motes.save(p_motes)
         steps.extend([
             {"cmd": "layer.select", "params": {"name": "Tpl_Torn_Parchment_Overlay"}},
             {"cmd": "file.placeEmbedded", "params": {"path": str(p_motes), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
-            {"cmd": "layer.setProps", "params": {"name": "Tpl_Soft_Motes"}},
+            {"cmd": "layer.setProps", "params": {"name": "Tpl_Soft_Motes", "blend": "Screen"}},
         ])
     return steps
 
@@ -593,15 +615,25 @@ def _prepare_winged_v(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> l
     vfx = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     vfx.alpha_composite(aura)
     vfx.alpha_composite(slashes.resize((w, h), Image.Resampling.LANCZOS))
-    for key, pos, rot in (("vfx_left", (268, 72), -14), ("vfx_right", (746, 72), 14)):
-        if slots.get(key):
-            arc = Image.open(_resolve_path(_slot_cfg(slots[key])["path"], base_dir)).convert("RGBA")
-            arc = arc.resize((125, 220), Image.Resampling.LANCZOS).rotate(rot, resample=Image.Resampling.BICUBIC, expand=True)
-            vfx.alpha_composite(arc, pos)
     p_vfx = work_dir / "tpl_winged_vfx.png"
     vfx.save(p_vfx)
 
-    return _chrome_steps(spec) + [
+    # Optional sliced lightning arcs placed on their own Screen-blended feathered layer (ZERO hard sprite boxes!)
+    arcs_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    has_arcs = False
+    for key, pos, rot in (("vfx_left", (268, 72), -14), ("vfx_right", (746, 72), 14)):
+        if slots.get(key):
+            arc = Image.open(_resolve_path(_slot_cfg(slots[key])["path"], base_dir)).convert("RGBA")
+            arc = arc.resize((125, 220), Image.Resampling.LANCZOS)
+            arc = _feather_edges(arc, left=24, right=24, top=32, bottom=32)
+            arc = arc.rotate(rot, resample=Image.Resampling.BICUBIC, expand=True)
+            arcs_layer.alpha_composite(arc, pos)
+            has_arcs = True
+    p_arcs = work_dir / "tpl_winged_arcs.png"
+    if has_arcs:
+        arcs_layer.save(p_arcs)
+
+    steps = _chrome_steps(spec) + [
         {"cmd": "layer.select", "params": {"layer": 283}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_left), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_WingedV_Left"}},
@@ -619,6 +651,13 @@ def _prepare_winged_v(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> l
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_vfx), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_WingedV_VFX"}},
     ]
+    if has_arcs:
+        steps.extend([
+            {"cmd": "layer.select", "params": {"name": "Tpl_WingedV_VFX"}},
+            {"cmd": "file.placeEmbedded", "params": {"path": str(p_arcs), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
+            {"cmd": "layer.setProps", "params": {"name": "Tpl_WingedV_Arcs", "blend": "Screen"}},
+        ])
+    return steps
 
 
 # ==============================================================================
@@ -709,15 +748,24 @@ def _prepare_shattered_breach(spec: dict[str, Any], base_dir: Path, work_dir: Pa
     vfx = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     vfx.alpha_composite(aura)
     vfx.alpha_composite(cracks.resize((w, h), Image.Resampling.LANCZOS))
+    p_vfx = work_dir / "tpl_breach_vfx.png"
+    vfx.save(p_vfx)
+
+    # Optional fracture glow sprites placed on a separate feathered Screen layer (ZERO hard-clipped sprite boxes!)
+    sparks = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    has_sparks = False
     for key, pos in (("vfx_left", (306, 178)), ("vfx_right", (776, 195))):
         if slots.get(key):
             cr = Image.open(_resolve_path(_slot_cfg(slots[key])["path"], base_dir)).convert("RGBA")
             cr = cr.resize((104, 245), Image.Resampling.LANCZOS)
-            vfx.alpha_composite(cr, pos)
-    p_vfx = work_dir / "tpl_breach_vfx.png"
-    vfx.save(p_vfx)
+            cr = _feather_edges(cr, left=26, right=26, top=42, bottom=42)
+            sparks.alpha_composite(cr, pos)
+            has_sparks = True
+    p_sparks = work_dir / "tpl_breach_sparks.png"
+    if has_sparks:
+        sparks.save(p_sparks)
 
-    return _chrome_steps(spec) + [
+    steps = _chrome_steps(spec) + [
         {"cmd": "layer.select", "params": {"layer": 283}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_left), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Breach_Left"}},
@@ -735,6 +783,13 @@ def _prepare_shattered_breach(spec: dict[str, Any], base_dir: Path, work_dir: Pa
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_vfx), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Breach_VFX"}},
     ]
+    if has_sparks:
+        steps.extend([
+            {"cmd": "layer.select", "params": {"name": "Tpl_Breach_VFX"}},
+            {"cmd": "file.placeEmbedded", "params": {"path": str(p_sparks), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
+            {"cmd": "layer.setProps", "params": {"name": "Tpl_Breach_Sparks", "blend": "Screen"}},
+        ])
+    return steps
 
 
 # ==============================================================================
@@ -817,10 +872,10 @@ def _prepare_quad_portal(spec: dict[str, Any], base_dir: Path, work_dir: Path) -
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Quad_Rift"}},
         {"cmd": "layer.select", "params": {"name": "Tpl_Quad_Rift"}},
         {"cmd": "gradient.fill.create", "params": {
-            "from": [cx, cy], "to": [cx + 268, cy], "style": "radial",
+            "from": [cx, cy], "to": [cx + 238, cy], "style": "radial",
             "stops": [[0.0, opts.get("portal_glow_inner", "#4ade80")], [0.62, opts.get("portal_glow_outer", "#9333ea")], [1.0, "#000000"]],
-            "transparency": [[0.0, 58], [0.68, 28], [1.0, 0]],
-            "mode": "screen", "opacity": 72,
+            "transparency": [[0.0, 44], [0.68, 16], [1.0, 0]],
+            "mode": "screen", "opacity": 48,
         }},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Quad_PortalGlow"}},
         {"cmd": "layer.select", "params": {"name": "Tpl_Quad_PortalGlow"}},
@@ -915,43 +970,35 @@ def _prepare_diagonal_clash(spec: dict[str, Any], base_dir: Path, work_dir: Path
         right_layer.alpha_composite(rs_fit, (w - 338, h - 268))
     canvas.paste(right_layer, (0, 0), _poly_mask(right_poly, feather=0.9))
 
-    # Temperature tint wash + subtle dark edge vignette to pull eye toward clash seam
+    # Crisp dark fracture crevice + narrow outermost edge vignette (ZERO color wash over hero faces/shoulders!)
     l_rgb = _parse_hex(opts.get("left_color", "#ff7a18"))
     r_rgb = _parse_hex(opts.get("right_color", "#38bdf8"))
     core_rgb = _parse_hex(opts.get("core_color", "#fff7d6"))
 
-    # Subtle narrow temperature rim hugging ONLY the diagonal crack (never washing over character faces!)
-    atmo = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ad = ImageDraw.Draw(atmo)
-    ad.line([(x - 14, y) for x, y in spine], fill=(*l_rgb, 88), width=26)
-    ad.line([(x + 14, y) for x, y in spine], fill=(*r_rgb, 88), width=26)
-    atmo = atmo.filter(ImageFilter.GaussianBlur(18))
-    canvas.alpha_composite(atmo)
-
     rift_shadow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(rift_shadow).line(spine, fill=(4, 2, 10, 225), width=18)
-    canvas.alpha_composite(rift_shadow.filter(ImageFilter.GaussianBlur(8)))
+    ImageDraw.Draw(rift_shadow).line(spine, fill=(4, 2, 10, 235), width=14)
+    canvas.alpha_composite(rift_shadow.filter(ImageFilter.GaussianBlur(6)))
 
-    # Edge vignette
+    # Tight outermost frame vignette only (keeps portraits 100% original gamma)
     vig = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     vd = ImageDraw.Draw(vig)
-    vd.rectangle((0, 0, w, h), outline=(6, 4, 14, 185), width=36)
-    vig = vig.filter(ImageFilter.GaussianBlur(28))
+    vd.rectangle((0, 0, w, h), outline=(6, 4, 14, 125), width=16)
+    vig = vig.filter(ImageFilter.GaussianBlur(14))
     canvas.alpha_composite(vig)
 
     p_scene = work_dir / "05_diagonal_clash_scene.png"
     canvas.save(p_scene)
 
-    # Painterly organic plasma tear + Blizzard VFX lightning/shockwave (ZERO flat vector discs or stiff sticks!)
+    # Crisp Screen-blended plasma tear + Blizzard VFX lightning/shockwave hugged tightly to the crack!
     vfx_final = Image.new("RGBA", (w, h), (0, 0, 0, 0))
 
     # Multi-layered feathered plasma filament along the diagonal rift
     glow_wide = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gw = ImageDraw.Draw(glow_wide)
-    gw.line([(x - 7, y) for x, y in spine], fill=(*l_rgb, 210), width=14)
-    gw.line([(x + 7, y) for x, y in spine], fill=(*r_rgb, 210), width=14)
-    vfx_final = Image.alpha_composite(vfx_final, glow_wide.filter(ImageFilter.GaussianBlur(16)))
-    vfx_final = Image.alpha_composite(vfx_final, glow_wide.filter(ImageFilter.GaussianBlur(5)))
+    gw.line([(x - 6, y) for x, y in spine], fill=(*l_rgb, 195), width=11)
+    gw.line([(x + 6, y) for x, y in spine], fill=(*r_rgb, 195), width=11)
+    vfx_final = Image.alpha_composite(vfx_final, glow_wide.filter(ImageFilter.GaussianBlur(12)))
+    vfx_final = Image.alpha_composite(vfx_final, glow_wide.filter(ImageFilter.GaussianBlur(4)))
 
     # Delicate tapered white-hot organic core filament (2x supersampled + light blur)
     core2 = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
@@ -968,13 +1015,13 @@ def _prepare_diagonal_clash(spec: dict[str, Any], base_dir: Path, work_dir: Path
         bpts = [(bx, by)]
         cx_b, cy_b = bx, by
         for _ in range(4):
-            cx_b += side * rng.uniform(16, 42)
-            cy_b += rng.uniform(-28, 28)
+            cx_b += side * rng.uniform(14, 34)
+            cy_b += rng.uniform(-24, 24)
             bpts.append((cx_b, cy_b))
-        c2d.line(bpts, fill=(*bcol, 150), width=4)
+        c2d.line(bpts, fill=(*bcol, 145), width=4)
         c2d.line(bpts, fill=(255, 255, 255, 165), width=2)
     core_1x = core2.resize((w, h), Image.Resampling.LANCZOS)
-    vfx_final = Image.alpha_composite(vfx_final, core_1x.filter(ImageFilter.GaussianBlur(3.2)))
+    vfx_final = Image.alpha_composite(vfx_final, core_1x.filter(ImageFilter.GaussianBlur(2.6)))
     vfx_final = Image.alpha_composite(vfx_final, core_1x.filter(ImageFilter.GaussianBlur(0.8)))
 
     # Optional real Blizzard lightning bolt rotated seamlessly along the diagonal angle
@@ -982,7 +1029,7 @@ def _prepare_diagonal_clash(spec: dict[str, Any], base_dir: Path, work_dir: Path
         vc_cfg = _slot_cfg(slots["vfx_clash"])
         vc = Image.open(_resolve_path(vc_cfg["path"], base_dir)).convert("RGBA")
         ang_deg = math.degrees(math.atan2(top_x - bot_x, float(h)))
-        vc = vc.resize((int(vc_cfg.get("w", 210)), int(vc_cfg.get("h", 560))), Image.Resampling.LANCZOS)
+        vc = vc.resize((int(vc_cfg.get("w", 145)), int(vc_cfg.get("h", 540))), Image.Resampling.LANCZOS)
         vc = vc.rotate(-ang_deg, resample=Image.Resampling.BICUBIC, expand=True)
         vfx_final.alpha_composite(vc, (int(impact_x - vc.width // 2), int(h // 2 - vc.height // 2)))
 
@@ -990,42 +1037,41 @@ def _prepare_diagonal_clash(spec: dict[str, Any], base_dir: Path, work_dir: Path
     if "vfx_shockwave" in slots and slots["vfx_shockwave"]:
         sw_cfg = _slot_cfg(slots["vfx_shockwave"])
         sw = Image.open(_resolve_path(sw_cfg["path"], base_dir)).convert("RGB")
-        sw_sz = int(sw_cfg.get("size", 280))
+        sw_sz = int(sw_cfg.get("size", 210))
         sw = sw.resize((sw_sz, sw_sz), Image.Resampling.LANCZOS)
-        # Convert black background luminance into clean organic alpha tinted warm-gold/cyan
         sw_l = sw.convert("L")
         sw_rgba = Image.new("RGBA", (sw_sz, sw_sz), (*core_rgb, 255))
-        sw_rgba.putalpha(sw_l.point(lambda v: int(min(255, v * 0.72))))
-        sw_rgba = sw_rgba.filter(ImageFilter.GaussianBlur(1.5))
+        sw_rgba.putalpha(sw_l.point(lambda v: int(min(255, v * 0.65))))
+        sw_rgba = sw_rgba.filter(ImageFilter.GaussianBlur(1.2))
         vfx_final.alpha_composite(sw_rgba, (int(impact_x - sw_sz // 2), int(impact_y - sw_sz // 2)))
 
-    # Pure soft optical atmospheric bloom at the collision center (multi-radius Gaussian only!)
+    # Tight optical bloom hugged to the impact point (zero fog cloud over shoulders!)
     for rad, col, alpha, blur_r in (
-        (115, l_rgb, 110, 44),
-        (115, r_rgb, 110, 44),
-        (56, core_rgb, 95, 24),
-        (24, (255, 250, 232), 105, 12),
+        (60, l_rgb, 80, 20),
+        (60, r_rgb, 80, 20),
+        (32, core_rgb, 95, 12),
+        (16, (255, 252, 238), 115, 6),
     ):
         bl = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        dx = -24 if col == l_rgb else (24 if col == r_rgb else 0)
+        dx = -16 if col == l_rgb else (16 if col == r_rgb else 0)
         ImageDraw.Draw(bl).ellipse((impact_x + dx - rad, impact_y - rad, impact_x + dx + rad, impact_y + rad), fill=(*col, alpha))
         vfx_final = Image.alpha_composite(vfx_final, bl.filter(ImageFilter.GaussianBlur(blur_r)))
 
     # Delicate blurred embers / ice sparks drifting near the diagonal fracture
     sparks_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     sd = ImageDraw.Draw(sparks_layer)
-    for _ in range(38):
+    for _ in range(36):
         sy = rng.uniform(36, h - 36)
         t_s = sy / h
         sx_mid = top_x + (bot_x - top_x) * t_s
         side = -1 if rng.random() < 0.5 else 1
-        dist = rng.uniform(10, 155) * (rng.random() ** 0.85)
+        dist = rng.uniform(10, 125) * (rng.random() ** 0.85)
         sx = sx_mid + side * dist
-        sr = rng.uniform(1.2, 3.4)
+        sr = rng.uniform(1.2, 3.0)
         scol = l_rgb if side < 0 else r_rgb
         sd.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=(*scol, rng.randint(135, 225)))
-    vfx_final = Image.alpha_composite(vfx_final, sparks_layer.filter(ImageFilter.GaussianBlur(4.5)))
-    vfx_final = Image.alpha_composite(vfx_final, sparks_layer.filter(ImageFilter.GaussianBlur(1.4)))
+    vfx_final = Image.alpha_composite(vfx_final, sparks_layer.filter(ImageFilter.GaussianBlur(4.0)))
+    vfx_final = Image.alpha_composite(vfx_final, sparks_layer.filter(ImageFilter.GaussianBlur(1.2)))
 
     p_vfx = work_dir / "05_diagonal_clash_vfx.png"
     vfx_final.save(p_vfx)
@@ -1035,9 +1081,10 @@ def _prepare_diagonal_clash(spec: dict[str, Any], base_dir: Path, work_dir: Path
         {"cmd": "layer.select", "params": {"layer": 283}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_scene), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Clash_Scene"}},
+        {"cmd": "layer.moveTo", "params": {"target": 283, "position": "below"}},
         {"cmd": "layer.select", "params": {"name": "Tpl_Clash_Scene"}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_vfx), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
-        {"cmd": "layer.setProps", "params": {"name": "Tpl_Clash_VFX", "blendMode": "screen"}},
+        {"cmd": "layer.setProps", "params": {"name": "Tpl_Clash_VFX", "blend": "Screen"}},
     ])
     return steps
 
@@ -1138,22 +1185,16 @@ def _prepare_triptych_banners(spec: dict[str, Any], base_dir: Path, work_dir: Pa
     render_standard("right", poly_right, opts.get("right_color", "#c084fc"), is_center=False)
     render_standard("center", poly_center, opts.get("center_color", "#fbbf24"), is_center=True)
 
-    # Woven lower battle smoke + soft glowing embers drifting in front of the fanned standards
+    # Delicate Screen-blended embers around the lower perimeter (ZERO milky haze fog over banner portraits!)
     rng = random.Random(int(opts.get("seed", 616)))
-    haze = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    hd = ImageDraw.Draw(haze)
-    for gx, col in ((366, _parse_hex(opts.get("left_color", "#2dd4bf"))), (588, ember_rgb), (810, _parse_hex(opts.get("right_color", "#c084fc")))):
-        hd.ellipse((gx - 125, 420, gx + 125, 640), fill=(*col, 52))
-    bg.alpha_composite(haze.filter(ImageFilter.GaussianBlur(44)))
-
     sparks = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     spd = ImageDraw.Draw(sparks)
-    for _ in range(34):
+    for _ in range(30):
         sx = rng.uniform(34, w - 34)
-        sy = rng.uniform(280, h - 22)
-        sr = rng.uniform(1.2, 3.2)
-        spd.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=(*ember_rgb, rng.randint(120, 220)))
-    sparks = Image.alpha_composite(sparks.filter(ImageFilter.GaussianBlur(5.0)), sparks.filter(ImageFilter.GaussianBlur(1.5)))
+        sy = rng.uniform(320, h - 22)
+        sr = rng.uniform(1.2, 2.8)
+        spd.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=(*ember_rgb, rng.randint(120, 215)))
+    sparks = Image.alpha_composite(sparks.filter(ImageFilter.GaussianBlur(4.2)), sparks.filter(ImageFilter.GaussianBlur(1.2)))
 
     p_scene = work_dir / "06_triptych_banners_scene.png"
     bg.save(p_scene)
@@ -1165,9 +1206,10 @@ def _prepare_triptych_banners(spec: dict[str, Any], base_dir: Path, work_dir: Pa
         {"cmd": "layer.select", "params": {"layer": 283}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_scene), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Triptych_Banners"}},
+        {"cmd": "layer.moveTo", "params": {"target": 283, "position": "below"}},
         {"cmd": "layer.select", "params": {"name": "Tpl_Triptych_Banners"}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_sparks), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
-        {"cmd": "layer.setProps", "params": {"name": "Tpl_Triptych_Embers", "blendMode": "screen"}},
+        {"cmd": "layer.setProps", "params": {"name": "Tpl_Triptych_Embers", "blend": "Screen"}},
     ])
     return steps
 
@@ -1355,9 +1397,10 @@ def _prepare_arcane_astrolabe(spec: dict[str, Any], base_dir: Path, work_dir: Pa
         {"cmd": "layer.select", "params": {"layer": 283}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_scene), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Astrolabe_Scene"}},
+        {"cmd": "layer.moveTo", "params": {"target": 283, "position": "below"}},
         {"cmd": "layer.select", "params": {"name": "Tpl_Astrolabe_Scene"}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_dust), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
-        {"cmd": "layer.setProps", "params": {"name": "Tpl_Astrolabe_Stardust", "blendMode": "screen"}},
+        {"cmd": "layer.setProps", "params": {"name": "Tpl_Astrolabe_Stardust", "blend": "Screen"}},
     ])
     return steps
 
@@ -1634,9 +1677,10 @@ def _prepare_tavern_wanted(spec: dict[str, Any], base_dir: Path, work_dir: Path)
         {"cmd": "layer.select", "params": {"layer": 283}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_scene), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Tavern_Wanted"}},
+        {"cmd": "layer.moveTo", "params": {"target": 283, "position": "below"}},
         {"cmd": "layer.select", "params": {"name": "Tpl_Tavern_Wanted"}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_motes), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
-        {"cmd": "layer.setProps", "params": {"name": "Tpl_Tavern_Motes", "blendMode": "screen"}},
+        {"cmd": "layer.setProps", "params": {"name": "Tpl_Tavern_Motes", "blend": "Screen"}},
     ])
     return steps
 
@@ -1732,14 +1776,7 @@ def _prepare_prism_shards(spec: dict[str, Any], base_dir: Path, work_dir: Path) 
         )
         shard_layer.paste(fit_main, (x0, y0))
 
-        # Diagonal translucent glass sheen across top-left crystal facet
-        sheen = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        ImageDraw.Draw(sheen).polygon(
-            [(x0, y0), (x0 + sw * 0.62, y0), (x0 + sw * 0.22, y0 + sh * 0.58), (x0, y0 + sh * 0.42)],
-            fill=(235, 250, 255, 36 if is_center else 28),
-        )
-        shard_layer = Image.alpha_composite(shard_layer, sheen.filter(ImageFilter.GaussianBlur(5)))
-
+        # Preserve 100% original hero gamma inside every crystal shard (crystal refraction lives on rim2 bevels only!)
         canvas.paste(shard_layer, (0, 0), _poly_mask(poly, feather=0.5))
 
         # 2x supersampled faceted crystal refraction bevel rim
@@ -1791,9 +1828,10 @@ def _prepare_prism_shards(spec: dict[str, Any], base_dir: Path, work_dir: Path) 
         {"cmd": "layer.select", "params": {"layer": 283}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_scene), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Prism_Shards"}},
+        {"cmd": "layer.moveTo", "params": {"target": 283, "position": "below"}},
         {"cmd": "layer.select", "params": {"name": "Tpl_Prism_Shards"}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_vfx), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
-        {"cmd": "layer.setProps", "params": {"name": "Tpl_Prism_Splinters", "blendMode": "screen"}},
+        {"cmd": "layer.setProps", "params": {"name": "Tpl_Prism_Splinters", "blend": "Screen"}},
     ])
     return steps
 
@@ -1961,6 +1999,10 @@ def cmd_build(args: argparse.Namespace) -> int:
                 str(jpg_out),
                 "--genre",
                 str(spec.get("genre", "battlegrounds")),
+                "--pcraft",
+                str(pcraft_out),
+                "--spec",
+                str(spec_path),
                 "--contact-preview",
                 str(qc_sheet),
             ],

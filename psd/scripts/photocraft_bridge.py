@@ -337,6 +337,11 @@ def validate_recipe(recipe: dict[str, Any]) -> list[str]:
                 errors.append(f"steps[{idx}].cmd must be a non-empty string")
             if not isinstance(params, dict):
                 errors.append(f"steps[{idx}].params must be an object")
+            elif cmd == "layer.setProps" and ("blendMode" in params or "blend_mode" in params):
+                errors.append(
+                    f"steps[{idx}].params uses unsupported 'blendMode'/'blend_mode'; "
+                    "PhotoCraft layer.setProps requires 'blend' (e.g. 'Screen', 'Multiply')"
+                )
     return errors
 
 

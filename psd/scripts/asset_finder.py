@@ -41,24 +41,41 @@ def search_cards(
     *,
     limit: int = 10,
     include_golden: bool = False,
+    bg_pool_only: bool = False,
+    race: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Search Hearthstone cards by Russian name, English name, or exact card ID."""
+    """Search Hearthstone cards by Russian name, English name, or exact card ID.
+
+    Pass ``bg_pool_only=True`` (and optional ``race='ABERRATION'|'BEAST'|...``) to restrict
+    results strictly to minions/spells currently active in the live Battlegrounds pool
+    (prevents rotated cards from sneaking onto current-season covers).
+    """
     q = _norm(query)
-    if not q:
+    wildcard = q in {"", "*"}
+    if wildcard and not bg_pool_only and not race:
         return []
+    want_race = race.strip().upper() if race else None
     en_by_id = {str(c.get("id", "")): str(c.get("name", "")) for c in (cards_en or []) if c.get("id")}
-    matches: list[tuple[int, dict[str, Any]]] = []
+    matches: list[tuple[int, int, dict[str, Any]]] = []
     for card in cards_ru:
         cid = str(card.get("id", ""))
         if not cid:
             continue
         if not include_golden and cid.endswith(("_G", "e", "e2")):
             continue
+        in_bg_pool = bool(card.get("isBattlegroundsPoolMinion") or card.get("isBattlegroundsPoolSpell"))
+        if bg_pool_only and not in_bg_pool:
+            continue
+        races = [str(r).upper() for r in (card.get("races") or ([card["race"]] if card.get("race") else []))]
+        if want_race and want_race not in races:
+            continue
         name_ru = str(card.get("name", ""))
         name_en = en_by_id.get(cid, "")
         nr, ne, nc = _norm(name_ru), _norm(name_en), _norm(cid)
         score = 0
-        if q == nc or q == nr or (ne and q == ne):
+        if wildcard:
+            score = 50
+        elif q == nc or q == nr or (ne and q == ne):
             score = 100
         elif q in nr or (ne and q in ne) or q in nc:
             score = 60
@@ -67,9 +84,13 @@ def search_cards(
                 score += 10
             if card.get("techLevel"):
                 score += 5
+            if in_bg_pool:
+                score += 15
+            tier = int(card.get("techLevel") or 0)
             matches.append(
                 (
                     score,
+                    tier,
                     {
                         "id": cid,
                         "name_ru": name_ru,
@@ -77,12 +98,14 @@ def search_cards(
                         "type": card.get("type"),
                         "set": card.get("set"),
                         "techLevel": card.get("techLevel"),
+                        "races": races,
+                        "in_bg_pool": in_bg_pool,
                         "urls": art_urls_for_id(cid),
                     },
                 )
             )
-    matches.sort(key=lambda item: (-item[0], item[1]["id"]))
-    return [row for _, row in matches[:limit]]
+    matches.sort(key=lambda item: (-item[0], -item[1], item[2]["id"]))
+    return [row for _, _, row in matches[:limit]]
 
 
 def _http_get_bytes(url: str, timeout: int = 30) -> bytes:
@@ -101,11 +124,16 @@ def _load_or_fetch_catalog(explicit: str | None, url: str, cache_dir: Path, file
     return json.loads(cached.read_text(encoding="utf-8"))
 
 
-def query_wiki_full_art(en_name: str, *, min_side: int = 600) -> dict[str, Any] | None:
-    """Query hearthstone.wiki.gg MediaWiki API (Battlegrounds + card pages + File search) for native full art."""
+def query_wiki_full_art_candidates(
+    en_name: str,
+    *,
+    card_id: str | None = None,
+    min_side: int = 600,
+) -> list[dict[str, Any]]:
+    """Return ranked candidate native full-art files from hearthstone.wiki.gg (largest first)."""
     clean_name = en_name.strip()
     if not clean_name:
-        return None
+        return []
     titles: list[str] = []
 
     # 1. Inspect actual Wiki pages (`Battlegrounds/<name>` and `<name>`) so reused full-arts
@@ -130,28 +158,35 @@ def query_wiki_full_art(en_name: str, *, min_side: int = 600) -> dict[str, Any] 
     except Exception:
         pass
 
-    # 2. Also run File namespace search for alternate names (e.g. `Eliza Goreblade full.jpg`)
-    params = urllib.parse.urlencode(
-        {
-            "action": "query",
-            "list": "search",
-            "srsearch": f"{clean_name} full",
-            "srnamespace": "6",
-            "srlimit": "6",
-            "format": "json",
-        }
-    )
-    data = json.loads(_http_get_bytes(f"{WIKI_API_URL}?{params}", timeout=20).decode("utf-8"))
-    for item in data.get("query", {}).get("search", []):
-        t = str(item.get("title", ""))
-        if t and t not in titles:
-            titles.append(t)
+    # 2. Also search File namespace by card name (and card_id if supplied)
+    queries = [f"{clean_name} full"]
+    if card_id and card_id.strip():
+        queries.append(f"{card_id.strip()} full")
+    for srq in queries:
+        params = urllib.parse.urlencode(
+            {
+                "action": "query",
+                "list": "search",
+                "srsearch": srq,
+                "srnamespace": "6",
+                "srlimit": "8",
+                "format": "json",
+            }
+        )
+        try:
+            data = json.loads(_http_get_bytes(f"{WIKI_API_URL}?{params}", timeout=20).decode("utf-8"))
+            for item in data.get("query", {}).get("search", []):
+                t = str(item.get("title", ""))
+                if t and t not in titles:
+                    titles.append(t)
+        except Exception:
+            pass
     if not titles:
-        return None
+        return []
     info_params = urllib.parse.urlencode(
         {
             "action": "query",
-            "titles": "|".join(titles[:15]),
+            "titles": "|".join(titles[:20]),
             "prop": "imageinfo",
             "iiprop": "url|size|mime",
             "format": "json",
@@ -178,7 +213,101 @@ def query_wiki_full_art(en_name: str, *, min_side: int = 600) -> dict[str, Any] 
                 )
             )
     best.sort(key=lambda item: -item[0])
-    return best[0][1] if best else None
+    return [row for _, row in best]
+
+
+def query_wiki_full_art(en_name: str, *, min_side: int = 600) -> dict[str, Any] | None:
+    """Query hearthstone.wiki.gg MediaWiki API (Battlegrounds + card pages + File search) for native full art."""
+    cands = query_wiki_full_art_candidates(en_name, min_side=min_side)
+    return cands[0] if cands else None
+
+
+def _trim_pil_white(im: Any, thresh: int = 242) -> Any:
+    rgb = im.convert("RGB")
+    w, h = rgb.size
+    data = rgb.tobytes()
+    min_x, min_y, max_x, max_y = w, h, -1, -1
+    for y in range(h):
+        off = y * w * 3
+        for x in range(w):
+            i = off + x * 3
+            if data[i] < thresh or data[i + 1] < thresh or data[i + 2] < thresh:
+                if x < min_x:
+                    min_x = x
+                if x > max_x:
+                    max_x = x
+                if y < min_y:
+                    min_y = y
+                if y > max_y:
+                    max_y = y
+    if max_x >= min_x and max_y >= min_y:
+        return rgb.crop((min_x, min_y, max_x + 1, max_y + 1))
+    return rgb
+
+
+def compute_art_similarity(ref_bytes: bytes, cand_bytes: bytes) -> float:
+    """Compute best normalized RGB Pearson correlation [-1..1] between a 512x card art and a candidate full-art.
+
+    Tests multiple aspect/crop windows so wider or taller studio paintings with copyright footers
+    still score >= 0.65, while mismatched Wiki cards (e.g. Eliza Goreblade vs Dread Admiral Eliza)
+    score far lower and are rejected automatically.
+    """
+    import io
+    import math
+    from PIL import Image
+
+    with Image.open(io.BytesIO(ref_bytes)) as r_im:
+        ref = _trim_pil_white(r_im)
+    with Image.open(io.BytesIO(cand_bytes)) as c_im:
+        cand = _trim_pil_white(c_im)
+
+    rw, rh = ref.size
+    cw, ch = cand.size
+    # Use central 88% of ref to ignore card-edge shading
+    ref_core = ref.crop((int(rw * 0.06), int(rh * 0.06), max(1, int(rw * 0.94)), max(1, int(rh * 0.94))))
+    ref_vec = [float(b) for b in ref_core.resize((16, 16), Image.Resampling.BILINEAR).tobytes()]
+    rm = sum(ref_vec) / len(ref_vec)
+    rc = [v - rm for v in ref_vec]
+    rnorm = math.sqrt(sum(v * v for v in rc)) or 1.0
+
+    # Test full + top/center windows on candidate (studio paintings often extend below or around the card crop)
+    windows = [
+        (0.0, 0.0, 1.0, 1.0),
+        (0.04, 0.04, 0.96, 0.92),
+        (0.08, 0.02, 0.92, 0.84),
+        (0.12, 0.08, 0.88, 0.88),
+        (0.0, 0.0, 1.0, 0.78),
+    ]
+    best_score = -1.0
+    for fx0, fy0, fx1, fy1 in windows:
+        crop = cand.crop((int(cw * fx0), int(ch * fy0), max(1, int(cw * fx1)), max(1, int(ch * fy1))))
+        # Fit-aspect window matching ref_core aspect ratio inside crop
+        target_ar = ref_core.width / max(1.0, float(ref_core.height))
+        cur_ar = crop.width / max(1.0, float(crop.height))
+        if cur_ar > target_ar * 1.05:
+            nw = int(round(crop.height * target_ar))
+            x0 = max(0, (crop.width - nw) // 2)
+            sub_crops = [crop, crop.crop((x0, 0, x0 + nw, crop.height))]
+        elif cur_ar < target_ar * 0.95:
+            nh = int(round(crop.width / target_ar))
+            sub_crops = [
+                crop,
+                crop.crop((0, 0, crop.width, min(crop.height, nh))),
+                crop.crop((0, max(0, (crop.height - nh) // 2), crop.width, min(crop.height, (crop.height + nh) // 2))),
+            ]
+        else:
+            sub_crops = [crop]
+        for sc in sub_crops:
+            c_vec = [float(b) for b in sc.resize((16, 16), Image.Resampling.BILINEAR).tobytes()]
+            cm = sum(c_vec) / len(c_vec)
+            cc = [v - cm for v in c_vec]
+            cnorm = math.sqrt(sum(v * v for v in cc)) or 1.0
+            corr = sum(a * b for a, b in zip(rc, cc)) / (rnorm * cnorm)
+            mae = sum(abs(a - b) for a, b in zip(ref_vec, c_vec)) / (len(ref_vec) * 255.0)
+            score = corr - max(0.0, mae - 0.14) * 1.4
+            if score > best_score:
+                best_score = score
+    return round(float(best_score), 4)
 
 
 def trim_white_letterbox(src: Path, dst: Path, threshold: int = 245) -> tuple[int, int]:
@@ -262,6 +391,8 @@ def cmd_search(args: argparse.Namespace) -> int:
         cards_en,
         limit=args.limit,
         include_golden=args.include_golden,
+        bg_pool_only=args.bg_pool_only,
+        race=args.race,
     )
     print(json.dumps({"query": args.query, "count": len(results), "matches": results}, ensure_ascii=False, indent=2))
     return 0
@@ -272,18 +403,52 @@ def cmd_fetch_art(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     cid = args.card_id.strip()
     saved: dict[str, Any] = {"card_id": cid, "source": None, "path": None}
+    urls = art_urls_for_id(cid)
 
     if args.en_name and not args.skip_wiki:
-        hit = query_wiki_full_art(args.en_name)
-        if hit:
+        ref_bytes: bytes | None = None
+        if not getattr(args, "no_verify", False):
+            try:
+                ref_bytes = _http_get_bytes(urls["square_512_jpg"], timeout=20)
+            except Exception:
+                ref_bytes = None
+        min_sim = float(getattr(args, "min_similarity", 0.48))
+        rejected: list[dict[str, Any]] = []
+        for hit in query_wiki_full_art_candidates(args.en_name, card_id=cid):
+            try:
+                payload = _http_get_bytes(hit["url"], timeout=45)
+            except Exception:
+                continue
+            sim_score: float | None = None
+            if ref_bytes is not None:
+                try:
+                    sim_score = compute_art_similarity(ref_bytes, payload)
+                except Exception:
+                    sim_score = None
+                if sim_score is not None and sim_score < min_sim:
+                    rejected.append({"title": hit["title"], "similarity": sim_score})
+                    continue
             ext = ".png" if hit["url"].lower().split("?")[0].endswith(".png") else ".jpg"
             dest = out_dir / f"{cid}_wiki_full{ext}"
-            dest.write_bytes(_http_get_bytes(hit["url"], timeout=45))
-            saved.update({"source": hit["source"], "url": hit["url"], "path": str(dest), "bytes": dest.stat().st_size})
+            dest.write_bytes(payload)
+            saved.update(
+                {
+                    "source": hit["source"],
+                    "title": hit["title"],
+                    "width": hit["width"],
+                    "height": hit["height"],
+                    "url": hit["url"],
+                    "path": str(dest),
+                    "bytes": dest.stat().st_size,
+                    "verified_similarity": sim_score,
+                    "rejected_candidates": rejected,
+                }
+            )
             print(json.dumps(saved, ensure_ascii=False, indent=2))
             return 0
+        if rejected:
+            saved["rejected_candidates"] = rejected
 
-    urls = art_urls_for_id(cid)
     for key, ext in [("orig_png", ".png"), ("square_512_jpg", ".jpg")]:
         try:
             payload = _http_get_bytes(urls[key], timeout=30)
@@ -339,13 +504,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_s.add_argument("--cache-dir", default=str(Path.home() / ".cache" / "manacost-psd"), help="Cache directory")
     p_s.add_argument("--limit", type=int, default=10, help="Max matches")
     p_s.add_argument("--include-golden", action="store_true", help="Include _G / enchantment variants")
+    p_s.add_argument("--bg-pool-only", action="store_true", help="Only return cards currently active in the live Battlegrounds pool")
+    p_s.add_argument("--race", help="Optional creature type filter (e.g. ABERRATION, BEAST, DRAGON, MECHANICAL, PIRATE, UNDEAD)")
     p_s.set_defaults(func=cmd_search)
 
-    p_f = sub.add_parser("fetch-art", help="Download best available card full art (Wiki full -> HSJSON orig/512x)")
+    p_f = sub.add_parser("fetch-art", help="Download best available card full art (verified Wiki full -> HSJSON orig/512x)")
     p_f.add_argument("card_id", help="Hearthstone card ID (e.g. BE_017, BG37_173)")
     p_f.add_argument("--en-name", help="English card name for hearthstone.wiki.gg full-art lookup")
     p_f.add_argument("--out-dir", required=True, help="Output directory")
     p_f.add_argument("--skip-wiki", action="store_true", help="Go directly to art.hearthstonejson.com")
+    p_f.add_argument("--no-verify", action="store_true", help="Skip visual similarity check against canonical 512x art")
+    p_f.add_argument("--min-similarity", type=float, default=0.48, help="Minimum visual match score for Wiki art (default 0.48)")
     p_f.add_argument("--trim-letterbox", action="store_true", help="Auto-trim white sidebars on HSJSON orig PNG")
     p_f.set_defaults(func=cmd_fetch_art)
 
