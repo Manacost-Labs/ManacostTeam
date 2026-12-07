@@ -564,6 +564,51 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
             )
             self.assertEqual(bubble.width, 260)
             self.assertEqual(bubble.mode, "RGBA")
+            # Wide prime-Manacost oval aspect (~1.7:1 -> height ~ 0.59 * width)
+            self.assertLess(bubble.height, int(bubble.width * 0.72))
+
+            # Architectural mitred metalwork helpers (no overlapping beam sticks!)
+            rect = [(40.0, 40.0), (260.0, 40.0), (260.0, 160.0), (40.0, 160.0)]
+            inner = cover_templates._offset_polygon_inward(rect, 10.0)
+            self.assertEqual(len(inner), 4)
+            self.assertAlmostEqual(inner[0][0], 50.0, places=1)
+            self.assertAlmostEqual(inner[0][1], 50.0, places=1)
+            self.assertAlmostEqual(inner[2][0], 250.0, places=1)
+            self.assertAlmostEqual(inner[2][1], 150.0, places=1)
+
+            tex_gold = Image.new("RGBA", (64, 64), (205, 160, 68, 255))
+            metal_canvas = Image.new("RGBA", (320, 200), (0, 0, 0, 0))
+            cover_templates._draw_masked_metal_poly(metal_canvas, rect, tex_gold, width_px=10.0, accent_rgb=(250, 204, 48))
+            self.assertGreater(metal_canvas.getpixel((150, 45))[3], 220)
+            self.assertEqual(metal_canvas.getpixel((150, 100))[3], 0)
+
+            ring_canvas = Image.new("RGBA", (240, 240), (0, 0, 0, 0))
+            cover_templates._draw_masked_metal_ring(ring_canvas, 120.0, 120.0, inner_r=60.0, ring_w=14.0, metal_tex=tex_gold)
+            self.assertGreater(ring_canvas.getpixel((120, 53))[3], 220)
+            self.assertEqual(ring_canvas.getpixel((120, 120))[3], 0)
+
+            # _has_transparency distinguishes studio transparent PNG from opaque art
+            self.assertTrue(cover_templates._has_transparency(Image.new("RGBA", (16, 16), (0, 0, 0, 0))))
+            self.assertFalse(cover_templates._has_transparency(Image.new("RGB", (16, 16), (120, 80, 40))))
+
+            # Painterly default mode on 10 & 11 works cleanly with opaque RGB artworks (zero forced cutout)
+            opaque_a = root / "opaque_a.png"
+            opaque_b = root / "opaque_b.png"
+            opaque_c = root / "opaque_c.png"
+            Image.new("RGB", (120, 160), (40, 150, 80)).save(opaque_a)
+            Image.new("RGB", (120, 160), (210, 120, 35)).save(opaque_b)
+            Image.new("RGB", (120, 160), (95, 65, 190)).save(opaque_c)
+            for tid, slots in (
+                ("cutout-diorama", {"left": str(opaque_a), "center": str(opaque_b), "right": str(opaque_c)}),
+                ("speech-hero", {"flank_left": str(opaque_a), "hero": str(opaque_b), "flank_right": str(opaque_c)}),
+            ):
+                rec = cover_templates.prepare_template_recipe(
+                    {"template_type": tid, "slots": slots, "chrome": {"mode": "battlegrounds"}},
+                    base_dir=root,
+                    work_dir=root / f"painterly_{tid}",
+                    upscale="off",
+                )
+                self.assertEqual(photocraft_bridge.validate_recipe(rec), [])
 
     def test_upscale_image_skips_when_already_above_min_side_threshold(self):
         try:
