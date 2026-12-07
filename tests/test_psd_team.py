@@ -599,9 +599,14 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
             Image.new("RGB", (120, 160), (210, 120, 35)).save(opaque_b)
             Image.new("RGB", (120, 160), (95, 65, 190)).save(opaque_c)
 
-            # _render_ribbon_banner supports both labeled Blizzard scrolls & gem-only fallback
-            rib_src = Image.new("RGBA", (300, 96), (146, 28, 34, 255))
-            rib_labeled = cover_templates._render_ribbon_banner(rib_src, 280, label="ЗВЕРИ")
+            # _render_ribbon_banner auto-measures central velvet panel (ignoring lower curled wings) & honors uniform font_size
+            rib_src = Image.new("RGBA", (300, 100), (0, 0, 0, 0))
+            for y in range(2, 68):
+                for x in range(40, 260):
+                    rib_src.putpixel((x, y), (146, 28, 34, 255))
+            bx0, by0, bx1, by1 = cover_templates._measure_ribbon_velvet_box(rib_src)
+            self.assertLess((by0 + by1) / 2.0, 42.0)
+            rib_labeled = cover_templates._render_ribbon_banner(rib_src, 280, label="ЗВЕРИ", font_size=24)
             self.assertEqual(rib_labeled.width, 280)
             self.assertEqual(rib_labeled.mode, "RGBA")
             rib_fb = cover_templates._render_ribbon_banner(None, 240, label="ТОП-1")
