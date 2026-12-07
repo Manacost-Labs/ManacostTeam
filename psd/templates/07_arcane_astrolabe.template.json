@@ -7,7 +7,7 @@
   "chrome": {
     "mode": "battlegrounds",
     "wild": false,
-    "shadow_opacity": 0.22
+    "shadow_opacity": 0.08
   },
   "slots": {
     "center": {
@@ -18,12 +18,12 @@
     "left": {
       "path": "PATH_TO_LEFT_ORBIT_SYNERGY_ART.png",
       "ax": 0.5,
-      "ay": 0.26
+      "ay": 0.24
     },
     "right": {
       "path": "PATH_TO_RIGHT_ORBIT_SYNERGY_ART.png",
       "ax": 0.5,
-      "ay": 0.26
+      "ay": 0.24
     },
     "bg": {
       "path": "OPTIONAL_WIDE_COSMIC_OR_BIOME_BG.png"
@@ -36,14 +36,13 @@
     }
   },
   "options": {
-    "center_radius": 184,
-    "side_radius": 128,
-    "energy_color": "#38bdf8",
+    "center_radius": 154,
+    "side_radius": 112,
+    "energy_color": "#facc15",
     "gold_color": "#eab308",
-    "left_color": "#f59e0b",
-    "right_color": "#22d3ee",
-    "bg_blur": 2.0,
-    "bg_darken": 125,
+    "left_color": "#38bdf8",
+    "right_color": "#f97316",
+    "bg_blur": 1.4,
     "seed": 717
   }
 }

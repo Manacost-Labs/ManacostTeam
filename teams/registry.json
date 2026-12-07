@@ -567,7 +567,7 @@
       "name": "psd-team",
       "team": "PSDTeam",
       "module": "psd",
-      "version": "1.5.0",
+      "version": "1.5.1",
       "source": "teams/psd-team",
       "resources": [
         {
@@ -585,5 +585,5 @@
       ]
     }
   ],
-  "release_version": "1.20.39"
+  "release_version": "1.20.40"
 }

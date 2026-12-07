@@ -7,13 +7,13 @@
   "chrome": {
     "mode": "battlegrounds",
     "wild": false,
-    "shadow_opacity": 0.22
+    "shadow_opacity": 0.08
   },
   "slots": {
     "portal": {
       "path": "PATH_TO_CENTER_PORTAL_KEYART.png",
       "ax": 0.5,
-      "ay": 0.3
+      "ay": 0.44
     },
     "top_left": {
       "path": "PATH_TO_WORLD_1_ART.png",
@@ -37,10 +37,8 @@
     }
   },
   "options": {
-    "portal_radius": 182,
-    "portal_ring_color": "#38bdf8",
-    "portal_glow_inner": "#4ade80",
-    "portal_glow_outer": "#9333ea",
-    "seam_color": "#c084fc"
+    "portal_diam": 386,
+    "portal_rim_color": "#6ef09b",
+    "rift_color": "#c084fc"
   }
 }

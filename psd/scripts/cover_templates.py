@@ -263,13 +263,20 @@ def _maybe_ai_upscale(im: Any, *, source_path: Path, cfg: dict[str, Any]) -> Any
         return up.convert(im.mode)
 
 
-def _load_slot_image(raw_slot: Any, base_dir: Path, *, default_contrast: float = 1.0, default_color: float = 1.0) -> Any:
+def _load_slot_image(
+    raw_slot: Any,
+    base_dir: Path,
+    *,
+    default_contrast: float = 1.0,
+    default_color: float = 1.0,
+    allow_alpha: bool = False,
+) -> Any:
     from PIL import Image, ImageEnhance, ImageOps
 
     cfg = _slot_cfg(raw_slot)
     path = _resolve_path(cfg["path"], base_dir)
     im = Image.open(path)
-    if cfg.get("keep_alpha"):
+    if cfg.get("keep_alpha") or (allow_alpha and _has_transparency(im)):
         im = im.convert("RGBA")
     else:
         im = im.convert("RGB")
@@ -327,7 +334,7 @@ def _poly_mask(poly: list[tuple[float, float]], *, w: int = CANVAS_W, h: int = C
     return m
 
 
-def _feather_edges(im: Any, *, left: int = 0, right: int = 0, top: int = 0, bottom: int = 0) -> Any:
+def _feather_edges(im: Any, *, left: int = 0, right: int = 0, top: int = 0, bottom: int = 0, smooth: bool = True) -> Any:
     from PIL import Image
 
     rgba = im.convert("RGBA")
@@ -335,24 +342,36 @@ def _feather_edges(im: Any, *, left: int = 0, right: int = 0, top: int = 0, bott
     alpha = rgba.getchannel("A")
     a_bytes = bytearray(alpha.tobytes())
 
+    def _ramp(t: float) -> float:
+        t = max(0.0, min(1.0, t))
+        return t * t * (3.0 - 2.0 * t) if smooth else t
+
     for y in range(h):
         yf = 1.0
         if top > 0 and y < top:
-            yf *= y / float(top)
+            yf *= _ramp(y / float(top))
         if bottom > 0 and y >= h - bottom:
-            yf *= (h - 1 - y) / float(bottom)
+            yf *= _ramp((h - 1 - y) / float(bottom))
         row_off = y * w
         for x in range(w):
             xf = yf
             if left > 0 and x < left:
-                xf *= x / float(left)
+                xf *= _ramp(x / float(left))
             if right > 0 and x >= w - right:
-                xf *= (w - 1 - x) / float(right)
+                xf *= _ramp((w - 1 - x) / float(right))
             if xf < 0.999:
                 a_bytes[row_off + x] = int(a_bytes[row_off + x] * max(0.0, xf))
 
     rgba.putalpha(Image.frombytes("L", (w, h), bytes(a_bytes)))
     return rgba
+
+
+def _has_transparency(im: Any) -> bool:
+    """Return True if an image already contains meaningful transparent background pixels."""
+    if im.mode not in ("RGBA", "LA", "PA"):
+        return False
+    extrema = im.convert("RGBA").getchannel("A").getextrema()
+    return bool(extrema and extrema[0] < 240)
 
 
 def _radial_soft_mask(
@@ -429,7 +448,7 @@ def _resolve_frame_kit(spec: dict[str, Any], base_dir: Path) -> dict[str, Path]:
     for key, raw in slots.items():
         if not raw or not isinstance(key, str):
             continue
-        if key.startswith(("beam_", "ring_", "gem_", "rivet_", "corner_", "crest_", "seal_", "node_", "medallion_", "speech_bubble", "font_")):
+        if key.startswith(("beam_", "ring_", "gem_", "rivet_", "corner_", "crest_", "seal_", "node_", "medallion_", "speech_bubble", "font_", "tex_")):
             p = _resolve_path(_slot_cfg(raw)["path"], base_dir)
             if p.is_file():
                 kit[key] = p
@@ -717,6 +736,223 @@ def _stamp_circular_ring(
     )
 
 
+def _offset_polygon_inward(poly: list[tuple[float, float]], offset_px: float) -> list[tuple[float, float]]:
+    """Compute exact mitred inward-offset polygon via analytical edge-normal intersection (zero overlapping bars!)."""
+    n = len(poly)
+    if n < 3 or abs(offset_px) < 1e-4:
+        return list(poly)
+    # Determine winding (signed area > 0 means clockwise in screen coords Y-down)
+    area2 = 0.0
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        area2 += (x1 * y2 - x2 * y1)
+    sign = 1.0 if area2 >= 0.0 else -1.0
+
+    # Shifted edge lines anchored at BOTH endpoints: (start_shifted, end_shifted, dir_vec)
+    shifted: list[tuple[tuple[float, float], tuple[float, float], tuple[float, float]]] = []
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        dx, dy = x2 - x1, y2 - y1
+        ln = max(1e-6, math.hypot(dx, dy))
+        ux, uy = dx / ln, dy / ln
+        # Inward normal for clockwise Y-down polygon is (-uy, ux)
+        nx, ny = -uy * sign, ux * sign
+        shifted.append(((x1 + nx * offset_px, y1 + ny * offset_px), (x2 + nx * offset_px, y2 + ny * offset_px), (ux, uy)))
+
+    out: list[tuple[float, float]] = []
+    for i in range(n):
+        (_, p1_end, d1) = shifted[(i - 1) % n]
+        (p2_start, _, d2) = shifted[i]
+        det = d1[0] * d2[1] - d1[1] * d2[0]
+        if abs(det) < 1e-5:
+            out.append(p2_start)
+        else:
+            rx, ry = p2_start[0] - p1_end[0], p2_start[1] - p1_end[1]
+            t = (rx * d2[1] - ry * d2[0]) / det
+            # Clamp extreme mitre spikes on very acute angles (measured from vertex i!)
+            max_t = abs(offset_px) * 3.5
+            t = max(-max_t, min(max_t, t))
+            out.append((p1_end[0] + d1[0] * t, p1_end[1] + d1[1] * t))
+    return out
+
+
+def _tile_texture_to(tex: Any, w: int, h: int) -> Any:
+    from PIL import Image
+
+    src = tex.convert("RGB")
+    tw, th = src.size
+    out = Image.new("RGB", (w, h))
+    for y in range(0, h, th):
+        for x in range(0, w, tw):
+            out.paste(src, (x, y))
+    return out
+
+
+def _draw_masked_metal_poly(
+    canvas: Any,
+    poly: list[tuple[float, float]],
+    metal_tex: Any | None,
+    *,
+    width_px: float = 11.0,
+    fallback_rgb: tuple[int, int, int] = (206, 160, 72),
+    accent_rgb: tuple[int, int, int] | None = None,
+    shadow: bool = True,
+) -> None:
+    """Render a seamless 2x-supersampled architectural mitred Blizzard metalwork frame around `poly`."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    w, h = canvas.size
+    s = 2
+    sw, sh = w * s, h * s
+    outer = [(x * s, y * s) for x, y in poly]
+    mid_in = _offset_polygon_inward(outer, width_px * s * 0.50)
+    inner = _offset_polygon_inward(outer, width_px * s)
+    outer_rim = _offset_polygon_inward(outer, -2.5 * s)
+    inner_rim = _offset_polygon_inward(outer, (width_px + 1.8) * s)
+
+    def poly_band(p_out: list[tuple[float, float]], p_in: list[tuple[float, float]]) -> Any:
+        m = Image.new("L", (sw, sh), 0)
+        md = ImageDraw.Draw(m)
+        md.polygon(p_out, fill=255)
+        md.polygon(p_in, fill=0)
+        return m
+
+    frame2 = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+
+    # 1. Crisp forged dark-iron bevel casing outside & inside the gold band
+    casing_m = poly_band(outer_rim, inner_rim)
+    casing = Image.new("RGBA", (sw, sh), (18, 12, 8, 255))
+    casing.putalpha(casing_m)
+    frame2 = Image.alpha_composite(frame2, casing)
+
+    # 2. Genuine hand-painted Blizzard metalwork texture mapped onto the seamless mitred frame band!
+    band_m = poly_band(outer, inner)
+    if metal_tex is not None:
+        tex_rgb = _tile_texture_to(metal_tex, sw, sh)
+    else:
+        tex_rgb = Image.new("RGB", (sw, sh), fallback_rgb)
+    band_rgba = tex_rgb.convert("RGBA")
+    band_rgba.putalpha(band_m)
+    frame2 = Image.alpha_composite(frame2, band_rgba)
+
+    # 3. Sculpted 3D chamfered metallic bevel: burnished bright outer facet + warm shaded inner facet!
+    outer_facet_m = poly_band(outer, mid_in)
+    hi_band = Image.new("RGBA", (sw, sh), (255, 240, 188, 72))
+    hi_band.putalpha(ImageChops.multiply(outer_facet_m, hi_band.getchannel("A")))
+    frame2 = Image.alpha_composite(frame2, hi_band)
+
+    inner_facet_m = poly_band(mid_in, inner)
+    lo_band = Image.new("RGBA", (sw, sh), (24, 14, 6, 86))
+    lo_band.putalpha(ImageChops.multiply(inner_facet_m, lo_band.getchannel("A")))
+    frame2 = Image.alpha_composite(frame2, lo_band)
+
+    # Razor-sharp specular ridge line right down the mitred chamfer crease!
+    ridge = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    ImageDraw.Draw(ridge).line(mid_in + [mid_in[0]], fill=(255, 244, 205, 195), width=3)
+    frame2 = Image.alpha_composite(frame2, ridge)
+
+    # Optional subtle colored energy inlay hugging the inner bevel edge
+    if accent_rgb is not None:
+        inlay = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        ImageDraw.Draw(inlay).line(inner + [inner[0]], fill=(*accent_rgb, 190), width=4)
+        frame2 = Image.alpha_composite(frame2, inlay.filter(ImageFilter.GaussianBlur(1.5)))
+
+    frame1 = frame2.resize((w, h), Image.Resampling.LANCZOS)
+    if shadow:
+        sh_im = Image.new("RGBA", (w, h), (4, 2, 8, 255))
+        sh_im.putalpha(frame1.getchannel("A").point(lambda v: int(v * 0.72)))
+        sh_im = sh_im.filter(ImageFilter.GaussianBlur(5.0))
+        canvas.alpha_composite(sh_im, (0, 4))
+    canvas.alpha_composite(frame1)
+
+
+def _draw_masked_metal_ring(
+    canvas: Any,
+    cx: float,
+    cy: float,
+    inner_r: float,
+    ring_w: float,
+    metal_tex: Any | None,
+    *,
+    fallback_rgb: tuple[int, int, int] = (188, 142, 62),
+    accent_rgb: tuple[int, int, int] | None = None,
+    shadow: bool = True,
+    glow_ring_im: Any | None = None,
+) -> None:
+    """Render a sleek 2x-supersampled circular Blizzard metalwork ring with chamfered 3D bevels & optional Screen glow."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    w, h = canvas.size
+    s = 2
+    sw, sh = w * s, h * s
+    c2x, c2y = cx * s, cy * s
+    ri = inner_r * s
+    ro = (inner_r + ring_w) * s
+    rm = (inner_r + ring_w * 0.48) * s
+    ro_rim = ro + 3.0 * s
+    ri_rim = max(2.0, ri - 2.0 * s)
+
+    def circle_band(r_out: float, r_in: float) -> Any:
+        m = Image.new("L", (sw, sh), 0)
+        md = ImageDraw.Draw(m)
+        md.ellipse((c2x - r_out, c2y - r_out, c2x + r_out, c2y + r_out), fill=255)
+        md.ellipse((c2x - r_in, c2y - r_in, c2x + r_in, c2y + r_in), fill=0)
+        return m
+
+    ring2 = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+
+    # 1. Forged dark metallic bevel casing
+    cm = circle_band(ro_rim, ri_rim)
+    cas = Image.new("RGBA", (sw, sh), (12, 9, 14, 255))
+    cas.putalpha(cm)
+    ring2 = Image.alpha_composite(ring2, cas)
+
+    # 2. Genuine hand-painted Blizzard metalwork texture mapped cleanly onto the ring band
+    bm = circle_band(ro, ri)
+    tex_rgb = _tile_texture_to(metal_tex, sw, sh) if metal_tex is not None else Image.new("RGB", (sw, sh), fallback_rgb)
+    band = tex_rgb.convert("RGBA")
+    band.putalpha(bm)
+    ring2 = Image.alpha_composite(ring2, band)
+
+    # 3. 3D chamfered bevel highlights (outer bright bevel + inner shaded recess + bright specular ridge)
+    ofm = circle_band(ro, rm)
+    hi = Image.new("RGBA", (sw, sh), (255, 240, 192, 68))
+    hi.putalpha(ImageChops.multiply(ofm, hi.getchannel("A")))
+    ring2 = Image.alpha_composite(ring2, hi)
+
+    ifm = circle_band(rm, ri)
+    lo = Image.new("RGBA", (sw, sh), (14, 8, 6, 88))
+    lo.putalpha(ImageChops.multiply(ifm, lo.getchannel("A")))
+    ring2 = Image.alpha_composite(ring2, lo)
+
+    ridge = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    ImageDraw.Draw(ridge).ellipse((c2x - rm, c2y - rm, c2x + rm, c2y + rm), outline=(255, 244, 210, 185), width=3)
+    ring2 = Image.alpha_composite(ring2, ridge)
+
+    if accent_rgb is not None:
+        inlay = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        ImageDraw.Draw(inlay).ellipse((c2x - ri, c2y - ri, c2x + ri, c2y + ri), outline=(*accent_rgb, 215), width=5)
+        ring2 = Image.alpha_composite(ring2, inlay.filter(ImageFilter.GaussianBlur(2.0)))
+
+    ring1 = ring2.resize((w, h), Image.Resampling.LANCZOS)
+    if shadow:
+        sh_im = Image.new("RGBA", (w, h), (3, 2, 8, 255))
+        sh_im.putalpha(ring1.getchannel("A").point(lambda v: int(v * 0.78)))
+        sh_im = sh_im.filter(ImageFilter.GaussianBlur(7.5))
+        canvas.alpha_composite(sh_im, (0, 5))
+    canvas.alpha_composite(ring1)
+
+    # Optional genuine Blizzard luminous energy ring tinted softly along inner rim
+    if glow_ring_im is not None and accent_rgb is not None:
+        g_diam = int(round((inner_r + ring_w * 0.25) * 2.24))
+        g_tinted = _tint_rgba_sprite(glow_ring_im, accent_rgb, strength=0.78)
+        g_rs = g_tinted.resize((g_diam, g_diam), Image.Resampling.LANCZOS)
+        g_rs.putalpha(g_rs.getchannel("A").point(lambda v: int(v * 0.58)))
+        canvas.alpha_composite(g_rs, (int(round(cx - g_diam / 2.0)), int(round(cy - g_diam / 2.0))))
+
+
 def _ensure_cutout_rgba(raw_slot: Any, base_dir: Path, cache_dir: Path) -> Any:
     """Return a clean RGBA foreground cutout of a hero/minion slot.
 
@@ -821,37 +1057,62 @@ def _render_speech_bubble(
 
     if bubble_im is not None:
         src = bubble_im.convert("RGBA")
-        sc = width_px / float(max(1, src.width))
-        bh = max(40, int(round(src.height * sc)))
+        # Reshape Blizzard's square-ish speech sprite into the sleek wide prime-Manacost Hearthstone oval (~1.72:1)!
+        nat_ratio = src.height / float(max(1, src.width))
+        if tail_side in ("bl", "br", "ul", "ur") and nat_ratio > 0.66:
+            bh = max(44, int(round(width_px * 0.59)))
+        else:
+            bh = max(40, int(round(width_px * nat_ratio)))
         bubble = src.resize((width_px, bh), Image.Resampling.LANCZOS)
     else:
         # Clean procedural parchment bubble fallback for offline unit tests
-        bh = int(round(width_px * 0.62))
+        bh = int(round(width_px * 0.59))
         bubble = Image.new("RGBA", (width_px, bh), (0, 0, 0, 0))
         bd = ImageDraw.Draw(bubble)
-        bd.rounded_rectangle((8, 8, width_px - 8, int(bh * 0.80)), radius=int(bh * 0.36), fill=(242, 232, 206, 255), outline=(64, 46, 30, 255), width=5)
+        bd.rounded_rectangle((8, 8, width_px - 8, int(bh * 0.78)), radius=int(bh * 0.36), fill=(242, 232, 206, 255), outline=(64, 46, 30, 255), width=5)
         if tail_side.endswith("l"):
-            bd.polygon([(int(width_px * 0.24), int(bh * 0.74)), (int(width_px * 0.14), bh - 6), (int(width_px * 0.36), int(bh * 0.77))], fill=(242, 232, 206, 255))
+            bd.polygon([(int(width_px * 0.24), int(bh * 0.72)), (int(width_px * 0.14), bh - 6), (int(width_px * 0.36), int(bh * 0.75))], fill=(242, 232, 206, 255))
         else:
-            bd.polygon([(int(width_px * 0.76), int(bh * 0.74)), (int(width_px * 0.86), bh - 6), (int(width_px * 0.64), int(bh * 0.77))], fill=(242, 232, 206, 255))
+            bd.polygon([(int(width_px * 0.76), int(bh * 0.72)), (int(width_px * 0.86), bh - 6), (int(width_px * 0.64), int(bh * 0.75))], fill=(242, 232, 206, 255))
 
     lines = [ln.strip() for ln in text.replace("\\n", "\n").splitlines() if ln.strip()]
     if not lines:
         return bubble
 
-    # Safe text box inside Blizzard's rounded parchment body (generous padding clear of dark outline & tail!)
-    if tail_side in ("bl", "br"):
-        box_x0, box_x1 = int(width_px * 0.17), int(width_px * 0.85)
-        box_y0, box_y1 = int(bh * 0.11), int(bh * 0.63)
-    elif tail_side in ("ul", "ur"):
-        box_x0, box_x1 = int(width_px * 0.17), int(width_px * 0.85)
-        box_y0, box_y1 = int(bh * 0.34), int(bh * 0.86)
-    elif tail_side == "left":
-        box_x0, box_x1 = int(width_px * 0.24), int(width_px * 0.88)
-        box_y0, box_y1 = int(bh * 0.16), int(bh * 0.82)
+    # Auto-measure exact bright cream oval interior so text is 100% dead-centered with crisp margins on ALL variants!
+    box_x0, box_x1 = int(width_px * 0.22), int(width_px * 0.88)
+    box_y0, box_y1 = int(bh * 0.14), int(bh * 0.58)
+    if bubble_im is not None:
+        sw_m = 160
+        sh_m = max(40, int(round(bh * sw_m / float(max(1, width_px)))))
+        sm = bubble.resize((sw_m, sh_m), Image.Resampling.BILINEAR)
+        spx = sm.load()
+        probe_y = int(sh_m * 0.34) if tail_side in ("bl", "br") else (int(sh_m * 0.64) if tail_side in ("ul", "ur") else sh_m // 2)
+        row_xs = [x for x in range(sw_m) if spx[x, probe_y][3] > 235 and spx[x, probe_y][0] > 195 and spx[x, probe_y][1] > 185]
+        if len(row_xs) >= 16:
+            cx_m = (min(row_xs) + max(row_xs)) // 2
+            col_ys = [y for y in range(sh_m) if spx[cx_m, y][3] > 235 and spx[cx_m, y][0] > 195 and spx[cx_m, y][1] > 185]
+            if len(col_ys) >= 12:
+                rx0, rx1 = min(row_xs) / float(sw_m), max(row_xs) / float(sw_m)
+                ry0, ry1 = min(col_ys) / float(sh_m), max(col_ys) / float(sh_m)
+                rw, rh = rx1 - rx0, ry1 - ry0
+                box_x0 = int(round(width_px * (rx0 + rw * 0.14)))
+                box_x1 = int(round(width_px * (rx1 - rw * 0.14)))
+                box_y0 = int(round(bh * (ry0 + rh * 0.16)))
+                box_y1 = int(round(bh * (ry1 - rh * 0.16)))
     else:
-        box_x0, box_x1 = int(width_px * 0.12), int(width_px * 0.76)
-        box_y0, box_y1 = int(bh * 0.16), int(bh * 0.82)
+        if tail_side in ("bl", "br"):
+            box_x0, box_x1 = int(width_px * 0.16), int(width_px * 0.84)
+            box_y0, box_y1 = int(bh * 0.14), int(bh * 0.62)
+        elif tail_side in ("ul", "ur"):
+            box_x0, box_x1 = int(width_px * 0.16), int(width_px * 0.84)
+            box_y0, box_y1 = int(bh * 0.34), int(bh * 0.82)
+        elif tail_side == "left":
+            box_x0, box_x1 = int(width_px * 0.24), int(width_px * 0.86)
+            box_y0, box_y1 = int(bh * 0.18), int(bh * 0.78)
+        else:
+            box_x0, box_x1 = int(width_px * 0.14), int(width_px * 0.76)
+            box_y0, box_y1 = int(bh * 0.18), int(bh * 0.78)
     max_tw = max(40, box_x1 - box_x0)
     max_th = max(24, box_y1 - box_y0)
 
@@ -1415,67 +1676,59 @@ def _prepare_quad_portal(spec: dict[str, Any], base_dir: Path, work_dir: Path) -
         plate.save(outp)
         shard_paths.append((f"Tpl_Quad_{key}", outp))
 
-    # Blizzard forged-iron rift dividers (matches [291] рамка-империя!) + sculpted circular portal ring
+    # Sleek Blizzard forged-iron rift dividers + continuous obsidian-gold portal ring (ZERO muddy fog, ZERO star stickers!)
     kit = _resolve_frame_kit(spec, base_dir)
     beam_iron = _load_kit_image(kit, "beam_iron", fallback_key="beam_steel")
-    ring_portal = _load_kit_image(kit, "ring_black_empire", fallback_key="ring_stone_gold")
-    gem_rim = _load_kit_image(kit, _pick_gem_key(_parse_hex(opts.get("portal_rim_color", "#6ef09b"))))
+    tex_obs = _load_kit_image(kit, "tex_obsidian_metal", fallback_key="tex_bronze_metal")
+    glow_ring_im = _load_kit_image(kit, "ring_glow_arcane")
 
     rift_rgb = _parse_hex(opts.get("rift_color", "#c698ff"))
     if beam_iron is not None:
         rift_1x = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         for p1, p2 in (((0, wing_y), (cx, cy)), ((w, wing_y), (cx, cy)), ((cx, 0), (cx, cy)), ((cx, h), (cx, cy))):
-            _draw_textured_beam(rift_1x, p1, p2, beam_iron, thickness=20, glow_rgb=rift_rgb, glow_width=2)
+            _draw_textured_beam(rift_1x, p1, p2, beam_iron, thickness=15, glow_rgb=rift_rgb, glow_width=2)
         p_rift = work_dir / "tpl_quad_rift.png"
         rift_1x.save(p_rift)
     else:
         rift = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
         rd = ImageDraw.Draw(rift)
         for (x1, y1), (x2, y2) in (((0, wing_y), (cx, cy)), ((w, wing_y), (cx, cy)), ((cx, 0), (cx, cy)), ((cx, h), (cx, cy))):
-            rd.line([(x1 * 2, y1 * 2), (x2 * 2, y2 * 2)], fill=(5, 4, 12, 250), width=32)
-            rd.line([(x1 * 2, y1 * 2), (x2 * 2, y2 * 2)], fill=(38, 28, 56, 255), width=16)
+            rd.line([(x1 * 2, y1 * 2), (x2 * 2, y2 * 2)], fill=(5, 4, 12, 250), width=26)
+            rd.line([(x1 * 2, y1 * 2), (x2 * 2, y2 * 2)], fill=(38, 28, 56, 255), width=14)
             rd.line([(x1 * 2, y1 * 2), (x2 * 2, y2 * 2)], fill=(*rift_rgb, 200), width=4)
         p_rift = work_dir / "tpl_quad_rift.png"
         rift.resize((w, h), Image.Resampling.LANCZOS).save(p_rift)
 
-    # Circular centerpiece portal medallion with genuine Blizzard sculpted obsidian ring
+    # Crisp circular centerpiece portal framed by sleek chamfered Blizzard metalwork + subtle luminous energy rim
     pcfg = _slot_cfg(slots["portal"])
     pim = _load_slot_image(slots["portal"], base_dir)
     if pcfg.get("portal_crop") and len(pcfg["portal_crop"]) == 3:
         pcx, pcy, prad = [int(v) for v in pcfg["portal_crop"]]
         pim = pim.crop((pcx - prad, pcy - prad, pcx + prad, pcy + prad))
     rim_rgb = _parse_hex(opts.get("portal_rim_color", "#6ef09b"))
-    if ring_portal is not None:
-        # Leave generous padding around circular ring so outer sculpted lip & cardinal gems never clip!
-        pad_p = 44
-        box_sz = diam + pad_p * 2
-        portal_sq = Image.new("RGBA", (box_sz, box_sz), (0, 0, 0, 0))
-        inner_diam = int(diam * 0.86)
-        inner_fit = _fit_cover(pim, inner_diam, inner_diam, float(pcfg.get("ax", 0.50)), float(pcfg.get("ay", 0.50))).convert("RGBA")
-        pmask = Image.new("L", (inner_diam * 2, inner_diam * 2), 0)
-        ImageDraw.Draw(pmask).ellipse((4, 4, inner_diam * 2 - 4, inner_diam * 2 - 4), fill=255)
-        inner_fit.putalpha(pmask.resize((inner_diam, inner_diam), Image.Resampling.LANCZOS))
-        portal_sq.alpha_composite(inner_fit, ((box_sz - inner_diam) // 2, (box_sz - inner_diam) // 2))
-        # Subtle inner energy rim hugging the sculpted Blizzard ring
-        _stamp_circular_ring(portal_sq, ring_portal, box_sz / 2.0, box_sz / 2.0, int(diam * 1.06), shadow=True, glow_rgb=rim_rgb)
-        # Cardinal faceted gems at West, East, South (keep North clear for [354] bg golden crown!)
-        if gem_rim is not None:
-            r_g = diam * 0.48
-            for deg in (0, 90, 180):
-                gx = box_sz / 2.0 + math.cos(math.radians(deg)) * r_g
-                gy = box_sz / 2.0 + math.sin(math.radians(deg)) * r_g
-                _stamp_ornament(portal_sq, gem_rim, gx, gy, 34, glow_rgb=rim_rgb, shadow_blur=4.0)
-    else:
-        portal_sq = _fit_cover(pim, diam, diam, float(pcfg.get("ax", 0.50)), float(pcfg.get("ay", 0.50))).convert("RGBA")
-        pmask = Image.new("L", (diam * 2, diam * 2), 0)
-        ImageDraw.Draw(pmask).ellipse([6, 6, diam * 2 - 7, diam * 2 - 7], fill=255)
-        portal_sq.putalpha(pmask.resize((diam, diam), Image.Resampling.LANCZOS))
-        bezel = Image.new("RGBA", (diam * 2, diam * 2), (0, 0, 0, 0))
-        bd = ImageDraw.Draw(bezel)
-        bd.ellipse([6, 6, diam * 2 - 7, diam * 2 - 7], outline=(10, 8, 22, 255), width=22)
-        bd.ellipse([18, 18, diam * 2 - 19, diam * 2 - 19], outline=(84, 62, 122, 245), width=10)
-        bd.ellipse([26, 26, diam * 2 - 27, diam * 2 - 27], outline=(*rim_rgb, 210), width=4)
-        portal_sq.alpha_composite(bezel.resize((diam, diam), Image.Resampling.LANCZOS))
+    portal_diam = int(opts.get("portal_diam", 386))
+    pad_p = 44
+    box_sz = portal_diam + pad_p * 2
+    portal_sq = Image.new("RGBA", (box_sz, box_sz), (0, 0, 0, 0))
+    inner_r = portal_diam * 0.455
+    inner_d = int(round(inner_r * 2.0))
+    inner_fit = _fit_cover(pim, inner_d, inner_d, float(pcfg.get("ax", 0.50)), float(pcfg.get("ay", 0.42))).convert("RGBA")
+    pmask = Image.new("L", (inner_d * 2, inner_d * 2), 0)
+    ImageDraw.Draw(pmask).ellipse((4, 4, inner_d * 2 - 4, inner_d * 2 - 4), fill=255)
+    inner_fit.putalpha(pmask.resize((inner_d, inner_d), Image.Resampling.LANCZOS))
+    portal_sq.alpha_composite(inner_fit, ((box_sz - inner_d) // 2, (box_sz - inner_d) // 2))
+    _draw_masked_metal_ring(
+        portal_sq,
+        box_sz / 2.0,
+        box_sz / 2.0,
+        inner_r=inner_r,
+        ring_w=17.0,
+        metal_tex=tex_obs,
+        fallback_rgb=(74, 58, 102),
+        accent_rgb=rim_rgb,
+        shadow=True,
+        glow_ring_im=glow_ring_im,
+    )
     p_portal = work_dir / "tpl_quad_portal.png"
     portal_sq.save(p_portal)
 
@@ -1489,23 +1742,16 @@ def _prepare_quad_portal(spec: dict[str, Any], base_dir: Path, work_dir: Path) -
             steps.append({"cmd": "layer.moveTo", "params": {"target": 283, "position": "below"}})
         prev_ref = lname
 
+    # Place crisp portal directly above rift dividers (ZERO murky green cloud over the 4 quadrants!)
     steps.extend([
         {"cmd": "layer.select", "params": {"name": prev_ref}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_rift), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Quad_Rift"}},
         {"cmd": "layer.select", "params": {"name": "Tpl_Quad_Rift"}},
-        {"cmd": "gradient.fill.create", "params": {
-            "from": [cx, cy], "to": [cx + 238, cy], "style": "radial",
-            "stops": [[0.0, opts.get("portal_glow_inner", "#4ade80")], [0.62, opts.get("portal_glow_outer", "#9333ea")], [1.0, "#000000"]],
-            "transparency": [[0.0, 44], [0.68, 16], [1.0, 0]],
-            "mode": "screen", "opacity": 48,
-        }},
-        {"cmd": "layer.setProps", "params": {"name": "Tpl_Quad_PortalGlow"}},
-        {"cmd": "layer.select", "params": {"name": "Tpl_Quad_PortalGlow"}},
         {"cmd": "file.placeEmbedded", "params": {"path": str(p_portal), "scale": 100, "fit": False, "smartObject": False, "center": [cx, cy]}},
         {"cmd": "layer.setProps", "params": {"name": "Tpl_Quad_Portal"}},
         {"cmd": "layer.layerStyle.dropShadow", "params": {
-            "color": "#04030c", "opacity": 88, "blend": "multiply", "angle": 90, "distance": 0, "spread": 14, "size": 34,
+            "color": "#04030c", "opacity": 82, "blend": "multiply", "angle": 90, "distance": 0, "spread": 10, "size": 24,
         }},
     ])
     return steps
@@ -1777,59 +2023,27 @@ def _prepare_triptych_banners(spec: dict[str, Any], base_dir: Path, work_dir: Pa
 
         bg.paste(banner_art, (0, 0), _poly_mask(poly, feather=0.6))
 
-        if beam_gold is not None:
-            # Hand-painted Blizzard sculpted gold frame beams along all 5 banner edges!
-            th = 18 if is_center else 14
-            # Draw top/side rails first, then lower V rails with subtle colored accent glow
-            segs = list(zip(poly, poly[1:] + [poly[0]]))
-            for idx_s, (p1, p2) in enumerate(segs):
-                is_lower_v = idx_s in (2, 3)
-                _draw_textured_beam(
-                    bg,
-                    p1,
-                    p2,
-                    beam_gold,
-                    thickness=th,
-                    glow_rgb=ac_rgb if is_lower_v else None,
-                    glow_width=2 if is_lower_v else 0,
-                    shadow=True,
-                )
-            # Real Blizzard sculpted golden rivets on top & elbow banner corners!
-            if rivet_gold is not None:
-                rivet_pts = [poly[2], poly[4]] if is_center else [poly[0], poly[1], poly[2], poly[4]]
-                for rx, ry in rivet_pts:
-                    _stamp_ornament(bg, rivet_gold, rx, ry, 28 if is_center else 25, shadow=True, shadow_blur=4.0)
-            # Real Blizzard faceted gemstone crest at the lower spearpoint tip!
-            tip_x, tip_y = poly[3]
-            gem_im = _load_kit_image(kit, _pick_gem_key(ac_rgb), fallback_key="gem_gold")
-            if gem_im is not None:
-                _stamp_ornament(bg, gem_im, tip_x, tip_y - 2, 48 if is_center else 40, glow_rgb=ac_rgb, shadow_blur=5.0)
-        else:
-            # Fallback procedural bevel for offline tests without frame-kit
-            frm2 = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
-            fd = ImageDraw.Draw(frm2)
-            p2 = [(px * 2, py * 2) for px, py in poly]
-            closed = p2 + [p2[0]]
-            fd.line(closed, fill=(22, 14, 8, 255), width=26 if is_center else 20, joint="curve")
-            fd.line(closed, fill=(196, 146, 62, 255), width=15 if is_center else 11, joint="curve")
-            fd.line(closed, fill=(255, 232, 162, 245), width=5 if is_center else 4, joint="curve")
-            v_pts = [p2[-3], p2[-2], p2[-1]]
-            fd.line(v_pts, fill=(*ac_rgb, 230), width=6)
-            if not is_center:
-                for rx_end, ry_end in (p2[0], p2[1]):
-                    fd.ellipse((rx_end - 13, ry_end - 13, rx_end + 13, ry_end + 13), fill=(226, 178, 86, 255), outline=(38, 22, 10, 255), width=4)
-            tip_x2, tip_y2 = p2[-2]
-            fd.polygon(
-                [(tip_x2, tip_y2 - 26), (tip_x2 + 18, tip_y2), (tip_x2, tip_y2 + 22), (tip_x2 - 18, tip_y2)],
-                fill=(*ac_rgb, 255),
-                outline=(255, 240, 185, 255),
-            )
-            bg.alpha_composite(frm2.resize((w, h), Image.Resampling.LANCZOS))
+        # Seamless 2x architectural mitred Blizzard brushed-gold banner frame (ZERO crossed bars or colliding buttons!)
+        tex_gold = _load_kit_image(kit, "tex_gold_metal", fallback_key="tex_bronze_metal")
+        _draw_masked_metal_poly(
+            bg,
+            poly,
+            tex_gold,
+            width_px=11.0 if is_center else 9.0,
+            fallback_rgb=(208, 162, 72),
+            accent_rgb=ac_rgb,
+            shadow=True,
+        )
+        # Tasteful faceted Blizzard rarity gem seated cleanly onto the lower spearpoint tip (clear above [291]!)
+        tip_x, tip_y = poly[3]
+        gem_im = _load_kit_image(kit, _pick_gem_key(ac_rgb), fallback_key="gem_gold")
+        if gem_im is not None:
+            _stamp_ornament(bg, gem_im, tip_x, tip_y - 2, 34 if is_center else 28, glow_rgb=ac_rgb, shadow_blur=4.5)
 
-    # Swept dynamic fanned war-standards (Left & Right angled outward in perspective, Royal Center surging forward!)
-    poly_left = [(36, 32), (378, 56), (354, 488), (186, 562), (24, 466)]
-    poly_right = [(798, 56), (1140, 32), (1152, 466), (990, 562), (822, 488)]
-    poly_center = [(392, 16), (784, 16), (808, 462), (588, 578), (368, 462)]
+    # Clean spacious fanned war-standards sitting comfortably INSIDE [291] рамка-империя (zero collision with bottom frame!)
+    poly_left = [(36, 30), (370, 48), (354, 464), (194, 534), (30, 456)]
+    poly_right = [(806, 48), (1140, 30), (1146, 456), (982, 534), (822, 464)]
+    poly_center = [(394, 18), (782, 18), (802, 452), (588, 554), (374, 452)]
 
     render_standard("left", poly_left, opts.get("left_color", "#2dd4bf"), is_center=False)
     render_standard("right", poly_right, opts.get("right_color", "#c084fc"), is_center=False)
@@ -1874,16 +2088,17 @@ def _prepare_arcane_astrolabe(spec: dict[str, Any], base_dir: Path, work_dir: Pa
     opts = spec.get("options") or {}
     w, h = CANVAS_W, CANVAS_H
     kit = _resolve_frame_kit(spec, base_dir)
-    ring_center_im = _load_kit_image(kit, "ring_stone_gold", fallback_key="ring_bronze")
-    ring_side_im = _load_kit_image(kit, "ring_bronze", fallback_key="ring_stone_gold")
+    tex_gold = _load_kit_image(kit, "tex_gold_metal", fallback_key="tex_bronze_metal")
+    tex_bronze = _load_kit_image(kit, "tex_bronze_metal", fallback_key="tex_gold_metal")
     ring_zodiac_im = _load_kit_image(kit, "ring_zodiac")
+    glow_ring_im = _load_kit_image(kit, "ring_glow_arcane")
     beam_bridge = _load_kit_image(kit, "beam_gold", fallback_key="beam_bronze")
-    rivet_gold = _load_kit_image(kit, "rivet_gold", fallback_key="rivet_steel")
 
-    cx, cy = 588, 344
-    r_center = int(opts.get("center_radius", 174))
-    sat_l = (204, 314, int(opts.get("side_radius", 122)))
-    sat_r = (972, 314, int(opts.get("side_radius", 122)))
+    # Spacious, balanced astrolabe composition — generous air between center & flanking orbs!
+    cx, cy = 588, 340
+    r_center = int(opts.get("center_radius", 154))
+    sat_l = (188, 314, int(opts.get("side_radius", 110)))
+    sat_r = (988, 314, int(opts.get("side_radius", 110)))
 
     energy_rgb = _parse_hex(opts.get("energy_color", "#38bdf8"))
     gold_rgb = _parse_hex(opts.get("gold_color", "#eab308"))
@@ -1962,68 +2177,53 @@ def _prepare_arcane_astrolabe(spec: dict[str, Any], base_dir: Path, work_dir: Pa
     canvas.alpha_composite(orbit_1x.filter(ImageFilter.GaussianBlur(4)))
     canvas.alpha_composite(orbit_1x)
 
-    # Real Blizzard sculpted bronze-gold zodiac clockwork rune ring behind the central medallion!
+    # Real Blizzard sculpted bronze-gold zodiac clockwork rune dial visibly framing the center medallion!
     if ring_zodiac_im is not None:
-        _stamp_circular_ring(canvas, ring_zodiac_im, cx, cy, r_center * 2 + 126, shadow=True, glow_rgb=gold_rgb, rotate_deg=12.0)
+        _stamp_ornament(canvas, ring_zodiac_im, cx, cy, r_center * 2 + 124, angle=14.0, shadow=True, shadow_blur=9.0, opacity=0.90)
 
-    # Hand-painted Blizzard carved gold bridges connecting flanking medallions to central astrolabe
+    # Sleek carved gold bridges linking flanking medallions to central astrolabe
     for sx, sy, sr, col in ((sat_l[0], sat_l[1], sat_l[2], left_glow), (sat_r[0], sat_r[1], sat_r[2], right_glow)):
         if beam_bridge is not None:
-            _draw_textured_beam(canvas, (cx, cy), (sx, sy), beam_bridge, thickness=14, glow_rgb=col, glow_width=2)
+            _draw_textured_beam(canvas, (cx, cy), (sx, sy), beam_bridge, thickness=10, glow_rgb=col, glow_width=2)
         else:
             b2 = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
             bd = ImageDraw.Draw(b2)
-            bd.line([(cx * 2, cy * 2), (sx * 2, sy * 2)], fill=(*col, 195), width=10)
-            bd.line([(cx * 2, cy * 2), (sx * 2, sy * 2)], fill=(255, 250, 225, 220), width=4)
+            bd.line([(cx * 2, cy * 2), (sx * 2, sy * 2)], fill=(*col, 195), width=8)
+            bd.line([(cx * 2, cy * 2), (sx * 2, sy * 2)], fill=(255, 250, 225, 220), width=3)
             canvas.alpha_composite(b2.resize((w, h), Image.Resampling.LANCZOS))
 
-    # Helper to paste a circular Blizzard sculpted bronze/stone astrolabe medallion
+    # Unified sleek Blizzard burnished gold & bronze medallions (ZERO mismatched stone/wood tires or giant buttons!)
     def place_medallion(slot_key: str, mcx: int, mcy: int, rad: int, rim_rgb: tuple[int, int, int], *, is_center: bool = False) -> None:
-        # Glow + drop shadow
+        # Subtle colored aura behind orb + grounded shadow
         glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         gd = ImageDraw.Draw(glow)
-        gd.ellipse((mcx - rad - 28, mcy - rad - 28, mcx + rad + 28, mcy + rad + 28), fill=(*rim_rgb, 96 if is_center else 76))
+        gd.ellipse((mcx - rad - 24, mcy - rad - 24, mcx + rad + 24, mcy + rad + 24), fill=(*rim_rgb, 78 if is_center else 64))
         canvas.alpha_composite(glow.filter(ImageFilter.GaussianBlur(24)))
-
-        sh = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        ImageDraw.Draw(sh).ellipse((mcx - rad - 10, mcy - rad - 4, mcx + rad + 10, mcy + rad + 18), fill=(2, 2, 8, 225))
-        canvas.alpha_composite(sh.filter(ImageFilter.GaussianBlur(14)))
 
         # Fit circular portrait (100% true original artist gamma!)
         scfg = _slot_cfg(slots[slot_key])
         sim = _load_slot_image(scfg, base_dir).convert("RGBA")
         diam = rad * 2
-        fit = _fit_cover(sim, diam, diam, ax=float(scfg.get("ax", 0.50)), ay=float(scfg.get("ay", 0.24 if is_center else 0.26)))
+        fit = _fit_cover(sim, diam, diam, ax=float(scfg.get("ax", 0.50)), ay=float(scfg.get("ay", 0.22 if is_center else 0.24)))
         cmask2 = Image.new("L", (diam * 2, diam * 2), 0)
         ImageDraw.Draw(cmask2).ellipse((4, 4, diam * 2 - 4, diam * 2 - 4), fill=255)
         cmask = cmask2.resize((diam, diam), Image.Resampling.LANCZOS)
         fit.putalpha(cmask)
         canvas.alpha_composite(fit, (mcx - rad, mcy - rad))
 
-        ring_im = ring_center_im if is_center else ring_side_im
-        if ring_im is not None:
-            # Real Blizzard hand-painted carved stone/gold or hammered bronze circular frame!
-            outer_d = int(round(diam * (1.28 if is_center else 1.22)))
-            _stamp_circular_ring(canvas, ring_im, mcx, mcy, outer_d, shadow=True, glow_rgb=rim_rgb)
-            # Cardinal sculpted Blizzard golden rivets around the rim (skip North on center so [354] bg stays clear!)
-            if rivet_gold is not None:
-                riv_degs = (0, 90, 180) if is_center else (0, 90, 180, 270)
-                r_riv = rad * (1.13 if is_center else 1.07)
-                for deg in riv_degs:
-                    rx = mcx + math.cos(math.radians(deg)) * r_riv
-                    ry = mcy + math.sin(math.radians(deg)) * r_riv
-                    _stamp_ornament(canvas, rivet_gold, rx, ry, 24 if is_center else 20, shadow=True, shadow_blur=3.5)
-        else:
-            # Offline fallback procedural bezel
-            ring2 = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
-            rd = ImageDraw.Draw(ring2)
-            c2x, c2y, r2 = mcx * 2, mcy * 2, rad * 2
-            outer_r = r2 + (32 if is_center else 22)
-            rd.ellipse((c2x - outer_r, c2y - outer_r, c2x + outer_r, c2y + outer_r), outline=(22, 16, 10, 255), width=28 if is_center else 22)
-            rd.ellipse((c2x - r2 - 14, c2y - r2 - 14, c2x + r2 + 14, c2y + r2 + 14), outline=(176, 126, 46, 255), width=18 if is_center else 14)
-            rd.ellipse((c2x - r2 - 8, c2y - r2 - 8, c2x + r2 + 8, c2y + r2 + 8), outline=(255, 228, 146, 250), width=7 if is_center else 5)
-            rd.ellipse((c2x - r2, c2y - r2, c2x + r2, c2y + r2), outline=(*rim_rgb, 235), width=6)
-            canvas.alpha_composite(ring2.resize((w, h), Image.Resampling.LANCZOS))
+        # Unified chamfered Blizzard brushed gold/bronze ring + subtle Blizzard arcane glow rim
+        _draw_masked_metal_ring(
+            canvas,
+            mcx,
+            mcy,
+            inner_r=float(rad - 2),
+            ring_w=15.0 if is_center else 11.5,
+            metal_tex=tex_gold if is_center else tex_bronze,
+            fallback_rgb=(198, 152, 66),
+            accent_rgb=rim_rgb,
+            shadow=True,
+            glow_ring_im=glow_ring_im,
+        )
 
     place_medallion("left", sat_l[0], sat_l[1], sat_l[2], left_glow, is_center=False)
     place_medallion("right", sat_r[0], sat_r[1], sat_r[2], right_glow, is_center=False)
@@ -2531,7 +2731,7 @@ def _prepare_prism_shards(spec: dict[str, Any], base_dir: Path, work_dir: Path) 
 
 
 # ==============================================================================
-# TEMPLATE 10: CUTOUT-DIORAMA (3D theatrical character cutout ensemble, zero panels)
+# TEMPLATE 10: CUTOUT-DIORAMA (Seamless painterly mural / 3D diorama, zero panels)
 # ==============================================================================
 def _prepare_cutout_diorama(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> list[dict[str, Any]]:
     from PIL import Image, ImageDraw, ImageFilter
@@ -2541,31 +2741,27 @@ def _prepare_cutout_diorama(spec: dict[str, Any], base_dir: Path, work_dir: Path
     w, h = CANVAS_W, CANVAS_H
     kit = _resolve_frame_kit(spec, base_dir)
     cut_cache = work_dir.parent / "_cutouts_cache"
+    blend_mode = str(opts.get("blend_mode", "painterly")).lower()
 
-    # 1. Atmospheric seamless sky/biome backdrop (zero panel boxes!)
+    sky_rgb = _parse_hex(opts.get("glow_color", "#38bdf8"))
+    warm_rgb = _parse_hex(opts.get("accent_color", "#fbbf24"))
+
+    # 1. Atmospheric base backdrop (visible behind cutouts or between feathered panorama edges)
     if slots.get("bg"):
         bg_cfg = _slot_cfg(slots["bg"])
         canvas = _fit_cover(_load_slot_image(bg_cfg, base_dir), w, h, ax=float(bg_cfg.get("ax", 0.50)), ay=float(bg_cfg.get("ay", 0.42))).convert("RGBA")
         blur_r = float(opts.get("bg_blur", 1.8))
         if blur_r > 0:
             canvas = canvas.filter(ImageFilter.GaussianBlur(blur_r))
-        darken = int(opts.get("bg_darken", 48))
+        darken = int(opts.get("bg_darken", 42))
         if darken > 0:
-            canvas = Image.alpha_composite(canvas, Image.new("RGBA", (w, h), (8, 14, 28, darken)))
+            canvas = Image.alpha_composite(canvas, Image.new("RGBA", (w, h), (8, 12, 24, darken)))
     else:
-        canvas = Image.new("RGBA", (w, h), (16, 36, 68, 255))
+        canvas = Image.new("RGBA", (w, h), (14, 18, 34, 255))
 
-    # Radiant sky spotlight behind the central character ensemble
-    sky_rgb = _parse_hex(opts.get("glow_color", "#38bdf8"))
-    warm_rgb = _parse_hex(opts.get("accent_color", "#fbbf24"))
-    spot = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(spot)
-    sd.ellipse((220, 40, w - 220, h + 80), fill=(*sky_rgb, 68))
-    sd.ellipse((380, 160, w - 380, h + 40), fill=(*warm_rgb, 46))
-    canvas = Image.alpha_composite(canvas, spot.filter(ImageFilter.GaussianBlur(58)))
-
-    def place_cutout(
-        slot_key: str,
+    def place_transparent_sprite(
+        im_rgba: Any,
+        cfg: dict[str, Any],
         *,
         default_cx: int,
         default_bottom_y: int,
@@ -2574,77 +2770,150 @@ def _prepare_cutout_diorama(spec: dict[str, Any], base_dir: Path, work_dir: Path
         shadow_offset: tuple[int, int] = (0, 10),
         shadow_blur: float = 14.0,
     ) -> None:
-        if not slots.get(slot_key):
-            return
-        cfg = _slot_cfg(slots[slot_key])
-        im = _ensure_cutout_rgba(cfg, base_dir, cut_cache)
         target_h = int(cfg.get("h", default_h))
-        sc = target_h / float(max(1, im.height))
-        nw, nh = max(1, int(round(im.width * sc))), max(1, int(round(im.height * sc)))
-        # Optional width clamp so wide winged creatures never cover the entire canvas
+        sc = target_h / float(max(1, im_rgba.height))
+        nw, nh = max(1, int(round(im_rgba.width * sc))), max(1, int(round(im_rgba.height * sc)))
         max_w = int(cfg.get("max_w", int(w * 0.62)))
         if nw > max_w:
             sc2 = max_w / float(nw)
             nw, nh = max(1, int(round(nw * sc2))), max(1, int(round(nh * sc2)))
-        rs = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        rs = im_rgba.resize((nw, nh), Image.Resampling.LANCZOS)
         cx_p = int(cfg.get("cx", default_cx))
         bot_y = int(cfg.get("bottom_y", default_bottom_y))
         px = int(round(cx_p - nw / 2.0))
         py = int(round(bot_y - nh))
 
-        # Subtle backlit rim aura strictly behind the silhouette (keeps face 100% original gamma!)
         if rim_rgb is not None:
             pad_r = 34
             aura = Image.new("RGBA", (nw + pad_r * 2, nh + pad_r * 2), (0, 0, 0, 0))
             fill_a = Image.new("RGBA", (nw, nh), (*rim_rgb, 255))
-            fill_a.putalpha(rs.getchannel("A").point(lambda v: int(v * 0.42)))
+            fill_a.putalpha(rs.getchannel("A").point(lambda v: int(v * 0.38)))
             aura.paste(fill_a, (pad_r, pad_r))
-            aura = aura.filter(ImageFilter.GaussianBlur(18.0))
-            canvas.alpha_composite(aura, (px - pad_r, py - pad_r))
+            canvas.alpha_composite(aura.filter(ImageFilter.GaussianBlur(18.0)), (px - pad_r, py - pad_r))
 
-        # Grounded 3D depth drop shadow separating character layers
         pad_s = int(shadow_blur * 2.5) + 8
         sh = Image.new("RGBA", (nw + pad_s * 2, nh + pad_s * 2), (0, 0, 0, 0))
         sh_fill = Image.new("RGBA", (nw, nh), (4, 6, 14, 255))
         sh_fill.putalpha(rs.getchannel("A").point(lambda v: int(v * 0.72)))
         sh.paste(sh_fill, (pad_s, pad_s))
-        sh = sh.filter(ImageFilter.GaussianBlur(shadow_blur))
-        canvas.alpha_composite(sh, (px - pad_s + shadow_offset[0], py - pad_s + shadow_offset[1]))
-
+        canvas.alpha_composite(sh.filter(ImageFilter.GaussianBlur(shadow_blur)), (px - pad_s + shadow_offset[0], py - pad_s + shadow_offset[1]))
         canvas.alpha_composite(rs, (px, py))
 
-    # 2. Theatrical 3D depth stacking: back flying/upper accents -> flanking giants -> centerpiece hero -> front corner
-    place_cutout("back_left", default_cx=420, default_bottom_y=360, default_h=305, rim_rgb=warm_rgb, shadow_offset=(4, 8), shadow_blur=10.0)
-    place_cutout("back_right", default_cx=770, default_bottom_y=360, default_h=305, rim_rgb=sky_rgb, shadow_offset=(-4, 8), shadow_blur=10.0)
-    place_cutout("left", default_cx=238, default_bottom_y=h + 24, default_h=545, rim_rgb=sky_rgb, shadow_offset=(12, 10), shadow_blur=16.0)
-    place_cutout("right", default_cx=w - 238, default_bottom_y=h + 24, default_h=545, rim_rgb=sky_rgb, shadow_offset=(-12, 10), shadow_blur=16.0)
-    place_cutout("center", default_cx=588, default_bottom_y=h + 16, default_h=395, rim_rgb=warm_rgb, shadow_offset=(0, 12), shadow_blur=16.0)
-    place_cutout("front_right", default_cx=w - 110, default_bottom_y=h + 12, default_h=300, rim_rgb=warm_rgb, shadow_offset=(-8, 8), shadow_blur=12.0)
+    if blend_mode == "cutout":
+        # Explicit cutout diorama mode (for pre-cleaned transparent PNGs or neural cutouts)
+        spot = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(spot)
+        sd.ellipse((220, 40, w - 220, h + 80), fill=(*sky_rgb, 64))
+        sd.ellipse((380, 160, w - 380, h + 40), fill=(*warm_rgb, 44))
+        canvas = Image.alpha_composite(canvas, spot.filter(ImageFilter.GaussianBlur(58)))
+        for skey, dcx, dbot, dh, rcol, sh_off, sh_b in (
+            ("back_left", 420, 360, 305, warm_rgb, (4, 8), 10.0),
+            ("back_right", 770, 360, 305, sky_rgb, (-4, 8), 10.0),
+            ("left", 238, h + 24, 545, sky_rgb, (12, 10), 16.0),
+            ("right", w - 238, h + 24, 545, sky_rgb, (-12, 10), 16.0),
+            ("center", 588, h + 16, 395, warm_rgb, (0, 12), 16.0),
+            ("front_right", w - 110, h + 12, 300, warm_rgb, (-8, 8), 12.0),
+        ):
+            if not slots.get(skey):
+                continue
+            cfg = _slot_cfg(slots[skey])
+            im = _ensure_cutout_rgba(cfg, base_dir, cut_cache)
+            place_transparent_sprite(im, cfg, default_cx=dcx, default_bottom_y=dbot, default_h=dh, rim_rgb=rcol, shadow_offset=sh_off, shadow_blur=sh_b)
+    else:
+        # Default "painterly" seamless mural mode: ZERO jagged cutouts, ZERO floating clipped wings!
+        # Left & right flank heroes anchor cleanly edge-to-edge while the centerpiece fuses seamlessly across the middle.
+        if slots.get("left"):
+            lc = _slot_cfg(slots["left"])
+            lim = _load_slot_image(lc, base_dir, allow_alpha=True)
+            if _has_transparency(lim):
+                place_transparent_sprite(lim.convert("RGBA"), lc, default_cx=238, default_bottom_y=h + 18, default_h=545, rim_rgb=sky_rgb)
+            else:
+                lw = int(lc.get("w", 520))
+                lh = int(lc.get("h", h))
+                lfit = _fit_cover(lim.convert("RGB"), lw, lh, ax=float(lc.get("ax", 0.44)), ay=float(lc.get("ay", 0.16))).convert("RGBA")
+                lfit = _feather_edges(lfit, right=int(lc.get("feather_right", 150)), top=int(lc.get("feather_top", 0)))
+                canvas.alpha_composite(lfit, (int(lc.get("x", 0)), int(lc.get("y", 0))))
 
-    # 3. Optional Blizzard sculpted golden dragon corner proscenium framing (leaves [389]/[354] 100% clear!)
-    if opts.get("dragon_corners", True):
+        if slots.get("right"):
+            rc = _slot_cfg(slots["right"])
+            rim_im = _load_slot_image(rc, base_dir, allow_alpha=True)
+            if _has_transparency(rim_im):
+                place_transparent_sprite(rim_im.convert("RGBA"), rc, default_cx=w - 238, default_bottom_y=h + 18, default_h=545, rim_rgb=warm_rgb)
+            else:
+                rw = int(rc.get("w", 520))
+                rh = int(rc.get("h", h))
+                rfit = _fit_cover(rim_im.convert("RGB"), rw, rh, ax=float(rc.get("ax", 0.56)), ay=float(rc.get("ay", 0.18))).convert("RGBA")
+                rfit = _feather_edges(rfit, left=int(rc.get("feather_left", 150)), top=int(rc.get("feather_top", 0)))
+                canvas.alpha_composite(rfit, (int(rc.get("x", w - rw)), int(rc.get("y", 0))))
+
+        # Subtle atmospheric light bridge harmonizing the flanks behind centerpiece
+        bridge = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        bd = ImageDraw.Draw(bridge)
+        bd.ellipse((280, -40, w - 280, h + 60), fill=(*warm_rgb, 42))
+        canvas = Image.alpha_composite(canvas, bridge.filter(ImageFilter.GaussianBlur(58)))
+
+        if slots.get("center"):
+            cc = _slot_cfg(slots["center"])
+            cim = _load_slot_image(cc, base_dir, allow_alpha=True)
+            if _has_transparency(cim):
+                place_transparent_sprite(cim.convert("RGBA"), cc, default_cx=588, default_bottom_y=h + 16, default_h=430, rim_rgb=warm_rgb)
+            else:
+                cw = int(cc.get("w", 610))
+                ch = int(cc.get("h", h))
+                cfit = _fit_cover(cim.convert("RGB"), cw, ch, ax=float(cc.get("ax", 0.50)), ay=float(cc.get("ay", 0.08))).convert("RGBA")
+                cfit = _feather_edges(
+                    cfit,
+                    left=int(cc.get("feather_left", 142)),
+                    right=int(cc.get("feather_right", 142)),
+                    top=int(cc.get("feather_top", 0)),
+                )
+                cx_c = int(cc.get("cx", 588))
+                cy_c = int(cc.get("y", 0))
+                canvas.alpha_composite(cfit, (int(round(cx_c - cw / 2.0)), cy_c))
+
+        # Optional extra pre-cut transparent accents (only if explicitly supplied)
+        for skey, dcx, dbot, dh, rcol in (
+            ("back_left", 420, 350, 280, warm_rgb),
+            ("back_right", 760, 350, 280, sky_rgb),
+            ("front_right", w - 115, h + 10, 290, warm_rgb),
+        ):
+            if not slots.get(skey):
+                continue
+            ecfg = _slot_cfg(slots[skey])
+            eim = _load_slot_image(ecfg, base_dir, allow_alpha=True)
+            if _has_transparency(eim):
+                place_transparent_sprite(eim.convert("RGBA"), ecfg, default_cx=dcx, default_bottom_y=dbot, default_h=dh, rim_rgb=rcol)
+            else:
+                ew, eh = int(ecfg.get("w", 280)), int(ecfg.get("h", 280))
+                efit = _fit_cover(eim.convert("RGB"), ew, eh, ax=float(ecfg.get("ax", 0.5)), ay=float(ecfg.get("ay", 0.25))).convert("RGBA")
+                efit.putalpha(_radial_soft_mask(ew, eh, 0.5, 0.48, power=1.6, flat_core=0.45))
+                canvas.alpha_composite(efit, (int(ecfg.get("cx", dcx) - ew // 2), int(ecfg.get("bottom_y", dbot) - eh)))
+
+        # Grounded bottom atmospheric haze ribbon (unifies bottom edge without touching faces!)
+        mist = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        md_m = ImageDraw.Draw(mist)
+        md_m.rectangle((0, h - 58, w, h), fill=(10, 8, 18, 92))
+        canvas = Image.alpha_composite(canvas, mist.filter(ImageFilter.GaussianBlur(28)))
+
+    # 3. Optional Blizzard sculpted dragon corners (OFF by default — never double-frame inside [291]!)
+    if opts.get("dragon_corners", False):
         c_tl = _load_kit_image(kit, "corner_dragon_gold_tl")
         c_tr = _load_kit_image(kit, "corner_dragon_gold_tr")
-        beam_g = _load_kit_image(kit, "beam_gold", fallback_key="beam_bronze")
-        if beam_g is not None:
-            _draw_textured_beam(canvas, (30, 26), (485, 26), beam_g, thickness=12, shadow=True)
-            _draw_textured_beam(canvas, (691, 26), (w - 30, 26), beam_g, thickness=12, shadow=True)
-            _draw_textured_beam(canvas, (30, h - 24), (w - 30, h - 24), beam_g, thickness=12, shadow=True)
         if c_tl is not None:
-            _stamp_ornament(canvas, c_tl, 96, 82, 146, shadow=True, shadow_offset=(4, 8), shadow_blur=9.0)
+            _stamp_ornament(canvas, c_tl, 96, 82, 136, shadow=True, shadow_offset=(4, 8), shadow_blur=9.0)
         if c_tr is not None:
-            _stamp_ornament(canvas, c_tr, w - 96, 82, 146, shadow=True, shadow_offset=(-4, 8), shadow_blur=9.0)
+            _stamp_ornament(canvas, c_tr, w - 96, 82, 136, shadow=True, shadow_offset=(-4, 8), shadow_blur=9.0)
 
-    # 4. Soft atmospheric motes / sparks (Screen blend)
+    # 4. Soft atmospheric motes / embers (Screen blend)
     rng = random.Random(int(opts.get("seed", 1010)))
     motes = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     md = ImageDraw.Draw(motes)
     for _ in range(28):
-        mx = rng.uniform(60, w - 60)
-        my = rng.uniform(55, h - 45)
-        mr = rng.uniform(1.5, 3.6)
-        col = warm_rgb if rng.random() < 0.55 else sky_rgb
-        md.ellipse((mx - mr, my - mr, mx + mr, my + mr), fill=(*col, rng.randint(105, 200)))
+        mx = rng.uniform(54, w - 54)
+        my = rng.uniform(55, h - 40)
+        mr = rng.uniform(1.4, 3.2)
+        col = warm_rgb if rng.random() < 0.6 else sky_rgb
+        md.ellipse((mx - mr, my - mr, mx + mr, my + mr), fill=(*col, rng.randint(105, 195)))
     motes = Image.alpha_composite(motes.filter(ImageFilter.GaussianBlur(4.2)), motes.filter(ImageFilter.GaussianBlur(1.2)))
 
     p_scene = work_dir / "10_cutout_diorama_scene.png"
@@ -2666,7 +2935,7 @@ def _prepare_cutout_diorama(spec: dict[str, Any], base_dir: Path, work_dir: Path
 
 
 # ==============================================================================
-# TEMPLATE 11: SPEECH-HERO (Hero/Bob showcase + real Blizzard speech bubble)
+# TEMPLATE 11: SPEECH-HERO (Hero/Bob showcase + sleek wide Blizzard speech bubble)
 # ==============================================================================
 def _prepare_speech_hero(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> list[dict[str, Any]]:
     from PIL import Image, ImageDraw, ImageFilter
@@ -2676,111 +2945,162 @@ def _prepare_speech_hero(spec: dict[str, Any], base_dir: Path, work_dir: Path) -
     w, h = CANVAS_W, CANVAS_H
     kit = _resolve_frame_kit(spec, base_dir)
     cut_cache = work_dir.parent / "_cutouts_cache"
+    blend_mode = str(opts.get("blend_mode", "painterly")).lower()
 
-    glow_l = _parse_hex(opts.get("left_glow", "#38bdf8"))
-    glow_r = _parse_hex(opts.get("right_glow", "#d946ef"))
-
-    # 1. Backdrop (either dedicated tavern/arena `bg` behind cut-out hero, or full-bleed `hero` directly)
+    glow_l = _parse_hex(opts.get("left_glow", "#fb923c"))
+    glow_r = _parse_hex(opts.get("right_glow", "#a855f7"))
     hero_cfg = _slot_cfg(slots["hero"])
-    use_hero_cutout = bool(slots.get("bg")) or bool(opts.get("cutout_hero", False))
-    if slots.get("bg"):
-        bg_cfg = _slot_cfg(slots["bg"])
-        canvas = _fit_cover(_load_slot_image(bg_cfg, base_dir), w, h, ax=float(bg_cfg.get("ax", 0.50)), ay=float(bg_cfg.get("ay", 0.45))).convert("RGBA")
-        blur_r = float(opts.get("bg_blur", 2.0))
-        if blur_r > 0:
-            canvas = canvas.filter(ImageFilter.GaussianBlur(blur_r))
-        darken = int(opts.get("bg_darken", 76))
-        if darken > 0:
-            canvas = Image.alpha_composite(canvas, Image.new("RGBA", (w, h), (10, 8, 22, darken)))
-    else:
-        canvas = _fit_cover(
-            _load_slot_image(hero_cfg, base_dir),
-            w,
-            h,
-            ax=float(hero_cfg.get("ax", 0.50)),
-            ay=float(hero_cfg.get("ay", 0.22)),
-        ).convert("RGBA")
+    has_flanks = bool(slots.get("flank_left") or slots.get("flank_right"))
 
-    # Atmospheric dual-tone cyan/magenta rim spotlight behind heroes (keeps faces clean & vibrant!)
-    rim = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    rd = ImageDraw.Draw(rim)
-    rd.ellipse((-60, -40, 560, h + 80), fill=(*glow_l, 78))
-    rd.ellipse((w - 560, -40, w + 60, h + 80), fill=(*glow_r, 78))
-    canvas = Image.alpha_composite(canvas, rim.filter(ImageFilter.GaussianBlur(72)))
+    # 1. Seamless full-bleed backdrop (painterly 3-hero composition OR full-bleed single keyart)
+    if blend_mode == "cutout" or (slots.get("bg") and not has_flanks and bool(opts.get("cutout_hero", False))):
+        # Explicit cutout mode
+        if slots.get("bg"):
+            bg_cfg = _slot_cfg(slots["bg"])
+            canvas = _fit_cover(_load_slot_image(bg_cfg, base_dir), w, h, ax=float(bg_cfg.get("ax", 0.50)), ay=float(bg_cfg.get("ay", 0.45))).convert("RGBA")
+            blur_r = float(opts.get("bg_blur", 2.0))
+            if blur_r > 0:
+                canvas = canvas.filter(ImageFilter.GaussianBlur(blur_r))
+            darken = int(opts.get("bg_darken", 76))
+            if darken > 0:
+                canvas = Image.alpha_composite(canvas, Image.new("RGBA", (w, h), (10, 8, 22, darken)))
+        else:
+            canvas = Image.new("RGBA", (w, h), (14, 12, 26, 255))
 
-    # 2. Optional flanking Tier-S / meta heroes popping behind the centerpiece hero's shoulders!
-    for fkey, dcx, dbot, dh, rcol in (
-        ("flank_left", 275, h + 22, 485, glow_l),
-        ("flank_right", w - 275, h + 22, 485, glow_r),
-    ):
-        if not slots.get(fkey):
-            continue
-        fcfg = _slot_cfg(slots[fkey])
-        fim = _ensure_cutout_rgba(fcfg, base_dir, cut_cache)
-        th = int(fcfg.get("h", dh))
-        sc = th / float(max(1, fim.height))
-        nw, nh = max(1, int(round(fim.width * sc))), max(1, int(round(fim.height * sc)))
-        max_w = int(fcfg.get("max_w", 520))
-        if nw > max_w:
-            sc2 = max_w / float(nw)
-            nw, nh = max(1, int(round(nw * sc2))), max(1, int(round(nh * sc2)))
-        rs = fim.resize((nw, nh), Image.Resampling.LANCZOS)
-        fx = int(round(int(fcfg.get("cx", dcx)) - nw / 2.0))
-        fy = int(round(int(fcfg.get("bottom_y", dbot)) - nh))
-        pad_s = 36
-        sh = Image.new("RGBA", (nw + pad_s * 2, nh + pad_s * 2), (0, 0, 0, 0))
-        sh_f = Image.new("RGBA", (nw, nh), (4, 3, 12, 255))
-        sh_f.putalpha(rs.getchannel("A").point(lambda v: int(v * 0.72)))
-        sh.paste(sh_f, (pad_s, pad_s))
-        canvas.alpha_composite(sh.filter(ImageFilter.GaussianBlur(14)), (fx - pad_s, fy - pad_s + 8))
-        canvas.alpha_composite(rs, (fx, fy))
+        for fkey, dcx, dbot, dh in (("flank_left", 275, h + 22, 485), ("flank_right", w - 275, h + 22, 485)):
+            if not slots.get(fkey):
+                continue
+            fcfg = _slot_cfg(slots[fkey])
+            fim = _ensure_cutout_rgba(fcfg, base_dir, cut_cache)
+            th = int(fcfg.get("h", dh))
+            sc = th / float(max(1, fim.height))
+            nw, nh = max(1, int(round(fim.width * sc))), max(1, int(round(fim.height * sc)))
+            rs = fim.resize((nw, nh), Image.Resampling.LANCZOS)
+            fx = int(round(int(fcfg.get("cx", dcx)) - nw / 2.0))
+            fy = int(round(int(fcfg.get("bottom_y", dbot)) - nh))
+            canvas.alpha_composite(rs, (fx, fy))
 
-    # 3. Main Hero / Bartender Bob foreground cutout (if `bg` was supplied)
-    if use_hero_cutout:
         him = _ensure_cutout_rgba(hero_cfg, base_dir, cut_cache)
         th = int(hero_cfg.get("h", 470))
         sc = th / float(max(1, him.height))
         nw, nh = max(1, int(round(him.width * sc))), max(1, int(round(him.height * sc)))
-        max_w = int(hero_cfg.get("max_w", 620))
-        if nw > max_w:
-            sc2 = max_w / float(nw)
-            nw, nh = max(1, int(round(nw * sc2))), max(1, int(round(nh * sc2)))
         rs = him.resize((nw, nh), Image.Resampling.LANCZOS)
         hx = int(round(int(hero_cfg.get("cx", 565)) - nw / 2.0))
         hy = int(round(int(hero_cfg.get("bottom_y", h + 18)) - nh))
-
-        # Backlit golden/cyan rim halo + strong cast shadow separating speaker from flanking heroes
-        pad_h = 44
-        halo = Image.new("RGBA", (nw + pad_h * 2, nh + pad_h * 2), (0, 0, 0, 0))
-        hf = Image.new("RGBA", (nw, nh), (255, 224, 150, 255))
-        hf.putalpha(rs.getchannel("A").point(lambda v: int(v * 0.36)))
-        halo.paste(hf, (pad_h, pad_h))
-        canvas.alpha_composite(halo.filter(ImageFilter.GaussianBlur(20)), (hx - pad_h, hy - pad_h))
-
-        sh = Image.new("RGBA", (nw + pad_h * 2, nh + pad_h * 2), (0, 0, 0, 0))
-        sh_f = Image.new("RGBA", (nw, nh), (4, 2, 10, 255))
-        sh_f.putalpha(rs.getchannel("A").point(lambda v: int(v * 0.80)))
-        sh.paste(sh_f, (pad_h, pad_h))
-        canvas.alpha_composite(sh.filter(ImageFilter.GaussianBlur(18)), (hx - pad_h, hy - pad_h + 10))
         canvas.alpha_composite(rs, (hx, hy))
+    elif has_flanks:
+        # Default "painterly" 3-hero meta showcase: ZERO chopped stumps, ZERO empty dead space!
+        if slots.get("bg"):
+            bg_cfg = _slot_cfg(slots["bg"])
+            canvas = _fit_cover(_load_slot_image(bg_cfg, base_dir), w, h, ax=float(bg_cfg.get("ax", 0.50)), ay=float(bg_cfg.get("ay", 0.45))).convert("RGBA")
+            blur_r = float(opts.get("bg_blur", 2.2))
+            if blur_r > 0:
+                canvas = canvas.filter(ImageFilter.GaussianBlur(blur_r))
+            darken = int(opts.get("bg_darken", 90))
+            if darken > 0:
+                canvas = Image.alpha_composite(canvas, Image.new("RGBA", (w, h), (10, 8, 20, darken)))
+        else:
+            canvas = Image.new("RGBA", (w, h), (14, 10, 24, 255))
 
-    # 4. Optional sculpted Blizzard Golden Inner Frame + Faceted Corner Gems (echoing iconic VIP meta covers!)
-    if opts.get("gold_frame", True):
-        beam_g = _load_kit_image(kit, "beam_gold", fallback_key="beam_bronze")
-        gem_c = _load_kit_image(kit, _pick_gem_key(glow_r), fallback_key="gem_violet")
-        if beam_g is not None:
-            m = 22
-            # Leave gap around top-center [389]/[354] badge so gold rail joins cleanly beneath the chrome!
-            _draw_textured_beam(canvas, (m, m), (496, m), beam_g, thickness=14, shadow=True)
-            _draw_textured_beam(canvas, (680, m), (w - m, m), beam_g, thickness=14, shadow=True)
-            _draw_textured_beam(canvas, (m, h - m), (w - m, h - m), beam_g, thickness=14, shadow=True)
-            _draw_textured_beam(canvas, (m, m), (m, h - m), beam_g, thickness=14, shadow=True)
-            _draw_textured_beam(canvas, (w - m, m), (w - m, h - m), beam_g, thickness=14, shadow=True)
-        if gem_c is not None:
-            for gx, gy in ((34, 34), (w - 34, 34), (34, h - 34), (w - 34, h - 34)):
-                _stamp_ornament(canvas, gem_c, gx, gy, 36, glow_rgb=glow_r, shadow_blur=4.0)
+        if slots.get("flank_left"):
+            fl = _slot_cfg(slots["flank_left"])
+            fl_im = _load_slot_image(fl, base_dir, allow_alpha=True)
+            if _has_transparency(fl_im):
+                th = int(fl.get("h", 495))
+                sc = th / float(max(1, fl_im.height))
+                rs = fl_im.convert("RGBA").resize((max(1, int(round(fl_im.width * sc))), max(1, int(round(fl_im.height * sc)))), Image.Resampling.LANCZOS)
+                canvas.alpha_composite(rs, (int(fl.get("cx", 230) - rs.width // 2), int(fl.get("bottom_y", h + 16) - rs.height)))
+            else:
+                fw = int(fl.get("w", 530))
+                ffit = _fit_cover(fl_im.convert("RGB"), fw, h, ax=float(fl.get("ax", 0.48)), ay=float(fl.get("ay", 0.22))).convert("RGBA")
+                ffit = _feather_edges(ffit, right=int(fl.get("feather_right", 140)))
+                canvas.alpha_composite(ffit, (int(fl.get("x", 0)), 0))
 
-    # 5. Authentic Blizzard Hearthstone Parchment Speech Bubble + Official Cyrillic Hearthstone Font!
+        if slots.get("flank_right"):
+            fr = _slot_cfg(slots["flank_right"])
+            fr_im = _load_slot_image(fr, base_dir, allow_alpha=True)
+            if _has_transparency(fr_im):
+                th = int(fr.get("h", 495))
+                sc = th / float(max(1, fr_im.height))
+                rs = fr_im.convert("RGBA").resize((max(1, int(round(fr_im.width * sc))), max(1, int(round(fr_im.height * sc)))), Image.Resampling.LANCZOS)
+                canvas.alpha_composite(rs, (int(fr.get("cx", w - 230) - rs.width // 2), int(fr.get("bottom_y", h + 16) - rs.height)))
+            else:
+                fw = int(fr.get("w", 550))
+                ffit = _fit_cover(fr_im.convert("RGB"), fw, h, ax=float(fr.get("ax", 0.50)), ay=float(fr.get("ay", 0.24))).convert("RGBA")
+                ffit = _feather_edges(ffit, left=int(fr.get("feather_left", 145)))
+                canvas.alpha_composite(ffit, (int(fr.get("x", w - fw)), 0))
+
+        # Subtle warm tavern halo right behind the central hero's shoulders
+        hero_cx = int(hero_cfg.get("cx", 522))
+        halo = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        ImageDraw.Draw(halo).ellipse((hero_cx - 260, 120, hero_cx + 260, h + 80), fill=(255, 206, 128, 52))
+        canvas = Image.alpha_composite(canvas, halo.filter(ImageFilter.GaussianBlur(54)))
+
+        # Center foreground hero (100% intact arms & face — clean studio cutout with depth shadow OR smoothly feathered portrait!)
+        him = _load_slot_image(hero_cfg, base_dir, allow_alpha=True)
+        if _has_transparency(him):
+            th = int(hero_cfg.get("h", 432))
+            sc = th / float(max(1, him.height))
+            nw, nh = max(1, int(round(him.width * sc))), max(1, int(round(him.height * sc)))
+            max_w = int(hero_cfg.get("max_w", 620))
+            if nw > max_w:
+                sc2 = max_w / float(nw)
+                nw, nh = max(1, int(round(nw * sc2))), max(1, int(round(nh * sc2)))
+            rs = him.convert("RGBA").resize((nw, nh), Image.Resampling.LANCZOS)
+            hx = int(round(hero_cx - nw / 2.0))
+            hy = int(round(int(hero_cfg.get("bottom_y", h + 6)) - nh))
+            # Soft warm rim light + grounded 3D cast shadow separating speaker cleanly from vivid flanks
+            pad_h = 44
+            rem = Image.new("RGBA", (nw + pad_h * 2, nh + pad_h * 2), (0, 0, 0, 0))
+            rf = Image.new("RGBA", (nw, nh), (255, 218, 146, 255))
+            rf.putalpha(rs.getchannel("A").point(lambda v: int(v * 0.34)))
+            rem.paste(rf, (pad_h, pad_h))
+            canvas.alpha_composite(rem.filter(ImageFilter.GaussianBlur(18)), (hx - pad_h, hy - pad_h))
+
+            sh = Image.new("RGBA", (nw + pad_h * 2, nh + pad_h * 2), (0, 0, 0, 0))
+            sh_f = Image.new("RGBA", (nw, nh), (5, 3, 12, 255))
+            sh_f.putalpha(rs.getchannel("A").point(lambda v: int(v * 0.82)))
+            sh.paste(sh_f, (pad_h, pad_h))
+            canvas.alpha_composite(sh.filter(ImageFilter.GaussianBlur(18)), (hx - pad_h, hy - pad_h + 10))
+            canvas.alpha_composite(rs, (hx, hy))
+        else:
+            hy = int(hero_cfg.get("y", 96))
+            hw = int(hero_cfg.get("w", 545))
+            hh = int(hero_cfg.get("h", h - hy))
+            hfit = _fit_cover(him.convert("RGB"), hw, hh, ax=float(hero_cfg.get("ax", 0.50)), ay=float(hero_cfg.get("ay", 0.08))).convert("RGBA")
+            hfit = _feather_edges(
+                hfit,
+                left=int(hero_cfg.get("feather_left", 112)),
+                right=int(hero_cfg.get("feather_right", 112)),
+                top=int(hero_cfg.get("feather_top", 72 if hy > 0 else 0)),
+            )
+            canvas.alpha_composite(hfit, (int(round(hero_cx - hw / 2.0)), hy))
+    else:
+        # Pure full-bleed single keyart hero (exact iconic `bsg.jpg` / `heroes_tierlist.jpg` mode!)
+        him = _load_slot_image(hero_cfg, base_dir, allow_alpha=True)
+        if slots.get("bg") and _has_transparency(him):
+            bg_cfg = _slot_cfg(slots["bg"])
+            canvas = _fit_cover(_load_slot_image(bg_cfg, base_dir), w, h, ax=float(bg_cfg.get("ax", 0.50)), ay=float(bg_cfg.get("ay", 0.45))).convert("RGBA")
+            th = int(hero_cfg.get("h", 470))
+            sc = th / float(max(1, him.height))
+            rs = him.convert("RGBA").resize((max(1, int(round(him.width * sc))), max(1, int(round(him.height * sc)))), Image.Resampling.LANCZOS)
+            canvas.alpha_composite(rs, (int(hero_cfg.get("cx", 565) - rs.width // 2), int(hero_cfg.get("bottom_y", h + 18) - rs.height)))
+        else:
+            canvas = _fit_cover(
+                him.convert("RGB"),
+                w,
+                h,
+                ax=float(hero_cfg.get("ax", 0.50)),
+                ay=float(hero_cfg.get("ay", 0.22)),
+            ).convert("RGBA")
+
+    # 2. Optional sculpted Blizzard Golden Inner Frame (OFF by default — NEVER double-frame inside [291]!)
+    if opts.get("gold_frame", False):
+        tex_gold = _load_kit_image(kit, "tex_gold_metal", fallback_key="tex_bronze_metal")
+        m = 20
+        _draw_masked_metal_poly(canvas, [(m, m), (w - m, m), (w - m, h - m), (m, h - m)], tex_gold, width_px=9.0, fallback_rgb=(208, 162, 72), accent_rgb=glow_r, shadow=True)
+
+    # 3. Sleek Wide Authentic Blizzard Hearthstone Parchment Speech Bubble + Official Cyrillic Font!
     speech_text = str(opts.get("speech_text", "Всё о\nмете БГ")).strip()
     bubble_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     if speech_text:
@@ -2788,7 +3108,7 @@ def _prepare_speech_hero(spec: dict[str, Any], base_dir: Path, work_dir: Path) -
         b_key = f"speech_bubble_{tail}"
         b_im = _load_kit_image(kit, "speech_bubble") or _load_kit_image(kit, b_key, fallback_key="speech_bubble_bl")
         font_p = kit.get("BNT85") or kit.get("Belwe") or kit.get("BlizzardGlobal")
-        b_width = int(opts.get("speech_width", 318))
+        b_width = int(opts.get("speech_width", 328))
         rendered_b = _render_speech_bubble(
             b_im,
             speech_text,
@@ -2797,7 +3117,7 @@ def _prepare_speech_hero(spec: dict[str, Any], base_dir: Path, work_dir: Path) -
             text_rgb=_parse_hex(opts.get("speech_color", "#1a110a")),
             tail_side=tail,
         )
-        pos = opts.get("speech_pos") or [842, 224]
+        pos = opts.get("speech_pos") or [828, 204]
         _stamp_ornament(
             bubble_layer,
             rendered_b,
@@ -2806,8 +3126,8 @@ def _prepare_speech_hero(spec: dict[str, Any], base_dir: Path, work_dir: Path) -
             max(rendered_b.width, rendered_b.height),
             angle=float(opts.get("speech_angle", 0.0)),
             shadow=True,
-            shadow_offset=(4, 10),
-            shadow_blur=14.0,
+            shadow_offset=(4, 9),
+            shadow_blur=13.0,
         )
 
     p_scene = work_dir / "11_speech_hero_scene.png"

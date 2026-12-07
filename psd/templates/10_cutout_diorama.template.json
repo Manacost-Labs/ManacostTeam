@@ -1,7 +1,7 @@
 {
   "template_type": "cutout-diorama",
   "slug": "cover_cutout_diorama",
-  "title": "Диорама-сцена без рамок (3D-вырезка персонажей + декор углов)",
+  "title": "Бесшовная панорама-диорама без внутренних рамок",
   "genre": "battlegrounds",
   "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
   "chrome": {
@@ -15,37 +15,37 @@
       "ax": 0.5,
       "ay": 0.42
     },
-    "center": {
-      "path": "PATH_TO_CENTER_HERO_OR_MINION_ART.jpg",
-      "cx": 588,
-      "bottom_y": 608,
-      "h": 385
-    },
     "left": {
-      "path": "PATH_TO_LEFT_FOREGROUND_HERO_ART.jpg",
-      "cx": 235,
-      "bottom_y": 616,
-      "h": 530
+      "path": "PATH_TO_LEFT_HERO_ART.jpg",
+      "w": 520,
+      "ax": 0.4,
+      "ay": 0.16,
+      "feather_right": 145
+    },
+    "center": {
+      "path": "PATH_TO_CENTER_HERO_ART.jpg",
+      "w": 540,
+      "cx": 588,
+      "ax": 0.5,
+      "ay": 0.04,
+      "feather_left": 120,
+      "feather_right": 120
     },
     "right": {
-      "path": "PATH_TO_RIGHT_FOREGROUND_HERO_ART.jpg",
-      "cx": 940,
-      "bottom_y": 616,
-      "h": 530
-    },
-    "back_left": {
-      "path": "PATH_TO_UPPER_FLYING_ACCENT_ART.jpg",
-      "cx": 420,
-      "bottom_y": 355,
-      "h": 285
+      "path": "PATH_TO_RIGHT_HERO_ART.jpg",
+      "w": 540,
+      "ax": 0.58,
+      "ay": 0.18,
+      "feather_left": 145
     }
   },
   "options": {
+    "blend_mode": "painterly",
     "glow_color": "#38bdf8",
     "accent_color": "#fbbf24",
-    "bg_blur": 1.8,
-    "bg_darken": 42,
-    "dragon_corners": true,
-    "seed": 1010
+    "bg_blur": 1.6,
+    "bg_darken": 34,
+    "dragon_corners": false,
+    "seed": 1015
   }
 }
