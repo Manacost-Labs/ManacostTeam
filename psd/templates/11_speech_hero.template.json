@@ -1,7 +1,7 @@
 {
   "template_type": "speech-hero",
   "slug": "cover_speech_hero",
-  "title": "Экшн-киарт с широким баблом реплики Hearthstone (обзор меты / тир-лист героев)",
+  "title": "Экшн-киарт актуального сезона с широким баблом реплики Hearthstone",
   "genre": "battlegrounds",
   "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
   "chrome": {
@@ -11,21 +11,23 @@
   },
   "slots": {
     "hero": {
-      "path": "PATH_TO_DYNAMIC_ACTION_KEYART_4K.png",
+      "path": "PATH_TO_CURRENT_SEASON_BaconLobby_Keyart_Illustration.png",
       "ax": 0.5,
-      "ay": 0.14
+      "ay": 0.28,
+      "crop_top": 0.12,
+      "crop_bottom": 0.18
     }
   },
   "options": {
     "blend_mode": "painterly",
     "speech_text": "Всё о\nмете БГ",
-    "speech_pos": [304, 194],
-    "speech_width": 310,
-    "speech_angle": -2.4,
+    "speech_pos": [862, 148],
+    "speech_width": 304,
+    "speech_angle": -2.2,
     "bubble_variant": "bl",
     "speech_color": "#1a110a",
-    "left_glow": "#38bdf8",
-    "right_glow": "#e879f9",
+    "left_glow": "#4ade80",
+    "right_glow": "#c084fc",
     "sparks": true,
     "gold_frame": false
   }

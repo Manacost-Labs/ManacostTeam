@@ -1163,18 +1163,83 @@ def _render_speech_bubble(
     return bubble
 
 
+def _ribbon_font_candidates(font_path: Path | None) -> list[Path]:
+    cands: list[Path] = []
+    if font_path and font_path.is_file():
+        cands.append(font_path)
+    for win_f in (
+        Path(r"C:\Windows\Fonts\georgiab.ttf"),
+        Path(r"C:\Windows\Fonts\timesbd.ttf"),
+        Path(r"C:\Windows\Fonts\arialbd.ttf"),
+    ):
+        if win_f.is_file():
+            cands.append(win_f)
+    return cands
+
+
+def _load_font_size(font_candidates: list[Path], sz: int) -> Any:
+    from PIL import ImageFont
+
+    for fp in font_candidates:
+        try:
+            return ImageFont.truetype(str(fp), sz)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def _measure_ribbon_velvet_box(banner: Any) -> tuple[int, int, int, int]:
+    """Auto-measure the true central velvet panel (excluding dropped curled side wings & gold borders!)."""
+    rw, rh = banner.size
+    cx = rw // 2
+    px = banner.load()
+    opaque_ys = [y for y in range(rh) if px[cx, y][3] > 215]
+    if len(opaque_ys) >= 12:
+        top_y, bot_y = min(opaque_ys), max(opaque_ys)
+    else:
+        top_y, bot_y = int(rh * 0.04), int(rh * 0.68)
+    body_h = max(16, bot_y - top_y)
+    # Inset strictly inside the upper & lower gold trim rails (~18% each) so text sits dead-center in the velvet!
+    box_y0 = int(round(top_y + body_h * 0.17))
+    box_y1 = int(round(bot_y - body_h * 0.19))
+    box_x0 = int(round(rw * 0.21))
+    box_x1 = int(round(rw * 0.79))
+    return box_x0, box_y0, box_x1, box_y1
+
+
+def _fit_ribbon_font_size(
+    label: str,
+    box_w: int,
+    box_h: int,
+    font_candidates: list[Path],
+    *,
+    max_cap: int | None = None,
+) -> int:
+    from PIL import Image, ImageDraw
+
+    tmp = ImageDraw.Draw(Image.new("RGBA", (16, 16), (0, 0, 0, 0)))
+    hi = min(int(box_h * 0.84), max_cap) if max_cap is not None else int(box_h * 0.84)
+    for sz in range(max(12, hi), 11, -1):
+        fnt = _load_font_size(font_candidates, sz)
+        bb = tmp.textbbox((0, 0), label, font=fnt)
+        if (bb[2] - bb[0]) <= box_w and (bb[3] - bb[1]) <= box_h:
+            return sz
+    return 12
+
+
 def _render_ribbon_banner(
     ribbon_im: Any | None,
     width_px: int,
     *,
     label: str = "",
     font_path: Path | None = None,
+    font_size: int | None = None,
     fallback_rgb: tuple[int, int, int] = (146, 28, 34),
     text_rgb: tuple[int, int, int] = (255, 244, 210),
     gem_im: Any | None = None,
 ) -> Any:
-    """Render an authentic Blizzard hand-painted curved gold-trimmed scroll ribbon with carved Hearthstone lettering or gem."""
-    from PIL import Image, ImageDraw, ImageFont
+    """Render an authentic Blizzard hand-painted curved gold-trimmed scroll ribbon with dead-centered Hearthstone lettering."""
+    from PIL import Image, ImageDraw
 
     if ribbon_im is not None:
         src = ribbon_im.convert("RGBA")
@@ -1189,54 +1254,28 @@ def _render_ribbon_banner(
         rh = max(48, int(round(rw * 0.31)))
         banner = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
         bd = ImageDraw.Draw(banner)
-        bd.rounded_rectangle((int(rw * 0.08), int(rh * 0.10), int(rw * 0.92), int(rh * 0.84)), radius=14, fill=(*fallback_rgb, 255), outline=(218, 174, 78, 255), width=5)
+        bd.rounded_rectangle((int(rw * 0.08), int(rh * 0.08), int(rw * 0.92), int(rh * 0.72)), radius=14, fill=(*fallback_rgb, 255), outline=(218, 174, 78, 255), width=5)
+
+    box_x0, box_y0, box_x1, box_y1 = _measure_ribbon_velvet_box(banner)
+    max_tw = max(32, box_x1 - box_x0)
+    max_th = max(16, box_y1 - box_y0)
 
     clean_label = str(label or "").strip()
     if clean_label:
-        # Center panel of Blizzard RewardBanners sits cleanly within x=[0.22..0.78], y=[0.18..0.66]
-        box_x0, box_x1 = int(rw * 0.22), int(rw * 0.78)
-        box_y0, box_y1 = int(rh * 0.18), int(rh * 0.66)
-        max_tw = max(32, box_x1 - box_x0)
-        max_th = max(18, box_y1 - box_y0)
-
-        font_candidates: list[Path] = []
-        if font_path and font_path.is_file():
-            font_candidates.append(font_path)
-        for win_f in (
-            Path(r"C:\Windows\Fonts\georgiab.ttf"),
-            Path(r"C:\Windows\Fonts\timesbd.ttf"),
-            Path(r"C:\Windows\Fonts\arialbd.ttf"),
-        ):
-            if win_f.is_file():
-                font_candidates.append(win_f)
-
-        def load_font(sz: int) -> Any:
-            for fp in font_candidates:
-                try:
-                    return ImageFont.truetype(str(fp), sz)
-                except OSError:
-                    continue
-            return ImageFont.load_default()
-
+        cands = _ribbon_font_candidates(font_path)
+        sz = _fit_ribbon_font_size(clean_label, max_tw, max_th, cands, max_cap=font_size)
+        chosen_font = _load_font_size(cands, sz)
         draw = ImageDraw.Draw(banner)
-        chosen_font = load_font(22)
-        for sz in range(int(max_th * 0.86), 12, -2):
-            fnt = load_font(sz)
-            bb = draw.textbbox((0, 0), clean_label, font=fnt)
-            if (bb[2] - bb[0]) <= max_tw and (bb[3] - bb[1]) <= max_th:
-                chosen_font = fnt
-                break
         bb = draw.textbbox((0, 0), clean_label, font=chosen_font)
-        tw, th = bb[2] - bb[0], bb[3] - bb[1]
-        tx = box_x0 + (max_tw - tw) / 2.0 - bb[0]
-        ty = box_y0 + (max_th - th) / 2.0 - bb[1]
+        tx = (box_x0 + box_x1) / 2.0 - (bb[0] + bb[2]) / 2.0
+        ty = (box_y0 + box_y1) / 2.0 - (bb[1] + bb[3]) / 2.0
 
-        # Crisp dark carved outline + deep drop shadow + warm gilded ivory text
-        for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, -1), (-1, 1), (1, 1), (0, 3), (1, 3)):
-            draw.text((tx + ox, ty + oy), clean_label, font=chosen_font, fill=(14, 7, 4, 225))
+        # Crisp dark carved outline + subtle drop shadow + warm gilded ivory lettering
+        for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, -1), (-1, 1), (1, 1), (0, 2.5)):
+            draw.text((tx + ox, ty + oy), clean_label, font=chosen_font, fill=(14, 7, 4, 230))
         draw.text((tx, ty), clean_label, font=chosen_font, fill=(*text_rgb, 255))
     elif gem_im is not None:
-        _stamp_ornament(banner, gem_im, rw / 2.0, rh * 0.42, int(rh * 0.62), shadow=True, shadow_blur=4.0)
+        _stamp_ornament(banner, gem_im, (box_x0 + box_x1) / 2.0, (box_y0 + box_y1) / 2.0, int(max_th * 1.15), shadow=True, shadow_blur=4.0)
     return banner
 
 
@@ -2120,23 +2159,35 @@ def _prepare_triptych_banners(spec: dict[str, Any], base_dir: Path, work_dir: Pa
     ImageDraw.Draw(bot_shade).rectangle((0, h - 110, w, h), fill=(6, 4, 14, 125))
     canvas.alpha_composite(bot_shade.filter(ImageFilter.GaussianBlur(34)))
 
-    # 4. Authentic Hand-Painted Blizzard Royal Scroll Ribbons floating in 3D across the 3 bays!
+    # 4. Authentic Hand-Painted Blizzard Royal Scroll Ribbons floating in 3D across the 3 bays (UNIFORM typography!)
     if opts.get("show_ribbons", True):
         raw_labels = opts.get("labels")
         labels = list(raw_labels) if isinstance(raw_labels, (list, tuple)) and len(raw_labels) >= 3 else ["", "", ""]
         ribbon_specs = [
-            ("ribbon_violet", 184, 514, 294, labels[0], left_rgb, (108, 36, 134)),
-            ("ribbon_crimson", 588, 502, 356, labels[1], center_rgb, (148, 28, 32)),
-            ("ribbon_blue", 992, 514, 294, labels[2], right_rgb, (40, 76, 152)),
+            ("ribbon_violet", 184, 516, 308, labels[0], left_rgb, (108, 36, 134), False),
+            ("ribbon_crimson", 588, 508, 344, labels[1], center_rgb, (148, 28, 32), True),
+            ("ribbon_blue", 992, 516, 308, labels[2], right_rgb, (40, 76, 152), False),
         ]
-        for rkey, rcx, rcy, rw, lbl, ac_rgb, fb_rgb in ribbon_specs:
+        # Compute ONE harmonious shared font size across all 3 ribbons (center max +3px prominence, ZERO mismatched sizes!)
+        cands = _ribbon_font_candidates(font_p)
+        per_fit: list[int] = []
+        for _, _, _, rw, lbl, _, _, _ in ribbon_specs:
+            clean = str(lbl or "").strip()
+            if clean:
+                est_rh = int(round(rw * 0.31))
+                per_fit.append(_fit_ribbon_font_size(clean, int(rw * 0.58), int(est_rh * 0.44), cands))
+        shared_sz = min(per_fit) if per_fit else None
+
+        for rkey, rcx, rcy, rw, lbl, ac_rgb, fb_rgb, is_ctr in ribbon_specs:
             rim_im = _load_kit_image(kit, rkey, fallback_key="ribbon_crimson")
             gem_im = _load_kit_image(kit, _pick_gem_key(ac_rgb), fallback_key="gem_gold")
+            target_sz = (shared_sz + 3) if (shared_sz is not None and is_ctr) else shared_sz
             rendered_rib = _render_ribbon_banner(
                 rim_im,
                 rw,
                 label=str(lbl),
                 font_path=font_p,
+                font_size=target_sz,
                 fallback_rgb=fb_rgb,
                 gem_im=gem_im,
             )
@@ -2151,7 +2202,7 @@ def _prepare_triptych_banners(spec: dict[str, Any], base_dir: Path, work_dir: Pa
                 shadow_blur=10.0,
             )
         # Small faceted gem clasps crowning the slanted pillars right beside the center ribbon
-        for gx, gy, col in ((362, 508, left_rgb), (814, 508, right_rgb)):
+        for gx, gy, col in ((362, 506, left_rgb), (814, 506, right_rgb)):
             gim = _load_kit_image(kit, _pick_gem_key(col), fallback_key="gem_gold")
             if gim is not None:
                 _stamp_ornament(canvas, gim, gx, gy, 28, glow_rgb=col, shadow_blur=4.0)
