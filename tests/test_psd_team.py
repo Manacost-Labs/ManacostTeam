@@ -810,6 +810,24 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
             self.assertEqual(res_hd["status"], "PASS")
             self.assertEqual(res_hd["source_audit"]["low_res_count"], 0)
 
+    def test_stamp_ornament_trims_asymmetric_alpha_dust_for_exact_centering(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        # Construct an ornament sprite whose solid gem sits at x=0..40, plus a faint 1px alpha dust speck at x=99
+        sprite = Image.new("RGBA", (100, 40), (0, 0, 0, 0))
+        ImageDraw.Draw(sprite).rectangle((0, 0, 39, 39), fill=(255, 140, 20, 255))
+        sprite.putpixel((99, 20), (255, 140, 20, 12))  # stray faint dust speck
+        canvas = Image.new("RGBA", (120, 120), (0, 0, 0, 0))
+        cover_templates._stamp_ornament(canvas, sprite, 60.0, 60.0, 32, shadow=False)
+        bb = canvas.getchannel("A").point(lambda v: 255 if v >= 128 else 0).getbbox()
+        self.assertIsNotNone(bb)
+        cx_actual = (bb[0] + bb[2]) / 2.0
+        cy_actual = (bb[1] + bb[3]) / 2.0
+        self.assertAlmostEqual(cx_actual, 60.0, delta=1.5)
+        self.assertAlmostEqual(cy_actual, 60.0, delta=1.5)
+
 
 if __name__ == "__main__":
     unittest.main()

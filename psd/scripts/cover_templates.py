@@ -632,6 +632,10 @@ def _stamp_ornament(
     from PIL import Image, ImageDraw, ImageFilter
 
     src = sprite_im.convert("RGBA")
+    # Trim faint alpha-dust margins (alpha >= 40) so stray corner specks never offset ornament centering
+    solid_bbox = src.getchannel("A").point(lambda v: 255 if v >= 40 else 0).getbbox()
+    if solid_bbox:
+        src = src.crop(solid_bbox)
     sc = max(1, int(size)) / float(max(src.width, src.height))
     nw, nh = max(1, int(round(src.width * sc))), max(1, int(round(src.height * sc)))
     im = src.resize((nw, nh), Image.Resampling.LANCZOS)
@@ -1461,13 +1465,13 @@ def _prepare_winged_v(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> l
     left_full.paste(tl_im, (0, 0))
     bl_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     bl_layer.paste(bl_im, (0, h - 325))
-    bl_layer.putalpha(_poly_mask([(0, 294), (420, 322), (455, h), (0, h)]))
+    bl_layer.putalpha(_poly_mask([(0, 294), (376, 304), (455, h), (0, h)]))
     left_full.alpha_composite(bl_layer)
     l_seam_rgb = _parse_hex(opts.get("left_seam_color", "#60cdff"))
     if beam_sub is not None:
-        _draw_textured_beam(left_full, (0, 294), (420, 322), beam_sub, thickness=15, glow_rgb=l_seam_rgb, glow_width=2)
+        _draw_textured_beam(left_full, (0, 294), (384, 304.2), beam_sub, thickness=15, glow_rgb=l_seam_rgb, glow_width=2)
     else:
-        left_full.alpha_composite(_supersampled_seam([(0, 294), (420, 322)], l_seam_rgb))
+        left_full.alpha_composite(_supersampled_seam([(0, 294), (376, 304)], l_seam_rgb))
     left_full.putalpha(_poly_mask(poly_left))
     p_left = work_dir / "tpl_winged_left.png"
     left_full.save(p_left)
@@ -1480,13 +1484,13 @@ def _prepare_winged_v(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> l
     right_full.paste(tr_im, (w - 390, 0))
     br_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     br_layer.paste(br_im, (w - 455, h - 325))
-    br_layer.putalpha(_poly_mask([(756, 322), (w, 294), (w, h), (720, h)]))
+    br_layer.putalpha(_poly_mask([(800, 304), (w, 294), (w, h), (720, h)]))
     right_full.alpha_composite(br_layer)
     r_seam_rgb = _parse_hex(opts.get("right_seam_color", "#86efac"))
     if beam_sub is not None:
-        _draw_textured_beam(right_full, (756, 322), (w, 294), beam_sub, thickness=15, glow_rgb=r_seam_rgb, glow_width=2)
+        _draw_textured_beam(right_full, (792, 304.2), (w, 294), beam_sub, thickness=15, glow_rgb=r_seam_rgb, glow_width=2)
     else:
-        right_full.alpha_composite(_supersampled_seam([(756, 322), (w, 294)], r_seam_rgb))
+        right_full.alpha_composite(_supersampled_seam([(800, 304), (w, 294)], r_seam_rgb))
     right_full.putalpha(_poly_mask(poly_right))
     p_right = work_dir / "tpl_winged_right.png"
     right_full.save(p_right)
@@ -1512,7 +1516,10 @@ def _prepare_winged_v(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> l
     sc_rgb = _parse_hex(opts.get("slash_color", "#20a5ff"))
     vfx = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     if beam_main is not None:
-        # Seamless forged beams running cleanly along left and right V-chevron spines
+        # Seamless forged beams meeting the wing horizontal beams at exact T-junctions (376, 304) & (800, 304).
+        # Stamp ONE clean centered ornament (faceted gem OR steel rivet — never double-stacked coin + shield!).
+        gem_j = _load_kit_image(kit, _pick_gem_key(sc_rgb))
+        joint_fallback = None if gem_j is not None else rivet_joint
         _draw_textured_polyline(
             vfx,
             [(302, -6), (376, 304), (446, h + 6)],
@@ -1520,8 +1527,8 @@ def _prepare_winged_v(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> l
             thickness=22,
             glow_rgb=sc_rgb,
             glow_width=3,
-            corner_sprite=rivet_joint,
-            corner_size=34,
+            corner_sprite=joint_fallback,
+            corner_size=30,
             skip_endpoints=True,
         )
         _draw_textured_polyline(
@@ -1531,15 +1538,13 @@ def _prepare_winged_v(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> l
             thickness=22,
             glow_rgb=sc_rgb,
             glow_width=3,
-            corner_sprite=rivet_joint,
-            corner_size=34,
+            corner_sprite=joint_fallback,
+            corner_size=30,
             skip_endpoints=True,
         )
-        # Concentric Blizzard faceted gem seated directly inside the forged steel T-junction boss!
-        gem_j = _load_kit_image(kit, _pick_gem_key(sc_rgb))
         if gem_j is not None:
-            _stamp_ornament(vfx, gem_j, 376, 304, 28, glow_rgb=sc_rgb, shadow_blur=4.0)
-            _stamp_ornament(vfx, gem_j, 800, 304, 28, glow_rgb=sc_rgb, shadow_blur=4.0)
+            _stamp_ornament(vfx, gem_j, 376, 304, 32, glow_rgb=sc_rgb, shadow_blur=4.0)
+            _stamp_ornament(vfx, gem_j, 800, 304, 32, glow_rgb=sc_rgb, shadow_blur=4.0)
     else:
         slashes = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
         sd = ImageDraw.Draw(slashes)
