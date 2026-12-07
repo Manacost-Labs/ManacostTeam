@@ -1,7 +1,7 @@
 {
   "template_type": "arcane-astrolabe",
   "slug": "cover_arcane_astrolabe",
-  "title": "Часовая астролябия и орбитальные медальоны",
+  "title": "Полнокадровая титаническая астролябия и хроно-ядро",
   "genre": "battlegrounds",
   "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
   "chrome": {
@@ -11,22 +11,19 @@
   },
   "slots": {
     "center": {
-      "path": "PATH_TO_ENGINE_CENTER_ART.png",
+      "path": "PATH_TO_ENGINE_CENTER_ART.jpg",
       "ax": 0.5,
-      "ay": 0.24
+      "ay": 0.22
     },
     "left": {
-      "path": "PATH_TO_LEFT_ORBIT_SYNERGY_ART.png",
-      "ax": 0.5,
+      "path": "PATH_TO_LEFT_FULLBLEED_SYNERGY_ART.jpg",
+      "ax": 0.36,
       "ay": 0.24
     },
     "right": {
-      "path": "PATH_TO_RIGHT_ORBIT_SYNERGY_ART.png",
+      "path": "PATH_TO_RIGHT_FULLBLEED_SYNERGY_ART.jpg",
       "ax": 0.5,
-      "ay": 0.24
-    },
-    "bg": {
-      "path": "OPTIONAL_WIDE_COSMIC_OR_BIOME_BG.png"
+      "ay": 0.18
     },
     "gear": {
       "path": "OPTIONAL_Gear_Bronze_A.png"
@@ -36,13 +33,11 @@
     }
   },
   "options": {
-    "center_radius": 154,
-    "side_radius": 112,
+    "center_radius": 188,
     "energy_color": "#facc15",
     "gold_color": "#eab308",
     "left_color": "#38bdf8",
     "right_color": "#f97316",
-    "bg_blur": 1.4,
     "seed": 717
   }
 }

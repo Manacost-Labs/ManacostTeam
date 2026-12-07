@@ -1,38 +1,38 @@
 {
   "template_type": "triptych-banners",
   "slug": "cover_triptych_banners",
-  "title": "Три боевых штандарта (геральдический триптих)",
+  "title": "Полнокадровый триптих-колизей с королевскими лентами Blizzard",
   "genre": "battlegrounds",
   "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
   "chrome": {
     "mode": "battlegrounds",
     "wild": false,
-    "shadow_opacity": 0.22
+    "shadow_opacity": 0.08
   },
   "slots": {
-    "center": {
-      "path": "PATH_TO_TOP1_CENTER_BANNER_ART.png",
-      "ax": 0.5,
+    "left": {
+      "path": "PATH_TO_TOP2_LEFT_CHAMPION_ART.jpg",
+      "ax": 0.48,
       "ay": 0.14
     },
-    "left": {
-      "path": "PATH_TO_TOP2_LEFT_BANNER_ART.png",
+    "center": {
+      "path": "PATH_TO_TOP1_CENTER_CHAMPION_ART.jpg",
       "ax": 0.5,
-      "ay": 0.18
+      "ay": 0.12
     },
     "right": {
-      "path": "PATH_TO_TOP3_RIGHT_BANNER_ART.png",
+      "path": "PATH_TO_TOP3_RIGHT_CHAMPION_ART.jpg",
       "ax": 0.5,
-      "ay": 0.18
+      "ay": 0.16
     }
   },
   "options": {
-    "left_color": "#2dd4bf",
+    "left_color": "#c084fc",
     "center_color": "#fbbf24",
-    "right_color": "#f43f5e",
+    "right_color": "#4ade80",
     "ember_color": "#fbbf24",
-    "bg_blur": 2.4,
-    "bg_darken": 148,
+    "show_ribbons": true,
+    "labels": ["ТОП-2", "ТОП-1", "ТОП-3"],
     "seed": 616
   }
 }
