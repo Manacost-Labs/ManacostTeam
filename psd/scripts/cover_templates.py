@@ -98,17 +98,17 @@ TEMPLATE_CATALOG: dict[str, dict[str, Any]] = {
     },
     "triptych-banners": {
         "id": "triptych-banners",
-        "title": "Три боевых штандарта (геральдический триптих)",
+        "title": "Колизей чемпионов (полнокадровый триптих + королевские ленты Blizzard)",
         "file": "06_triptych_banners.template.json",
-        "best_for": "Топ-3 стратегии патча, три лучших героя, Тир-1 меты, тройка ключевых карт",
-        "slots": ["center", "left", "right", "bg (opt)"],
+        "best_for": "Топ-3 стратегии патча, три лучших героя, Тир-1 меты, тройка ключевых типов существ",
+        "slots": ["center", "left", "right"],
     },
     "arcane-astrolabe": {
         "id": "arcane-astrolabe",
-        "title": "Часовая астролябия и орбитальные медальоны",
+        "title": "Полнокадровая титаническая астролябия и хроно-ядро",
         "file": "07_arcane_astrolabe.template.json",
         "best_for": "Комбо-движки, Мехи на магнетизме, эффекты конца хода, Искажение времени, аномалии",
-        "slots": ["center", "left", "right", "bg (opt)", "gear (opt)", "gear_inner (opt)"],
+        "slots": ["center", "left", "right", "gear (opt)", "gear_inner (opt)"],
     },
     "tavern-wanted": {
         "id": "tavern-wanted",
@@ -126,16 +126,16 @@ TEMPLATE_CATALOG: dict[str, dict[str, Any]] = {
     },
     "cutout-diorama": {
         "id": "cutout-diorama",
-        "title": "Диорама-сцена без рамок (3D-вырезка персонажей + декор углов)",
+        "title": "Бесшовная панорама-диорама без внутренних рамок",
         "file": "10_cutout_diorama.template.json",
         "best_for": "Гайды по типу существ (как играть драконами, зверями, мурлоками), ансамбли героев без панелей",
-        "slots": ["bg", "center", "left", "right", "back_left (opt)", "front_right (opt)"],
+        "slots": ["left", "center", "right", "bg (opt)", "back_left (opt)", "front_right (opt)"],
     },
     "speech-hero": {
         "id": "speech-hero",
-        "title": "Герой с баблом реплики Hearthstone (тир-лист героев / обзор меты)",
+        "title": "Экшн-киарт актуального сезона + широкий бабл реплики Hearthstone (VIP)",
         "file": "11_speech_hero.template.json",
-        "best_for": "Особенности меты, тир-лист героев Полей сражений, разбор патча с Ббом или топ-героями",
+        "best_for": "VIP-обзоры меты, тир-лист героев Полей сражений, разбор патча с актуальным киартом или Бобом",
         "slots": ["hero", "bg (opt)", "flank_left (opt)", "flank_right (opt)", "speech_bubble (opt)"],
     },
 }
@@ -3528,7 +3528,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cli", help="Optional path to photocraft-cli")
     sub = p.add_subparsers(dest="command", required=True)
 
-    p_list = sub.add_parser("list", help="List all 9 saved cover templates and their slots")
+    p_list = sub.add_parser("list", help="List all 11 saved cover templates and their slots")
     p_list.set_defaults(func=cmd_list)
 
     p_init = sub.add_parser("init", help="Copy a starter template JSON spec to fill with your images")

@@ -6,9 +6,9 @@
 
 ### Уровень 0 (Приоритет №1!) — Живой клиент Hearthstone через `Manacost-Labs/extract-hs`
 - Если на машине установлен клиент Hearthstone (`Data/Win/*.unity3d`), **начинай сбор исходников именно отсюда** (`scripts/hs_client_assets.py` и подробная инструкция `references/extract-hs-client-assets.md`):
-  - **Живой киарт сезона в `2048×2048`** (`BaconLobby_Keyart_Illustration`, `BaconLobby_Keyart_Duos_Illustration`, `37-2_ChapterArt_*`, `StoryBannerArt_*`);
+  - **Живой киарт текущего сезона в `2048×2048`** (`BaconLobby_Keyart_Illustration`, `37-2_ChapterArt_*`, `StoryBannerArt_*`) — **всегда проверяй актуальность сезона**: старые киарты вроде `BaconLobby_Keyart_Duos_Illustration` не подходят для обложек свежего сезона!;
   - **Нативно прозрачные `1024×1024` спрайты героев и Древних Богов** (`Talking_Heads_*` — ноль нейросетевого брака по контуру!);
-  - **Кинематографичные `2:1` интерьеры (`2048×1024`)** (`PETFX_*_EndOfGameBackground*`), прозрачные рамки героев (`Hero_*_CM_Frame`), кольца порталов (`TheBox_Ring_*`), эмоции Полей сражений (`Emote_*`);
+  - **Рисованный UI-реквизит для `frame-kit`:** королевские ленты-свитки (`RewardBanners`), баблы реплик (`Speech_Bubbles_*`), рунический зодиак (`SetRotation_TheClock_RuneRing`), рамки героев (`Hero_*_CM_Frame`), кольца порталов (`TheBox_Ring_*`), бронзовые шестерёнки (`Gear_Bronze_*`), `2:1` интерьеры (`PETFX_*_EndOfGameBackground*`);
   - **Официальные кириллические шрифты Hearthstone** (`BNT85.ttf`, `BNT85_Outline.ttf`, `Belwe.ttf`, `FranklinGothic.ttf`).
 - Скрипт `hs_client_assets.py` автоматически определяет живую версию Unity из `globalgamemanagers`, ищет по `index.db` или свежему `hsextract.py scan` CSV, применяет умный `--alpha auto` (сбрасывает шейдерную `mask`-альфу в RGB и сохраняет настоящую `transparent`-альфу в RGBA) и умеет собирать сплит-атласы (`split-mask`).
 
@@ -19,7 +19,15 @@
      `python scripts/asset_finder.py search "*" --bg-pool-only --race ABERRATION --limit 20`
      и `community_sources.py stats-bundle --mode battlegrounds`.
   2. Затем скачивай фулл-арт через `python scripts/asset_finder.py fetch-art <CARD_ID> --en-name "<English Name>" --out-dir work/` — скрипт сам обходит страницы `Battlegrounds/<Card>` + `<Card>` (`prop=images`), находит переиспользованные студийные арты (`4000×5333`) и **автоматически верифицирует каждого кандидата через `compute_art_similarity` против эталона `512x/<CARD_ID>.jpg`**, отсекая чужие карты с похожим именем (как `Eliza Goreblade` вместо `Dread Admiral Eliza` или повара вместо Тетиса).
-  3. **Техническая тонкость:** отправляй на `hearthstone.wiki.gg` описательный заголовок `User-Agent: ManacostPSDTeam/1.0` и соблюдай паузу `~0.2s` при пакетных запросах, чтобы не ловить `HTTP 429`.
+  3. **Реестр водяных знаков художников (обязательный кроп `crop_bottom`/`crop_right`!):**
+     - `Persistent Poet`, `Catacomb Crasher`, `Goldrinn` — крупная надпись `ALEXHORLEYART.COM` внизу (`crop_bottom: 0.14`) и подпись `HORLEY` в правом верхнем углу (`crop_right: 0.08–0.14`);
+     - `C'Thun` (`11_hero_cthun.jpg`) — подпись `HORLEY` в правом нижнем углу (`crop_bottom: 0.08`);
+     - `Wintergrasp Ghoul` — логотип `HIVE` внизу (`crop_bottom: 0.12`);
+     - `The Shadow of Doubt` (`BG36_109`) — строка `CAROLINE GARIBA / ©BLIZZARD ENTERTAINMENT` внизу (`crop_bottom: 0.05`);
+     - Классический `Bartender Bob` (`11_hero_bartender_bob_classic.jpg`) — подпись `DAN SCOTT` внизу справа (`crop_bottom: 0.06`).
+     Автопроверка `cover_qc.py --spec` дополнительно выдаёт `potential_watermark_uncropped`, если карта из списка попала в спеку без `crop_bottom`.
+  4. **Апскейл редких `< 920 px` исходников:** если студийного HD-арта нет ни в клиенте, ни на Wiki, используй строго живописную NCNN-модель **`4x_NMKD-Superscale-SP_178000_G`** (`photocraft_bridge.py upscale --model auto`), сохраняющую фактуру мазка кисти без «пластикового» замыливания `realesrgan-x4plus`.
+  5. **Техническая тонкость:** отправляй на `hearthstone.wiki.gg` описательный заголовок `User-Agent: ManacostPSDTeam/1.0` и соблюдай паузу `~0.2s` при пакетных запросах, чтобы не ловить `HTTP 429`.
 
 ### Уровень 2 — Готовые прозрачные русские рендеры карт (ТОЛЬКО для рубрик «Обзор лег» с лупой `[8]` и «Лучшие карты» `[123]`)
 - **HearthstoneJSON (Поля сражений — обязательно с `/latest/`!):**

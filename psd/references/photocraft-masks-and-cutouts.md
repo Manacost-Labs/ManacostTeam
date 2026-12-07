@@ -20,8 +20,10 @@
 Поэтому используй **4-уровневую лестницу выбора исходников** — всегда начинай сверху:
 
 ### Уровень 0 — Ноль риска кривой вырезки (приоритет №1!)
-1. **Полнокадровый официальный киарт / арт нового героя сезона на весь фон** (например, `Eternus_full.jpg` 3000×4000) + **маска лупы** (`[8] лупа`), **косой срез** (`[267]`) или **тавернная скатерть** (`[123]`). Единый студийный свет Blizzard, ноль рваных краёв!
-2. **Готовые прозрачные PNG с нативной альфой:** официальные русские рендеры карт (`https://art.hearthstonejson.com/v1/bgs/latest/ruRU/512x/<ID>.png`, `hs-manacost.ru` `bg37-2-*.webp`), прозрачные рендеры существ из Blizzard Press Center и ArtStation (`*_render.png`).
+1. **Полнокадровый официальный киарт / арт нового героя сезона на весь фон** (например, актуальный `BaconLobby_Keyart_Illustration` `2048×2048`) + **маска лупы** (`[8] лупа`), **косой срез** (`[267]`), **полнокадровые отсеки** (`06`/`07`) или **бесшовная живописная панорама (`blend_mode: "painterly"`, кубический `_feather_edges` в `10_cutout_diorama`)**. Единый студийный свет Blizzard, ноль рваных краёв и обрубленных рук/крыльев!
+2. **Готовые прозрачные PNG с нативной альфой:** нативно прозрачные `Talking_Heads_*` с жёстким контуром из клиента, официальные русские рендеры карт (`https://art.hearthstonejson.com/v1/bgs/latest/ruRU/512x/<ID>.png`, `hs-manacost.ru` `bg37-2-*.webp`), прозрачные рендеры существ из Blizzard Press Center и ArtStation (`*_render.png`).
+
+> **Правило выбора для живописных артов Hearthstone:** если у персонажа сложный фон (огонь, крылья в дыму, деревянная полка и бочки за спиной Бармена Боба), **не прогоняй его вслепую через `layer.removeBackground`** — алгоритм часто оставляет полосу полки/бочек за головой или обрубает предплечья по воздуху. Либо собирай сцену в бесшовном режиме `painterly`, либо после `removeBackground` обязательно смотри превью на тёмно-фиолетовом фоне и вручную зачищай геометрические остатки фона до вставки в обложку.
 
 ### Уровень 1 — Нейросетевая вырезка для сложных фонов (`--engine rembg`)
 Если для гайда по колоде обязательно нужен персонаж, сидящий в огне/лаве/толпе, используй нейросетевую сегментацию (`rembg` с `birefnet-general` / `isnet-general-use` / `u2net`) до импорта в PhotoCraft:
@@ -79,9 +81,13 @@ python scripts/photocraft_bridge.py cutout hero.jpg --out hero_clean.png --engin
 ## 5. Пайплайн сохранения и верификации
 
 1. Сохраняй рабочий проект в **`.pcraft`** (без потерь) + при необходимости `.psd` (`photocraft-cli convert cover.pcraft cover.psd`).
-2. Плоский экспорт для сайта — **строго с `--metadata none`** (убирает **11,6 МБ** XMP-хвоста из `Black_Empire_shablon.psd`):
-   ```powershell
-   photocraft-cli convert cover.pcraft cover.png --metadata none
-   photocraft-cli convert cover.pcraft cover.jpg --quality 92 --metadata none
-   ```
-3. Прогони `python scripts/cover_qc.py cover.jpg --genre <жанр> --contact-preview cover_qc.jpg` и **проверь глазами по 6-пунктовому фильтру** из `cover-art-direction.md`.
+2. Плоский экспорт для сайта — **строго с `--metadata none` и полным цветом `4:4:4` (`subsampling=0`)** (убирает **11,6 МБ** XMP-хвоста из `Black_Empire_shablon.psd` и сохраняет резкость красных/золотых граней без мыла `4:2:0`):
+   - Предпочтительно через `photocraft_bridge.py compose ... --out-png out/cover.png --out-jpg out/cover.jpg --quality 95` (автоматически конвертирует lossless PNG в JPEG `4:4:4`, `subsampling=0`, `0 B` XMP).
+   - Либо вручную:
+     ```powershell
+     photocraft-cli convert cover.pcraft cover.png --metadata none
+     ```
+     и сохранение JPEG через Pillow с `quality=95, subsampling=0`.
+3. Прогони полный гейт:
+   `python scripts/cover_qc.py cover.jpg --genre <жанр> --pcraft cover.pcraft --spec work/spec.json --contact-preview cover_qc.jpg`
+   и **проверь глазами на 100% зуме по 10-пунктовому фильтру** из `cover-art-direction.md`.

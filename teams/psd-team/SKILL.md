@@ -1,66 +1,83 @@
 ---
 name: psd-team
-description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 11 готовых однокомандных шаблонов (`cover_templates.py`), рисованные рамки/кольца/самоцветы/баблы из ассетов Blizzard (`frame-kit`), вырезка, порталы и 3D pop-out."
+description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 11 однокомандных шаблонов (`cover_templates.py`), рисованные рамки/ленты/кольца/баблы Blizzard (`frame-kit`), строгий аудит качества, оригинальной гаммы, композиции и целостности кадра (`cover_qc.py` + 10-пунктовая визуальная приёмка)."
 metadata:
-  version: "1.5.4"
+  version: "1.6.0"
 ---
 
 # PSDTeam
 
-Создавай оригинальные и чистые редакционные обложки `1176×597` в стиле прайма `hs-manacost.ru` через headless **PhotoCraft** (`photocraft-cli` и навык `photocraft`: `npx skills add midasmatterhorn/artcraft-skills --skill photocraft`) + живые игровые ассеты из локального клиента Hearthstone через [`Manacost-Labs/extract-hs`](https://github.com/Manacost-Labs/extract-hs) поверх актуального мастер-шаблона PSD (`Black_Empire_shablon.psd`).
+Создавай оригинальные, резкие и цельные редакционные обложки `1176×597` в стиле прайма `hs-manacost.ru` через headless **PhotoCraft** (`photocraft-cli` и навык `photocraft`: `npx skills add midasmatterhorn/artcraft-skills --skill photocraft`) + живые игровые ассеты из локального клиента Hearthstone через [`Manacost-Labs/extract-hs`](https://github.com/Manacost-Labs/extract-hs) поверх актуального мастер-шаблона PSD (`Black_Empire_shablon.psd`).
 
 ## Обязательные материалы перед работой
 
 Прочитай из корня пакета:
-1. [cover-art-direction.md](references/cover-art-direction.md) — 6 жанровых языков, 8 крючков внимания, неприкосновенность фирменной шапки (`[389] логотип манакост` + `[354] bg` / значки классов), запрет рамочных карт с текстом на обычных обложках, запрет «скучного фона + двух персонажей по краям» и **6-пунктовый визуальный фильтр приёмки**.
-2. [cover-archetypes-cookbook.md](references/cover-archetypes-cookbook.md) — **каталог 11 однокомандных шаблонов (`scripts/cover_templates.py` + `templates/*.template.json`)** с движком рисованных рамок из игровых ассетов Blizzard (`frame-kit`: балки из `Hero_01bk_CM_Frame_gold` / `ICC_Frame` / `BaconBoardFrame3d` / `DeckTray_CardBars_Diamond` / `[291] рамка-империя`, кольца `TheBox_Ring_BlackEmpire` / `Hero_Power_Frame_BaconQuests` / `SetRotation_TheClock_RuneRing`, гранёные самоцветы, печати `TypeRibbons1`, подлинные баблы реплик `Speech_Bubbles_*` и шрифт `BNT85.ttf`) и 2 специальных сценарных формата с правилом анти-повтора.
-3. [black-empire-template.md](references/black-empire-template.md) — карта 309 слоёв `Black_Empire_shablon.psd` (шапка `MANACOST`/`VIP`, 11 классов + 7 рун ДК, 15 значков режимов включая `[354] bg`, флаги `[326]`, лианы Вольного, пресеты `[11] обзор лег`, `[123] лучшие карты поля`, `[200]`, `[267] косой срез`).
-4. [extract-hs-client-assets.md](references/extract-hs-client-assets.md) — выгрузка живых киартов сезонов (`BaconLobby_Keyart_Illustration`), нативно прозрачных `Talking_Heads_*`, `2:1` интерьеров (`PETFX_*_EndOfGameBackground*`), пергамента (`AdventureDungeonCrawl_Paper`), шестерёнок, рамок героев (`Hero_*_CM_Frame`), сплит-атласов `RGB+Mask` и официальных кириллических шрифтов (`BNT85.ttf`, `Belwe.ttf`) через `scripts/hs_client_assets.py`.
-5. [photocraft-masks-and-cutouts.md](references/photocraft-masks-and-cutouts.md) — 4-уровневая лестница чистоты вырезки, очистка островов и деконтаминация краёв, запрет маскировать брак жирным `Outer Glow`, технология «Лупы эксперта» и экспорт без 11,6 МБ XMP.
-6. [asset-and-screenshot-sourcing.md](references/asset-and-screenshot-sourcing.md) — полная иерархия источников (Уровень 0: клиент Hearthstone → Уровень 1: `hearthstone.wiki.gg` с проверкой водяных знаков → Уровень 2: рендеры карт для рубрик обзора → Blizzard Press / ArtStation).
+1. [cover-art-direction.md](references/cover-art-direction.md) — 6 жанровых языков, 8 крючков внимания, неприкосновенность фирменной шапки (`[389] логотип манакост` / `[391] VIP` + `[354] bg` / значки классов), полный каталог антипаттернов и **10-пунктовый арт-директорский фильтр приёмки** (качество, гамма, композиция, целостность, актуальность).
+2. [cover-archetypes-cookbook.md](references/cover-archetypes-cookbook.md) — **каталог 11 однокомандных шаблонов (`scripts/cover_templates.py` + `templates/*.template.json`)** с движком рисованных ассетов Blizzard (`frame-kit`: цельнометаллические митрированные рамки/кольца `tex_gold_metal`/`tex_bronze_metal`/`tex_obsidian_metal`, балки `beam_*`, королевские ленты-свитки `RewardBanners` `ribbon_*`, рунический зодиак `ring_zodiac`, гранёные самоцветы, печати `TypeRibbons1`, широкие автоцентрированные баблы `Speech_Bubbles_*` и шрифт `BNT85.ttf`) + матрица выбора под задачу.
+3. [black-empire-template.md](references/black-empire-template.md) — карта 309 слоёв `Black_Empire_shablon.psd` (шапка `MANACOST`/`VIP`, 11 классов + 7 рун ДК, 15 значков режимов включая `[354] bg`, флаги `[326]`, лианы Вольного, пресеты `[11]`, `[123]`, `[200]`, `[267]`).
+4. [extract-hs-client-assets.md](references/extract-hs-client-assets.md) — выгрузка живых киартов текущего сезона (`BaconLobby_Keyart_Illustration` `2048×2048`), нативно прозрачных `Talking_Heads_*`, `2:1` интерьеров (`PETFX_*_EndOfGameBackground*`), лент `RewardBanners`, пергамента, шестерёнок, рамок героев и официальных кириллических шрифтов (`BNT85.ttf`, `Belwe.ttf`) через `scripts/hs_client_assets.py`.
+5. [photocraft-masks-and-cutouts.md](references/photocraft-masks-and-cutouts.md) — правило «сначала бесшовный живописный `painterly`-бленд, и только при чистом силуэте — студийная вырезка», чистка островов и остатков фона (полки/бочки), запрет `Outer Glow` поверх брака, «Лупа эксперта» и экспорт `4:4:4` без 11,6 МБ XMP.
+6. [asset-and-screenshot-sourcing.md](references/asset-and-screenshot-sourcing.md) — иерархия источников (Уровень 0: живой клиент Hearthstone → Уровень 1: `hearthstone.wiki.gg` с `compute_art_similarity` и **списком водяных знаков художников** → Уровень 2: рендеры карт только для рубрик обзора → Blizzard Press / ArtStation) и выбор живописного GPU-апскейлера `4x_NMKD-Superscale-SP_178000_G`.
 
-## Рабочий цикл
+## Пять обязательных столпов проверки (до сдачи обложки!)
 
-1. **Выбор свежего архетипа и фирменный стиль Манакоста (до единого пикселя).**
-   - Выбери один из **6 архетипов** в `cover-archetypes-cookbook.md` строго под механику стратегии/статьи (не повторяй панельную нарезку на всех материалах подряд — чередуй прорванный пергамент, единую сцену, крылатый V-разлом, пролом, портал).
-   - **Никогда не убирай и не подменяй фирменные значки шаблона** (`[354] bg` золотая корона БГ, `[389] логотип манакост`, значки классов `[386]`) и **не ставь рамочные карты с текстом на обычные обложки**.
-   - Убедись, что герои и арты принадлежат актуальному сезону/патчу и не содержат водяных знаков художников (`ALEXHORLEYART.COM`, `HIVE` и т.п.). Для обложек **Полей сражений** перед выбором карт обязательно сверяй живой пул (`python scripts/asset_finder.py search "*" --bg-pool-only --race <ТИП>`) и актуальные меты сезона (`community_sources.py stats-bundle --mode battlegrounds`) — **никогда не ставь выбывшие/ротированные карты прошлых сезонов ради высокого разрешения**.
-2. **Инспекция мастер-шаблона и клиента Hearthstone (только на чтение).**
+Ни одна обложка не считается готовой, пока не пройдены **все 5 столпов** (и машинными проверками `cover_qc.py`, и визуально глазами на **100% зуме**):
+
+1. **Качество и резкость исходников:**
+   - Главные герои (`center`, `hero`, `portal`, крупные фланги) — нативные студийные арты `>= 1000 px` (минимум `800 px`) единого класса чёткости. Не смешивай размытый `512px` рядом с нативным `3000px` без апскейла!
+   - Если нужен апскейл (`< 920 px`), используй строго живописную модель `4x_NMKD-Superscale-SP_178000_G` (`--upscale auto`), а не «пластиковый» `realesrgan-x4plus`.
+   - Итоговый JPEG — строго `1176×597`, полный цвет **`4:4:4` (`subsampling=0`, `quality=95`)**, `0 B` XMP (`--metadata none`), без POT-полос и без водяных знаков (`ALEXHORLEYART.COM`, `HORLEY`, `HIVE`, `CAROLINE GARIBA`, `DAN SCOTT`).
+2. **Оригинальная гамма художника (Закон нулевой вуали):**
+   - Исходный арт проходит с `contrast=1.0`, `color=1.0`; нижняя тень `[283]` — не выше `opacity: 0.08`, сцена шаблона всегда строго **под** `[283]`.
+   - Все VFX/искры/блики — строго `"blend": "Screen"` (валидатор `validate_recipe` жёстко запрещает ошибочный ключ `blendMode`).
+   - Сверяй `gamma_audit` в `cover_qc.py --spec`: ноль молочной вуали (`milky_veil_detected`), ноль просадки насыщенности (`gamma_saturation_drop`), ноль затемнения героев (`gamma_darkening_drift`) и ноль перенасыщения (`gamma_oversaturation`).
+3. **Композиция, плотность и динамика кадра:**
+   - Кадр работает плотно от края до края — **ноль пустых размытых пустот (`dead_space_ratio < 45%`)**, никаких мелких кружочков или сжатых плашек посреди 65% пустого размытого фона.
+   - **Никаких двойных внутренних рамок** (`gold_frame: false`, `dragon_corners: false`) внутри сезонной рамки `[291] рамка-империя`.
+   - Фирменная шапка (`[389] логотип манакост` или `[391] VIP` + `[354] bg` для БГ) неприкосновенна и **никогда не перекрывает глаза и лица героев** (лица строго ниже `y = 185`).
+   - Живая динамика и выразительность: для обзоров меты (`11_speech_hero`) — энергичный многоперсонажный киарт текущего сезона, а не скучный статичный портрет.
+4. **Целостность картины, стыков и типографики на 100% зуме:**
+   - Единый стиль металла, света и орнамента (цельнометаллические митрированные рамки и кольца `2×` без торчащих крест-накрест перехлёстов балок, без конфликта «камень + дерево + 12 кнопок», без полосатости текстур).
+   - Никаких рваных нейровырезок, кусков фоновых полок/бочек, обрубленных по воздуху рук/крыльев или двойного «призрачного» наложения двух лиц/фаерболов на шве.
+   - На лентах `RewardBanners` (`06`) текст строго по центру центральной бархатной полосы (выше нижних завитков) с **единым согласованным кеглем** по всем трём лентам; в баблах `Speech_Bubbles_*` (`11`) текст строго по центру светлого овала без касания чёрного контура.
+5. **Актуальность сезона и живой пул:**
+   - Для Полей сражений перед выбором карт обязательно сверяй живой пул (`asset_finder.py search "*" --bg-pool-only --race <ТИП>`) и актуальные композиции (`community_sources.py stats-bundle --mode battlegrounds`).
+   - Киарт лобби — строго `BaconLobby_Keyart_Illustration` текущего патча (никогда не ставь киарты и выбывшие карты прошлых сезонов).
+
+## Рабочий цикл (с обязательной самопроверкой и автодоработкой)
+
+1. **Инспекция окружения (только на чтение):**
    ```powershell
    python scripts/photocraft_bridge.py find-cli
-   python scripts/photocraft_bridge.py inspect path/to/Black_Empire_shablon.psd --max-depth 2
    python scripts/hs_client_assets.py find-game
    python scripts/hs_client_assets.py find-extractor
    ```
-   Никогда не перезаписывай исходный PSD.
-3. **Сбор исходников и процедурная подготовка слоёв.**
-   - Приоритет №1 — клиент Hearthstone (`hs_client_assets.py search` / `extract --alpha auto --contact-sheet` / `extract-fonts` / `split-mask`).
-   - Для **Архетипа 1 («Прорванный пергамент»)** сгенерируй органическую волокнистую маску разрыва с белой бахромой, тенью, шестерёнками и (при необходимости) когтевыми прорезами:
-     ```powershell
-     python scripts/photocraft_bridge.py torn-parchment --parchment work/Parchment_DungeonCrawl.png --gear work/Gear_Bronze_A.png --claw-rips --glow-color "#38bdf8" --out work/torn_parchment.png
-     ```
-   - **Для VFX-спрайт-листов из клиента** (`FX_lightning_purple.png`, `RLKFX_TheScourge_Token_Cracks.png` и др.) обязательно вырезай **одну** ячейку (никогда не клей сетку целиком!):
-     ```powershell
-     python scripts/photocraft_bridge.py slice-vfx work/FX_lightning_purple.png --cols 3 --rows 2 --col 0 --row 0 --tint "#46d2ff" --out work/arc_0.png
-     ```
-   - Если нужен внешний фулл-арт или вырезка: `asset_finder.py` → `photocraft_bridge.py cutout --engine auto --trim-letterbox --clean-islands --decontaminate --trim-alpha --qc-sheet work/hero_qc.jpg`.
-4. **Быстрая однокомандная сборка по 11 сохранённым шаблонам с рисованными рамками Blizzard (или кастомный рецепт PhotoCraft).**
-   - Посмотреть все 11 готовых шаблонов и их слоты:
-     ```powershell
-     python scripts/cover_templates.py list
-     python scripts/cover_templates.py init cutout-diorama --out work/spec.json
-     python scripts/cover_templates.py build work/spec.json --out-dir out/my-cover --master-psd path/to/Black_Empire_shablon.psd
-     ```
-     Доступны 11 шаблонов: `torn-parchment`, `winged-v`, `shattered-breach`, `quad-portal`, `diagonal-clash`, `triptych-banners`, `arcane-astrolabe`, `tavern-wanted`, `prism-shards`, `cutout-diorama` (3D-диорама вырезанных персонажей для гайдов по типу существ без панелей) и `speech-hero` (герой/Боб + нативные `Talking_Heads_*` + подлинный бабл реплики Hearthstone и шрифт `BNT85.ttf` для тир-листов героев и обзоров меты). При наличии каталога `frame-kit/` (`shared-props/frame-kit/` или `frame_kit` в спеке) все разделители, рамки штандартов, кольца портала/астролябии, заклёпки, самоцветы, сургучно-ленточные печати и хрустальные грани собираются из **настоящих рисованных ассетов Blizzard** вместо плоских векторных линий Pillow. Все 11 шаблонов сохраняют **оригинальную гамму художника без вуалей (`contrast=1.0`, `color=1.0`, `[283] opacity=0.08`)**, ставят VFX-слои строго в `"blend": "Screen"` (валидатор `validate_recipe` жёстко запрещает `blendMode`) и экспортируют чёткий JPEG `4:4:4` (`subsampling=0`) без XMP.
-   - Для кастомной композиции и 3D pop-out поверх `[291] рамка-империя`: дублируй слой выше `291`, **сними стили `layer.layerStyle.replace {"effects": []}`** и ограничивай маску только верхней планкой рамки (`x >= 28`, `x <= 1148`), затем экспортируй с `--metadata none`:
-     `python scripts/photocraft_bridge.py compose recipe.json --out-pcraft out/cover.pcraft --out-png out/cover.png --out-jpg out/cover.jpg --out-psd out/cover.psd`.
-5. **Технический QC + строгая визуальная приёмка (6 вопросов).**
-   - `cover_templates.py build` автоматически прогоняет `cover_qc.py` с `--pcraft` и `--spec`: проверяет `1176×597`, ноль XMP, все VFX-слои на режим `Screen` (ни одного `Normal`!) и разрешение каждого геройского слота (предупреждает, если в центре остался `< 800 px`). Для кастомных сборок запускай вручную:
-     `python scripts/cover_qc.py out/cover.jpg --genre <жанр> --pcraft out/cover.pcraft --spec work/spec.json --contact-preview out/qc_preview.jpg`.
-   - **Не доверяй слепо зелёному `PASS`:** открой `out/qc_preview.jpg` и полный кадр глазами на 100% зуме и проверь все 6 вопросов из `cover-art-direction.md`.
+   Никогда не перезаписывай исходный `Black_Empire_shablon.psd`.
+2. **Подбор и верификация исходников:**
+   - Приоритет №1 — локальный клиент (`hs_client_assets.py search` / `extract --alpha auto --contact-sheet` / `extract-fonts` / `split-mask`).
+   - Для карт с `hearthstone.wiki.gg`: `asset_finder.py search --bg-pool-only` → `asset_finder.py fetch-art <CARD_ID> --en-name "<Name>"` (с автопроверкой сходства `compute_art_similarity` против эталона `512x/<CARD_ID>.jpg`).
+   - Для VFX-спрайт-листов (`FX_lightning_*`, `RLKFX_*`) всегда вырезай **одну** ячейку (`photocraft_bridge.py slice-vfx`), никогда не клей сетку целиком.
+   - Перед сборкой проверь выбранные арты глазами на наличие водяных знаков художников и при необходимости пропиши `crop_bottom`/`crop_right`.
+3. **Однокомандная сборка по 11 шаблонам (или кастомный рецепт PhotoCraft):**
+   ```powershell
+   python scripts/cover_templates.py list
+   python scripts/cover_templates.py init speech-hero --out work/spec.json
+   python scripts/cover_templates.py build work/spec.json --out-dir out/my-cover --master-psd path/to/Black_Empire_shablon.psd
+   ```
+   Доступны 11 шаблонов: `torn-parchment`, `winged-v`, `shattered-breach`, `quad-portal`, `diagonal-clash`, `triptych-banners`, `arcane-astrolabe`, `tavern-wanted`, `prism-shards`, `cutout-diorama`, `speech-hero` (с `chrome.mode: "battlegrounds"` / `"vip-battlegrounds"` / `"standard-neutral"`).
+4. **Автоматический технический гейт (`cover_qc.py`):**
+   `cover_templates.py build` автоматически запускает `cover_qc.py` с `--pcraft`, `--spec` и `--contact-preview` (генерирует 3-панельный контрольный лист: полный кадр `1176×597`, карточка ленты `356×181` и `1.45×` лупа зоны шапки/короны). Для кастомных рецептов запускай вручную:
+   ```powershell
+   python scripts/cover_qc.py out/cover.jpg --genre <жанр> --pcraft out/cover.pcraft --spec work/spec.json --contact-preview out/cover_qc_preview.jpg
+   ```
+   Разбери **каждый** `FAIL` и `WARN` (`vfx_normal_blend`, `missing_brand_header`, `missing_bg_crown`, `chroma_subsampling_420`, `blurry_cover_detail`, `excessive_empty_void`, `milky_veil_detected`, `gamma_saturation_drop`, `gamma_darkening_drift`, `gamma_override_tamper`, `double_inner_frame`, `potential_watermark_uncropped`, `stale_season_keyart`, `mixed_res_blur_contrast`, `low_res_center_art`).
+5. **Обязательный визуальный аудит глазами на 100% зуме + цикл исправления:**
+   - **Никогда не доверяй слепо зелёному `PASS` и не сдавай обложку не глядя!**
+   - Открой **итоговый `cover.jpg` и `cover_qc_preview.jpg`** (полный кадр + карточка `356×181` + лупа шапки), пройди все **10 вопросов** из [cover-art-direction.md](references/cover-art-direction.md).
+   - Если виден хоть один дефект (съехавший текст, обрезанный персонаж, пустота, мутность, следы фона на вырезке, смещённая гамма, скучная поза, чужой сезон, перекрытое короной лицо) — **исправь спеку/код и пересобери до визуального просмотра исправленного кадра**, не оправдывая дефект в ответе пользователю.
 
 ## Границы и терминология
 
 - Не выдумывай карты и героев через генеративный AI вместо официального арта Hearthstone.
-- Для Полей сражений на любых подписях и в брифах соблюдай терминологию Манакоста: только «тип существ», «стол», «таверна», «Поля сражений» (без «племён», «рас», «доски», «лавки»).
+- Для Полей сражений на любых подписях, лентах и в брифах соблюдай терминологию Манакоста: только «тип существ», «стол», «таверна», «Поля сражений» (без «племён», «рас», «доски», «лавки»).
 - Не складывай бинарные PSD, извлечённые игровые ассеты/шрифты и пользовательские обложки в Git-репозиторий.
