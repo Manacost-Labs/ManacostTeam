@@ -416,10 +416,10 @@ class PSDTeamClientAssetsTests(unittest.TestCase):
 
 
 class PSDTeamCoverTemplatesTests(unittest.TestCase):
-    def test_all_nine_starter_templates_exist_and_parse(self):
+    def test_all_eleven_starter_templates_exist_and_parse(self):
         tdir = cover_templates.find_templates_dir()
         self.assertTrue(tdir.is_dir(), str(tdir))
-        self.assertEqual(len(cover_templates.TEMPLATE_CATALOG), 9)
+        self.assertEqual(len(cover_templates.TEMPLATE_CATALOG), 11)
         for tid, info in cover_templates.TEMPLATE_CATALOG.items():
             path = tdir / info["file"]
             self.assertTrue(path.is_file(), f"Missing starter template {path}")
@@ -443,7 +443,7 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
         self.assertIn(321, vip_wild[1]["params"]["layers"])
         self.assertNotIn(307, vip_wild[0]["params"]["layers"])
 
-    def test_all_nine_templates_prepare_valid_recipes_and_1176x597_layers(self):
+    def test_all_eleven_templates_prepare_valid_recipes_and_1176x597_layers(self):
         try:
             from PIL import Image
         except ImportError:
@@ -461,11 +461,23 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
                 im.save(p)
                 return str(p)
 
+            def make_cutout(name: str, rgb: tuple[int, int, int]) -> str:
+                im = Image.new("RGBA", (96, 96), (0, 0, 0, 0))
+                for y in range(12, 88):
+                    for x in range(18, 78):
+                        im.putpixel((x, y), (*rgb, 255))
+                p = root / name
+                im.save(p)
+                return str(p)
+
             art_a = make_art("a.png", (210, 90, 40))
             art_b = make_art("b.png", (40, 140, 220))
             art_c = make_art("c.png", (150, 60, 210))
             art_d = make_art("d.png", (60, 190, 95))
             art_e = make_art("e.png", (220, 180, 50))
+            cut_a = make_cutout("cut_a.png", (210, 120, 40))
+            cut_b = make_cutout("cut_b.png", (40, 160, 210))
+            cut_c = make_cutout("cut_c.png", (165, 65, 215))
             bg_p = make_art("bg.png", (28, 36, 62))
             parch_p = make_art("parch.png", (215, 190, 145))
             gear_p = root / "gear.png"
@@ -481,6 +493,8 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
                 "arcane-astrolabe": {"center": art_a, "left": art_b, "right": art_c, "bg": bg_p, "gear": str(gear_p)},
                 "tavern-wanted": {"center": art_a, "left": art_b, "right": art_c, "parchment": parch_p},
                 "prism-shards": {"center": art_a, "top_left": art_b, "bottom_left": art_c, "top_right": art_d, "bottom_right": art_e, "bg": bg_p},
+                "cutout-diorama": {"bg": bg_p, "center": cut_a, "left": cut_b, "right": cut_c, "back_left": cut_a},
+                "speech-hero": {"bg": bg_p, "hero": cut_a, "flank_left": cut_b, "flank_right": cut_c},
             }
             self.assertEqual(set(cases), set(cover_templates.TEMPLATE_CATALOG))
 
@@ -505,6 +519,51 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
                         self.assertEqual(out_im.mode, "RGBA", tid)
                         if tid != "quad-portal" or "portal" not in Path(img_path).name:
                             self.assertEqual(out_im.size, (1176, 597), f"{tid}: {img_path}")
+
+    def test_frame_kit_textured_beams_rings_and_speech_bubble_engine(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kit_dir = root / "frame-kit"
+            kit_dir.mkdir()
+            # Minimal synthetic hand-painted kit sprites
+            Image.new("RGBA", (128, 24), (218, 174, 72, 255)).save(kit_dir / "beam_gold.png")
+            Image.new("RGBA", (128, 24), (72, 92, 128, 255)).save(kit_dir / "beam_ice_iron.png")
+            Image.new("RGBA", (64, 64), (242, 198, 92, 255)).save(kit_dir / "rivet_gold.png")
+            Image.new("RGBA", (64, 64), (62, 210, 248, 255)).save(kit_dir / "gem_cyan.png")
+            Image.new("RGBA", (128, 128), (112, 82, 138, 255)).save(kit_dir / "ring_black_empire.png")
+            Image.new("RGBA", (220, 140), (240, 232, 208, 255)).save(kit_dir / "speech_bubble_bl.png")
+
+            kit = cover_templates._resolve_frame_kit({"frame_kit": str(kit_dir)}, root)
+            self.assertIn("beam_gold", kit)
+            self.assertIn("ring_black_empire", kit)
+            self.assertEqual(cover_templates._pick_gem_key((40, 215, 245)), "gem_cyan")
+            self.assertEqual(cover_templates._pick_gem_key((250, 195, 45)), "gem_gold")
+
+            canvas = Image.new("RGBA", (320, 200), (0, 0, 0, 0))
+            cover_templates._draw_textured_polyline(
+                canvas,
+                [(20, 20), (300, 40), (280, 170)],
+                cover_templates._load_kit_image(kit, "beam_gold"),
+                thickness=14,
+                glow_rgb=(56, 189, 248),
+                glow_width=2,
+                corner_sprite=cover_templates._load_kit_image(kit, "rivet_gold"),
+            )
+            # Midpoint of beam must be non-transparent
+            self.assertGreater(canvas.getpixel((160, 30))[3], 200)
+
+            bubble = cover_templates._render_speech_bubble(
+                cover_templates._load_kit_image(kit, "speech_bubble_bl"),
+                "Всё о\nмете БГ",
+                260,
+                tail_side="bl",
+            )
+            self.assertEqual(bubble.width, 260)
+            self.assertEqual(bubble.mode, "RGBA")
 
     def test_upscale_image_skips_when_already_above_min_side_threshold(self):
         try:

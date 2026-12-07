@@ -1,0 +1,51 @@
+{
+  "template_type": "cutout-diorama",
+  "slug": "cover_cutout_diorama",
+  "title": "Диорама-сцена без рамок (3D-вырезка персонажей + декор углов)",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.08
+  },
+  "slots": {
+    "bg": {
+      "path": "PATH_TO_ATMOSPHERIC_SKY_OR_BIOME_BG.png",
+      "ax": 0.5,
+      "ay": 0.42
+    },
+    "center": {
+      "path": "PATH_TO_CENTER_HERO_OR_MINION_ART.jpg",
+      "cx": 588,
+      "bottom_y": 608,
+      "h": 385
+    },
+    "left": {
+      "path": "PATH_TO_LEFT_FOREGROUND_HERO_ART.jpg",
+      "cx": 235,
+      "bottom_y": 616,
+      "h": 530
+    },
+    "right": {
+      "path": "PATH_TO_RIGHT_FOREGROUND_HERO_ART.jpg",
+      "cx": 940,
+      "bottom_y": 616,
+      "h": 530
+    },
+    "back_left": {
+      "path": "PATH_TO_UPPER_FLYING_ACCENT_ART.jpg",
+      "cx": 420,
+      "bottom_y": 355,
+      "h": 285
+    }
+  },
+  "options": {
+    "glow_color": "#38bdf8",
+    "accent_color": "#fbbf24",
+    "bg_blur": 1.8,
+    "bg_darken": 42,
+    "dragon_corners": true,
+    "seed": 1010
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "template_type": "speech-hero",
+  "slug": "cover_speech_hero",
+  "title": "Герой с баблом реплики Hearthstone (тир-лист героев / обзор меты)",
+  "genre": "battlegrounds",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "mode": "battlegrounds",
+    "wild": false,
+    "shadow_opacity": 0.08
+  },
+  "slots": {
+    "bg": {
+      "path": "PATH_TO_TAVERN_OR_ARENA_BG.png",
+      "ax": 0.5,
+      "ay": 0.45
+    },
+    "hero": {
+      "path": "PATH_TO_BARTENDER_BOB_OR_MAIN_HERO_ART.jpg",
+      "cx": 558,
+      "bottom_y": 612,
+      "h": 465
+    },
+    "flank_left": {
+      "path": "PATH_TO_TIER_S_HERO_LEFT_ART.jpg",
+      "cx": 248,
+      "bottom_y": 615,
+      "h": 485
+    },
+    "flank_right": {
+      "path": "PATH_TO_TIER_A_HERO_RIGHT_ART.jpg",
+      "cx": 928,
+      "bottom_y": 615,
+      "h": 485
+    }
+  },
+  "options": {
+    "speech_text": "Всё о\nмете БГ",
+    "speech_pos": [844, 218],
+    "speech_width": 318,
+    "bubble_variant": "bl",
+    "speech_color": "#1a110a",
+    "left_glow": "#38bdf8",
+    "right_glow": "#d946ef",
+    "gold_frame": true,
+    "bg_blur": 2.0,
+    "bg_darken": 74
+  }
+}
