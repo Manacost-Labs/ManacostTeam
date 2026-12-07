@@ -1,7 +1,7 @@
 {
   "template_type": "speech-hero",
   "slug": "cover_speech_hero",
-  "title": "Герой с широким баблом реплики Hearthstone (тир-лист героев / обзор меты)",
+  "title": "Экшн-киарт с широким баблом реплики Hearthstone (обзор меты / тир-лист героев)",
   "genre": "battlegrounds",
   "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
   "chrome": {
@@ -10,44 +10,23 @@
     "shadow_opacity": 0.08
   },
   "slots": {
-    "bg": {
-      "path": "PATH_TO_TAVERN_OR_ARENA_BG.png",
-      "ax": 0.5,
-      "ay": 0.44
-    },
-    "flank_left": {
-      "path": "PATH_TO_TIER_S_HERO_LEFT_ART.jpg",
-      "w": 585,
-      "ax": 0.48,
-      "ay": 0.22,
-      "feather_right": 160
-    },
-    "flank_right": {
-      "path": "PATH_TO_TIER_A_HERO_RIGHT_ART.jpg",
-      "w": 610,
-      "ax": 0.52,
-      "ay": 0.2,
-      "feather_left": 160
-    },
     "hero": {
-      "path": "PATH_TO_BARTENDER_BOB_CUTOUT_OR_HERO_ART.png",
-      "cx": 532,
-      "bottom_y": 600,
-      "h": 420,
-      "max_w": 540
+      "path": "PATH_TO_DYNAMIC_ACTION_KEYART_4K.png",
+      "ax": 0.5,
+      "ay": 0.14
     }
   },
   "options": {
     "blend_mode": "painterly",
     "speech_text": "Всё о\nмете БГ",
-    "speech_pos": [826, 214],
-    "speech_width": 328,
+    "speech_pos": [304, 194],
+    "speech_width": 310,
+    "speech_angle": -2.4,
     "bubble_variant": "bl",
     "speech_color": "#1a110a",
-    "left_glow": "#fb923c",
-    "right_glow": "#a855f7",
-    "gold_frame": false,
-    "bg_blur": 2.0,
-    "bg_darken": 84
+    "left_glow": "#38bdf8",
+    "right_glow": "#e879f9",
+    "sparks": true,
+    "gold_frame": false
   }
 }

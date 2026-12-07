@@ -598,12 +598,23 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
             Image.new("RGB", (120, 160), (40, 150, 80)).save(opaque_a)
             Image.new("RGB", (120, 160), (210, 120, 35)).save(opaque_b)
             Image.new("RGB", (120, 160), (95, 65, 190)).save(opaque_c)
-            for tid, slots in (
-                ("cutout-diorama", {"left": str(opaque_a), "center": str(opaque_b), "right": str(opaque_c)}),
-                ("speech-hero", {"flank_left": str(opaque_a), "hero": str(opaque_b), "flank_right": str(opaque_c)}),
+
+            # _render_ribbon_banner supports both labeled Blizzard scrolls & gem-only fallback
+            rib_src = Image.new("RGBA", (300, 96), (146, 28, 34, 255))
+            rib_labeled = cover_templates._render_ribbon_banner(rib_src, 280, label="ЗВЕРИ")
+            self.assertEqual(rib_labeled.width, 280)
+            self.assertEqual(rib_labeled.mode, "RGBA")
+            rib_fb = cover_templates._render_ribbon_banner(None, 240, label="ТОП-1")
+            self.assertEqual(rib_fb.width, 240)
+
+            for tid, slots, opts in (
+                ("triptych-banners", {"left": str(opaque_a), "center": str(opaque_b), "right": str(opaque_c)}, {"labels": ["АБЕРРАЦИИ", "ЗВЕРИ", "ДЕМОНЫ"]}),
+                ("arcane-astrolabe", {"left": str(opaque_a), "center": str(opaque_b), "right": str(opaque_c)}, {}),
+                ("cutout-diorama", {"left": str(opaque_a), "center": str(opaque_b), "right": str(opaque_c)}, {}),
+                ("speech-hero", {"hero": str(opaque_b)}, {"speech_text": "Всё о\nмете БГ", "sparks": True}),
             ):
                 rec = cover_templates.prepare_template_recipe(
-                    {"template_type": tid, "slots": slots, "chrome": {"mode": "battlegrounds"}},
+                    {"template_type": tid, "slots": slots, "options": opts, "chrome": {"mode": "battlegrounds"}},
                     base_dir=root,
                     work_dir=root / f"painterly_{tid}",
                     upscale="off",
