@@ -102,27 +102,56 @@ def _load_or_fetch_catalog(explicit: str | None, url: str, cache_dir: Path, file
 
 
 def query_wiki_full_art(en_name: str, *, min_side: int = 600) -> dict[str, Any] | None:
-    """Query hearthstone.wiki.gg MediaWiki API for the highest-resolution uncropped full art."""
-    if not en_name.strip():
+    """Query hearthstone.wiki.gg MediaWiki API (Battlegrounds + card pages + File search) for native full art."""
+    clean_name = en_name.strip()
+    if not clean_name:
         return None
+    titles: list[str] = []
+
+    # 1. Inspect actual Wiki pages (`Battlegrounds/<name>` and `<name>`) so reused full-arts
+    #    like `LT24_019H_01_full.jpg` or `Sunken_Defector_full.jpg` are discovered automatically.
+    page_params = urllib.parse.urlencode(
+        {
+            "action": "query",
+            "titles": f"Battlegrounds/{clean_name}|{clean_name}",
+            "prop": "images",
+            "imlimit": "max",
+            "redirects": "1",
+            "format": "json",
+        }
+    )
+    try:
+        page_data = json.loads(_http_get_bytes(f"{WIKI_API_URL}?{page_params}", timeout=20).decode("utf-8"))
+        for pg in page_data.get("query", {}).get("pages", {}).values():
+            for img in pg.get("images", []):
+                t = str(img.get("title", ""))
+                if "full" in t.lower() and t not in titles:
+                    titles.append(t)
+    except Exception:
+        pass
+
+    # 2. Also run File namespace search for alternate names (e.g. `Eliza Goreblade full.jpg`)
     params = urllib.parse.urlencode(
         {
             "action": "query",
             "list": "search",
-            "srsearch": f"{en_name.strip()} full",
+            "srsearch": f"{clean_name} full",
             "srnamespace": "6",
             "srlimit": "6",
             "format": "json",
         }
     )
     data = json.loads(_http_get_bytes(f"{WIKI_API_URL}?{params}", timeout=20).decode("utf-8"))
-    titles = [item["title"] for item in data.get("query", {}).get("search", [])]
+    for item in data.get("query", {}).get("search", []):
+        t = str(item.get("title", ""))
+        if t and t not in titles:
+            titles.append(t)
     if not titles:
         return None
     info_params = urllib.parse.urlencode(
         {
             "action": "query",
-            "titles": "|".join(titles),
+            "titles": "|".join(titles[:15]),
             "prop": "imageinfo",
             "iiprop": "url|size|mime",
             "format": "json",

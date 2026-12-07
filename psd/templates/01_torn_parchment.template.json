@@ -7,7 +7,7 @@
   "chrome": {
     "mode": "battlegrounds",
     "wild": false,
-    "shadow_opacity": 0.42
+    "shadow_opacity": 0.22
   },
   "slots": {
     "bg": {

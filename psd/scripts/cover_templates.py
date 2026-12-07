@@ -44,17 +44,17 @@ CHROME_PRESETS: dict[str, dict[str, Any]] = {
     "battlegrounds": {
         "hide": [171, 11, 123, 136, 391, 386, 307],
         "show": [389, 387, 355, 354, 326, 324, 308, 291, 283],
-        "shadow_opacity": 0.42,
+        "shadow_opacity": 0.22,
     },
     "vip-battlegrounds": {
         "hide": [171, 11, 123, 136, 389, 386, 307],
         "show": [391, 387, 355, 354, 326, 324, 308, 291, 283],
-        "shadow_opacity": 0.42,
+        "shadow_opacity": 0.22,
     },
     "standard-neutral": {
         "hide": [171, 11, 123, 136, 391, 386, 354, 307],
         "show": [389, 387, 355, 326, 324, 308, 291, 283],
-        "shadow_opacity": 0.42,
+        "shadow_opacity": 0.22,
     },
 }
 
@@ -194,7 +194,7 @@ def _trim_white_bars(im: Any, thresh: int = 242, margin_px: int = 3) -> Any:
 _UPSCALE_CTX: dict[str, Any] = {
     "mode": "off",
     "min_side": 920,
-    "model": "realesrgan-x4plus",
+    "model": "auto",
     "scale": 4,
     "cache_dir": None,
     "cli": None,
@@ -202,7 +202,7 @@ _UPSCALE_CTX: dict[str, Any] = {
 
 
 def _maybe_ai_upscale(im: Any, *, source_path: Path, cfg: dict[str, Any]) -> Any:
-    """Optionally GPU-upscale low-res trimmed artwork via Real-ESRGAN with on-disk caching."""
+    """Optionally GPU-upscale low-res trimmed artwork via NCNN GPU upscaler with on-disk caching."""
     from PIL import Image
 
     mode = str(cfg.get("upscale", _UPSCALE_CTX.get("mode", "off"))).lower()
@@ -221,10 +221,12 @@ def _maybe_ai_upscale(im: Any, *, source_path: Path, cfg: dict[str, Any]) -> Any
         return im
     cache_dir = Path(cache_root)
     cache_dir.mkdir(parents=True, exist_ok=True)
+    req_model = str(_UPSCALE_CTX.get("model", "auto"))
+    resolved_model = photocraft_bridge.pick_default_upscale_model(cli) if req_model == "auto" else req_model
     st = source_path.stat() if source_path.is_file() else None
     key_raw = (
         f"{source_path.resolve()}|{st.st_size if st else 0}|{st.st_mtime_ns if st else 0}|"
-        f"{w}x{h}|{im.mode}|{_UPSCALE_CTX.get('model')}|{_UPSCALE_CTX.get('scale')}"
+        f"{w}x{h}|{im.mode}|{resolved_model}|{_UPSCALE_CTX.get('scale')}"
     )
     digest = hashlib.sha1(key_raw.encode("utf-8")).hexdigest()[:16]
     cached = cache_dir / f"{source_path.stem}_{digest}_x{_UPSCALE_CTX.get('scale', 4)}.png"
@@ -235,7 +237,7 @@ def _maybe_ai_upscale(im: Any, *, source_path: Path, cfg: dict[str, Any]) -> Any
             photocraft_bridge.upscale_image(
                 tmp_in,
                 cached,
-                model=str(_UPSCALE_CTX.get("model", "realesrgan-x4plus")),
+                model=resolved_model,
                 scale=int(_UPSCALE_CTX.get("scale", 4)),
                 cli=cli,
             )
@@ -245,7 +247,7 @@ def _maybe_ai_upscale(im: Any, *, source_path: Path, cfg: dict[str, Any]) -> Any
         return up.convert(im.mode)
 
 
-def _load_slot_image(raw_slot: Any, base_dir: Path, *, default_contrast: float = 1.14, default_color: float = 1.14) -> Any:
+def _load_slot_image(raw_slot: Any, base_dir: Path, *, default_contrast: float = 1.0, default_color: float = 1.0) -> Any:
     from PIL import Image, ImageEnhance, ImageOps
 
     cfg = _slot_cfg(raw_slot)
@@ -409,7 +411,7 @@ def _prepare_torn_parchment(spec: dict[str, Any], base_dir: Path, work_dir: Path
     w, h = CANVAS_W, CANVAS_H
 
     # Base diorama scene (100% seamless, zero panel lines)
-    bg_im = _load_slot_image(slots["bg"], base_dir, default_contrast=1.06, default_color=1.06)
+    bg_im = _load_slot_image(slots["bg"], base_dir)
     bg_cfg = _slot_cfg(slots["bg"])
     bg_fit = _fit_cover(bg_im, w, h, float(bg_cfg.get("ax", 0.45)), float(bg_cfg.get("ay", 0.45)))
     tint_mul = opts.get("bg_tint_rgb")
@@ -442,7 +444,7 @@ def _prepare_torn_parchment(spec: dict[str, Any], base_dir: Path, work_dir: Path
         diorama.alpha_composite(rrs, (int(rc.get("x", w - 550)), int(rc.get("y", 70))))
 
     cc = _slot_cfg(slots["center"])
-    cim = _load_slot_image(slots["center"], base_dir, default_contrast=1.18, default_color=1.18)
+    cim = _load_slot_image(slots["center"], base_dir)
     crs = _fit_cover(cim, int(cc.get("w", 490)), int(cc.get("h", 470)), float(cc.get("ax", 0.52)), float(cc.get("ay", 0.44))).convert("RGBA")
     crs.putalpha(_radial_soft_mask(crs.width, crs.height, cx_rel=0.50, cy_rel=0.48, power=1.45))
     diorama.alpha_composite(crs, (int(cc.get("x", 588 - crs.width // 2)), int(cc.get("y", 138))))
@@ -559,7 +561,7 @@ def _prepare_winged_v(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> l
 
     # Center Winged-V Showstopper (optional sky/wings crown behind top badge + main flagship below!)
     c_cfg = _slot_cfg(slots["center"])
-    c_im = _load_slot_image(slots["center"], base_dir, default_contrast=1.18, default_color=1.16)
+    c_im = _load_slot_image(slots["center"], base_dir)
     center_full = Image.new("RGBA", (w, h), (14, 18, 48, 255))
     if slots.get("center_sky"):
         sky_cfg = _slot_cfg(slots["center_sky"])
@@ -667,7 +669,7 @@ def _prepare_shattered_breach(spec: dict[str, Any], base_dir: Path, work_dir: Pa
 
     # Center breach with automatic seamless top-extension (zero dark bar under top logo!) + optional lower horde wave
     c_cfg = _slot_cfg(slots["center"])
-    c_im = _load_slot_image(slots["center"], base_dir, default_contrast=1.20, default_color=1.18)
+    c_im = _load_slot_image(slots["center"], base_dir)
     c_fit = _fit_cover(c_im, 560, 620, float(c_cfg.get("ax", 0.50)), float(c_cfg.get("ay", 0.05)))
     pad_top = int(opts.get("center_top_extend", 50))
     breach = Image.new("RGBA", (w, h), (22, 10, 8, 255))
@@ -780,7 +782,7 @@ def _prepare_quad_portal(spec: dict[str, Any], base_dir: Path, work_dir: Path) -
 
     # Circular centerpiece portal medallion with obsidian + energy rim bezel
     pcfg = _slot_cfg(slots["portal"])
-    pim = _load_slot_image(slots["portal"], base_dir, default_contrast=1.10, default_color=1.08)
+    pim = _load_slot_image(slots["portal"], base_dir)
     if pcfg.get("portal_crop") and len(pcfg["portal_crop"]) == 3:
         pcx, pcy, prad = [int(v) for v in pcfg["portal_crop"]]
         pim = pim.crop((pcx - prad, pcy - prad, pcx + prad, pcy + prad))
@@ -870,9 +872,9 @@ def _prepare_diagonal_clash(spec: dict[str, Any], base_dir: Path, work_dir: Path
 
     canvas = Image.new("RGBA", (w, h), (8, 8, 16, 255))
 
-    # Left opposing archetype
+    # Left opposing archetype (100% true original artist gamma!)
     left_cfg = _slot_cfg(slots["left"])
-    left_im = _load_slot_image(left_cfg, base_dir, default_contrast=1.18, default_color=1.18).convert("RGBA")
+    left_im = _load_slot_image(left_cfg, base_dir).convert("RGBA")
     lw = int(max(top_x, bot_x) + 42)
     left_fit = _fit_cover(
         left_im,
@@ -891,9 +893,9 @@ def _prepare_diagonal_clash(spec: dict[str, Any], base_dir: Path, work_dir: Path
         left_layer.alpha_composite(ls_fit, (18, h - 268))
     canvas.paste(left_layer, (0, 0), _poly_mask(left_poly, feather=0.9))
 
-    # Right opposing archetype
+    # Right opposing archetype (100% true original artist gamma!)
     right_cfg = _slot_cfg(slots["right"])
-    right_im = _load_slot_image(right_cfg, base_dir, default_contrast=1.18, default_color=1.18).convert("RGBA")
+    right_im = _load_slot_image(right_cfg, base_dir).convert("RGBA")
     rx0 = int(min(top_x, bot_x) - 42)
     rw = w - rx0
     right_fit = _fit_cover(
@@ -918,12 +920,12 @@ def _prepare_diagonal_clash(spec: dict[str, Any], base_dir: Path, work_dir: Path
     r_rgb = _parse_hex(opts.get("right_color", "#38bdf8"))
     core_rgb = _parse_hex(opts.get("core_color", "#fff7d6"))
 
-    # Subtle side color atmosphere + dark rift shadow valley along seam (no hard cartoon pipes!)
+    # Subtle narrow temperature rim hugging ONLY the diagonal crack (never washing over character faces!)
     atmo = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     ad = ImageDraw.Draw(atmo)
-    ad.line([(x - 24, y) for x, y in spine], fill=(*l_rgb, 130), width=48)
-    ad.line([(x + 24, y) for x, y in spine], fill=(*r_rgb, 130), width=48)
-    atmo = atmo.filter(ImageFilter.GaussianBlur(28))
+    ad.line([(x - 14, y) for x, y in spine], fill=(*l_rgb, 88), width=26)
+    ad.line([(x + 14, y) for x, y in spine], fill=(*r_rgb, 88), width=26)
+    atmo = atmo.filter(ImageFilter.GaussianBlur(18))
     canvas.alpha_composite(atmo)
 
     rift_shadow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -1087,9 +1089,9 @@ def _prepare_triptych_banners(spec: dict[str, Any], base_dir: Path, work_dir: Pa
         ImageDraw.Draw(aura).ellipse((x0 - 34, y1 - 220, x1 + 34, y1 + 48), fill=(*ac_rgb, 115 if is_center else 82))
         bg.alpha_composite(aura.filter(ImageFilter.GaussianBlur(34)))
 
-        # Seamless full-height portrait fit — ZERO horizontal top-strip cut!
+        # Seamless full-height portrait fit — 100% original artist gamma & ZERO horizontal top-strip cut!
         scfg = _slot_cfg(slots[slot_key])
-        sim = _load_slot_image(scfg, base_dir, default_contrast=1.18, default_color=1.18).convert("RGBA")
+        sim = _load_slot_image(scfg, base_dir).convert("RGBA")
         fit_main = _fit_cover(
             sim,
             bw,
@@ -1099,12 +1101,6 @@ def _prepare_triptych_banners(spec: dict[str, Any], base_dir: Path, work_dir: Pa
         )
         banner_art = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         banner_art.paste(fit_main, (x0, y0))
-
-        # Subtle top-edge shadow inside banner so art merges dramatically under frame & crown
-        inner_vig = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        ImageDraw.Draw(inner_vig).rectangle((x0, y0, x1, y0 + 58), fill=(8, 4, 14, 95))
-        ImageDraw.Draw(inner_vig).rectangle((x0, y1 - 74, x1, y1), fill=(*ac_rgb, 48))
-        banner_art = Image.alpha_composite(banner_art, inner_vig.filter(ImageFilter.GaussianBlur(26)))
 
         bg.paste(banner_art, (0, 0), _poly_mask(poly, feather=0.6))
 
@@ -1304,9 +1300,9 @@ def _prepare_arcane_astrolabe(spec: dict[str, Any], base_dir: Path, work_dir: Pa
         ImageDraw.Draw(sh).ellipse((mcx - rad - 10, mcy - rad - 4, mcx + rad + 10, mcy + rad + 18), fill=(2, 2, 8, 225))
         canvas.alpha_composite(sh.filter(ImageFilter.GaussianBlur(14)))
 
-        # Fit circular portrait
+        # Fit circular portrait (100% true original artist gamma!)
         scfg = _slot_cfg(slots[slot_key])
-        sim = _load_slot_image(scfg, base_dir, default_contrast=1.18, default_color=1.18).convert("RGBA")
+        sim = _load_slot_image(scfg, base_dir).convert("RGBA")
         diam = rad * 2
         fit = _fit_cover(sim, diam, diam, ax=float(scfg.get("ax", 0.50)), ay=float(scfg.get("ay", 0.24 if is_center else 0.26)))
         cmask2 = Image.new("L", (diam * 2, diam * 2), 0)
@@ -1523,19 +1519,15 @@ def _prepare_tavern_wanted(spec: dict[str, Any], base_dir: Path, work_dir: Path)
         for cx_d, cy_d in ((m_out, m_out), (pw - m_out, m_out), (m_out, ph - m_out), (pw - m_out, ph - m_out)):
             pd.polygon([(cx_d, cy_d - 5), (cx_d + 5, cy_d), (cx_d, cy_d + 5), (cx_d - 5, cy_d)], fill=(*ink_rgb, 195))
 
-        # Heroic larger portrait window inside parchment
+        # Heroic larger portrait window inside parchment (100% original artist colors — NO brown multiply wash!)
         art_m = 28
         art_top = 72 if is_center else 36
         art_bot = ph - 44
         aw, ah = pw - art_m * 2, art_bot - art_top
         scfg = _slot_cfg(slots[slot_key])
-        sim = _load_slot_image(scfg, base_dir, default_contrast=1.16, default_color=1.14).convert("RGB")
+        sim = _load_slot_image(scfg, base_dir).convert("RGB")
         fit = _fit_cover(sim, aw, ah, ax=float(scfg.get("ax", 0.50)), ay=float(scfg.get("ay", 0.14 if is_center else 0.18)))
-        # Subtle warm paper fiber tooth multiply so art feels genuinely inked onto parchment yet sharp & vibrant
-        paper_crop = paper.crop((art_m, art_top, art_m + aw, art_top + ah)).convert("RGB")
-        paper_light = ImageEnhance.Brightness(paper_crop).enhance(1.22)
-        blended = Image.blend(fit, ImageChops.multiply(fit, paper_light), 0.20).convert("RGBA")
-        paper.paste(blended, (art_m, art_top))
+        paper.paste(fit.convert("RGBA"), (art_m, art_top))
         pd.rectangle((art_m - 2, art_top - 2, art_m + aw + 2, art_top + ah + 2), outline=(*ink_rgb, 235), width=3)
 
         # Clean antique ornament flourish rule beneath portrait
@@ -1727,9 +1719,9 @@ def _prepare_prism_shards(spec: dict[str, Any], base_dir: Path, work_dir: Path) 
         ImageDraw.Draw(sh_im).polygon([(px + dx_s, py + 16) for px, py in poly], fill=(2, 3, 12, 225))
         canvas.alpha_composite(sh_im.filter(ImageFilter.GaussianBlur(16 if is_center else 11)))
 
-        # Seamless full-height portrait fit — ZERO horizontal top-strip cut behind [354] bg!
+        # Seamless full-height portrait fit — 100% original artist gamma & ZERO horizontal top-strip cut!
         scfg = _slot_cfg(slots[skey])
-        sim = _load_slot_image(scfg, base_dir, default_contrast=1.18, default_color=1.18).convert("RGBA")
+        sim = _load_slot_image(scfg, base_dir).convert("RGBA")
         shard_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         fit_main = _fit_cover(
             sim,
@@ -1826,7 +1818,7 @@ def prepare_template_recipe(
     work_dir: Path,
     upscale: str | None = None,
     upscale_cache_dir: Path | None = None,
-    upscale_model: str = "realesrgan-x4plus",
+    upscale_model: str = "auto",
     upscale_min_side: int = 920,
 ) -> dict[str, Any]:
     """Generate all intermediate 1176x597 layer assets and return a validated PhotoCraft recipe."""
@@ -2012,9 +2004,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("--out-dir", required=True, help="Output directory for cover exports")
     p_build.add_argument("--slug", help="Output filename stem (default: from spec or template_type)")
     p_build.add_argument("--master-psd", help="Override Black_Empire_shablon.psd path")
-    p_build.add_argument("--quality", type=int, default=92)
-    p_build.add_argument("--upscale", choices=("auto", "always", "off"), default="auto", help="GPU AI upscale low-res card art via realesrgan-ncnn-vulkan (default: auto)")
-    p_build.add_argument("--upscale-model", default="realesrgan-x4plus", help="Real-ESRGAN model name")
+    p_build.add_argument("--quality", type=int, default=95)
+    p_build.add_argument("--upscale", choices=("auto", "always", "off"), default="auto", help="GPU AI upscale low-res card art via NCNN GPU upscaler (default: auto)")
+    p_build.add_argument("--upscale-model", default="auto", help="NCNN model name (default: auto -> prefers 4x_NMKD-Superscale-SP_178000_G)")
     p_build.add_argument("--upscale-cache", help="Shared cache folder for AI-upscaled artworks")
     p_build.add_argument("--no-psd", action="store_true", help="Skip large .psd export (keeps .pcraft, .png, .jpg)")
     p_build.add_argument("--no-qc", action="store_true", help="Skip cover_qc.py step")

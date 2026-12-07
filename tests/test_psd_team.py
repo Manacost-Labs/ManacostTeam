@@ -513,6 +513,35 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
             self.assertEqual(res["reason"], "already_high_res")
             self.assertTrue(out.is_file())
 
+    def test_default_gamma_preserves_original_colors_and_prefers_nmkd_upscaler(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Original artist RGB must pass through _load_slot_image untouched (contrast=1.0, color=1.0)
+            src = root / "art.png"
+            expected = (132, 94, 62)
+            Image.new("RGB", (64, 64), expected).save(src)
+            loaded = cover_templates._load_slot_image({"path": str(src), "trim_white": False}, root)
+            self.assertEqual(loaded.getpixel((32, 32)), expected)
+
+            # 2. pick_default_upscale_model prefers 4x_NMKD-Superscale-SP_178000_G when installed
+            fake_cli = root / "realesrgan-ncnn-vulkan.exe"
+            fake_cli.write_bytes(b"stub")
+            models = root / "models"
+            models.mkdir()
+            (models / "realesrgan-x4plus.param").write_text("p", encoding="utf-8")
+            (models / "realesrgan-x4plus.bin").write_bytes(b"b")
+            self.assertEqual(photocraft_bridge.pick_default_upscale_model(fake_cli), "realesrgan-x4plus")
+            (models / "4x_NMKD-Superscale-SP_178000_G.param").write_text("p", encoding="utf-8")
+            (models / "4x_NMKD-Superscale-SP_178000_G.bin").write_bytes(b"b")
+            self.assertEqual(
+                photocraft_bridge.pick_default_upscale_model(fake_cli),
+                "4x_NMKD-Superscale-SP_178000_G",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
