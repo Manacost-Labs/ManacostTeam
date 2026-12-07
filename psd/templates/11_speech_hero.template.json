@@ -5,7 +5,7 @@
   "genre": "battlegrounds",
   "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
   "chrome": {
-    "mode": "battlegrounds",
+    "mode": "vip-battlegrounds",
     "wild": false,
     "shadow_opacity": 0.08
   },
