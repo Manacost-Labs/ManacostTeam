@@ -238,6 +238,15 @@ class PSDTeamAssetFinderTests(unittest.TestCase):
         hits_golden = asset_finder.search_cards("святитель", cards_ru, cards_en, include_golden=True)
         self.assertEqual(len(hits_golden), 2)
 
+        # --bg-pool-only + --race filters strictly to active live-season Battlegrounds pool cards
+        pool_cards = [
+            {"id": "BG37_510", "name": "Безжалостный страж", "type": "MINION", "techLevel": 6, "races": ["ABERRATION"], "isBattlegroundsPoolMinion": True},
+            {"id": "BGS_036", "name": "Бритвосмерт", "type": "MINION", "techLevel": 5, "races": ["DRAGON"], "isBattlegroundsPoolMinion": False},
+        ]
+        live_hits = asset_finder.search_cards("*", pool_cards, bg_pool_only=True, race="ABERRATION")
+        self.assertEqual([h["id"] for h in live_hits], ["BG37_510"])
+        self.assertTrue(live_hits[0]["in_bg_pool"])
+
     def test_trim_letterbox_and_crop_board_when_pillow_available(self):
         try:
             from PIL import Image
@@ -541,6 +550,79 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
                 photocraft_bridge.pick_default_upscale_model(fake_cli),
                 "4x_NMKD-Superscale-SP_178000_G",
             )
+
+    def test_validate_recipe_rejects_blendMode_and_all_templates_use_blend_Screen(self):
+        bad_recipe = {
+            "template": "Black_Empire_shablon.psd",
+            "steps": [{"cmd": "layer.setProps", "params": {"name": "VFX", "blendMode": "screen"}}],
+        }
+        errs = photocraft_bridge.validate_recipe(bad_recipe)
+        self.assertTrue(any("blendMode" in e for e in errs))
+
+        good_recipe = {
+            "template": "Black_Empire_shablon.psd",
+            "steps": [{"cmd": "layer.setProps", "params": {"name": "VFX", "blend": "Screen"}}],
+        }
+        self.assertEqual(photocraft_bridge.validate_recipe(good_recipe), [])
+
+    def test_art_similarity_distinguishes_matching_art_from_wrong_card(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        import io
+
+        def to_bytes(im):
+            buf = io.BytesIO()
+            im.save(buf, format="PNG")
+            return buf.getvalue()
+
+        # Reference 512x512 card with warm pirate on dark background + white sidebars
+        ref = Image.new("RGB", (128, 128), (255, 255, 255))
+        d = ImageDraw.Draw(ref)
+        d.rectangle((18, 4, 110, 124), fill=(52, 34, 18))
+        d.ellipse((34, 24, 94, 88), fill=(215, 118, 44))
+        d.rectangle((42, 84, 86, 120), fill=(180, 38, 32))
+
+        # True HD studio match (larger canvas + small dark copyright strip at bottom)
+        match = Image.new("RGB", (300, 400), (48, 32, 16))
+        dm = ImageDraw.Draw(match)
+        dm.ellipse((55, 65, 245, 265), fill=(220, 122, 46))
+        dm.rectangle((80, 260, 220, 375), fill=(185, 42, 34))
+        dm.rectangle((0, 380, 300, 400), fill=(12, 12, 12))
+
+        # Wrong card (sunny cyan beach undead instead of dark warm tavern)
+        wrong = Image.new("RGB", (300, 400), (85, 195, 248))
+        dw = ImageDraw.Draw(wrong)
+        dw.rectangle((0, 260, 300, 400), fill=(238, 214, 150))
+        dw.ellipse((90, 80, 210, 240), fill=(165, 45, 95))
+
+        sim_match = asset_finder.compute_art_similarity(to_bytes(ref), to_bytes(match))
+        sim_wrong = asset_finder.compute_art_similarity(to_bytes(ref), to_bytes(wrong))
+        self.assertGreater(sim_match, 0.75)
+        self.assertLess(sim_wrong, 0.35)
+
+    def test_cover_qc_spec_source_audit_flags_low_res_center_and_passes_hd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            low_art = root / "low.png"
+            low_art.write_bytes(_minimal_png(512, 512))
+            hd_art = root / "hd.png"
+            hd_art.write_bytes(_minimal_png(1500, 2000))
+            cover_img = root / "cover.png"
+            cover_img.write_bytes(_minimal_png(1176, 597))
+
+            spec_low = root / "spec_low.json"
+            spec_low.write_text(json.dumps({"slots": {"center": {"path": str(low_art)}}}), encoding="utf-8")
+            res_low = cover_qc.inspect_cover(cover_img, spec_path=spec_low)
+            self.assertEqual(res_low["status"], "WARN")
+            self.assertTrue(any(i["code"] == "low_res_center_art" for i in res_low["issues"]))
+
+            spec_hd = root / "spec_hd.json"
+            spec_hd.write_text(json.dumps({"slots": {"center": {"path": str(hd_art)}}}), encoding="utf-8")
+            res_hd = cover_qc.inspect_cover(cover_img, spec_path=spec_hd)
+            self.assertEqual(res_hd["status"], "PASS")
+            self.assertEqual(res_hd["source_audit"]["low_res_count"], 0)
 
 
 if __name__ == "__main__":

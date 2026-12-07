@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import struct
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,9 @@ CANONICAL_HEIGHT = 597
 MAX_XMP_BYTES = 128 * 1024
 MAX_JPG_BYTES = 800 * 1024
 MAX_PNG_BYTES = 3 * 1024 * 1024
+NATIVE_HD_MIN_SIDE = 800
+_NON_HERO_SLOTS = frozenset({"bg", "parchment", "gear", "gear_inner", "vfx_left", "vfx_right", "vfx_clash", "vfx_shockwave"})
+_SCREEN_VFX_KEYWORDS = ("clash_vfx", "embers", "stardust", "motes", "splinters")
 
 
 def read_image_header(path: Path) -> tuple[str, int, int]:
@@ -119,7 +123,110 @@ def save_contact_preview(src: Path, dst: Path) -> str:
     return str(dst)
 
 
-def inspect_cover(path: Path, *, genre: str = "general") -> dict[str, Any]:
+def inspect_pcraft_layers(pcraft_path: Path, *, cli: Path | None = None) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+    """Verify visible PhotoCraft layers: catch VFX layers accidentally left in Normal instead of Screen."""
+    issues: list[dict[str, str]] = []
+    if cli is None:
+        script_dir = Path(__file__).resolve().parent
+        if str(script_dir) not in sys.path:
+            sys.path.insert(0, str(script_dir))
+        try:
+            import photocraft_bridge
+
+            cli = photocraft_bridge.find_photocraft_cli()
+        except Exception:
+            cli = None
+    if cli is None or not cli.is_file() or not pcraft_path.is_file():
+        return None, issues
+    proc = subprocess.run(
+        [str(cli), "info", str(pcraft_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
+    if proc.returncode != 0:
+        return None, issues
+    info = json.loads(proc.stdout)
+    visible_tpl: list[dict[str, Any]] = []
+
+    def _walk(layers: list[dict[str, Any]]) -> None:
+        for layer in layers:
+            if not layer.get("visible"):
+                continue
+            name = str(layer.get("name", ""))
+            blend = str(layer.get("blend") or layer.get("blendMode") or "Normal")
+            if name.startswith("Tpl_") or layer.get("id") == 283:
+                visible_tpl.append({"id": layer.get("id"), "name": name, "blend": blend, "opacity": layer.get("opacity", 1.0)})
+            low = name.lower()
+            if any(k in low for k in _SCREEN_VFX_KEYWORDS) and blend.lower() == "normal":
+                issues.append(
+                    {
+                        "severity": "fail",
+                        "code": "vfx_normal_blend",
+                        "message": f"Layer {name!r} has blend={blend!r} instead of 'Screen' (causes milky wash over art; use 'blend': 'Screen')",
+                    }
+                )
+            children = layer.get("children")
+            if isinstance(children, list) and children:
+                _walk(children)
+
+    _walk(info.get("layers") or [])
+    return {"pcraft": str(pcraft_path), "checked_layers": visible_tpl}, issues
+
+
+def inspect_spec_sources(spec_path: Path) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+    """Audit hero slot artwork resolutions from a template JSON spec (flags 512px center slots)."""
+    issues: list[dict[str, str]] = []
+    if not spec_path.is_file():
+        return None, issues
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    slots = spec.get("slots") or {}
+    base_dir = spec_path.parent
+    native_hd: list[str] = []
+    low_res: list[dict[str, Any]] = []
+    for key, raw in slots.items():
+        if key in _NON_HERO_SLOTS or not raw:
+            continue
+        p_str = raw["path"] if isinstance(raw, dict) else str(raw)
+        p = Path(p_str)
+        if not p.is_absolute():
+            p = (base_dir / p).resolve()
+        if not p.is_file():
+            continue
+        try:
+            _, w, h = read_image_header(p)
+        except Exception:
+            continue
+        if min(w, h) >= NATIVE_HD_MIN_SIDE:
+            native_hd.append(f"{key}:{w}x{h}")
+        else:
+            low_res.append({"slot": key, "file": p.name, "size": [w, h]})
+            if key == "center":
+                issues.append(
+                    {
+                        "severity": "warn",
+                        "code": "low_res_center_art",
+                        "message": f"Center hero slot uses {w}x{h} ({p.name}); prefer native >={NATIVE_HD_MIN_SIDE}px studio full-art",
+                    }
+                )
+    return {
+        "spec": str(spec_path),
+        "native_hd_count": len(native_hd),
+        "low_res_count": len(low_res),
+        "native_hd": native_hd,
+        "low_res": low_res,
+    }, issues
+
+
+def inspect_cover(
+    path: Path,
+    *,
+    genre: str = "general",
+    pcraft_path: Path | None = None,
+    spec_path: Path | None = None,
+) -> dict[str, Any]:
     """Run deterministic Manacost cover quality checks on an exported cover image."""
     fmt, w, h = read_image_header(path)
     size_bytes = path.stat().st_size
@@ -185,10 +292,20 @@ def inspect_cover(path: Path, *, genre: str = "general") -> dict[str, Any]:
                 }
             )
 
+    pcraft_audit = None
+    if pcraft_path is not None:
+        pcraft_audit, pc_issues = inspect_pcraft_layers(pcraft_path)
+        issues.extend(pc_issues)
+
+    source_audit = None
+    if spec_path is not None:
+        source_audit, src_issues = inspect_spec_sources(spec_path)
+        issues.extend(src_issues)
+
     has_fail = any(i["severity"] == "fail" for i in issues)
     has_warn = any(i["severity"] == "warn" for i in issues)
     status = "FAIL" if has_fail else ("WARN" if has_warn else "PASS")
-    return {
+    result: dict[str, Any] = {
         "status": status,
         "file": str(path),
         "format": fmt,
@@ -200,6 +317,11 @@ def inspect_cover(path: Path, *, genre: str = "general") -> dict[str, Any]:
         "telemetry": telemetry,
         "issues": issues,
     }
+    if pcraft_audit is not None:
+        result["pcraft_audit"] = pcraft_audit
+    if source_audit is not None:
+        result["source_audit"] = source_audit
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -211,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
         choices=["general", "deck_guide", "battlegrounds", "meta_report", "deck_collection", "patch_balance", "brawl"],
         help="Article genre for palette checks",
     )
+    parser.add_argument("--pcraft", help="Optional .pcraft master path to verify Screen blend modes on VFX layers")
+    parser.add_argument("--spec", help="Optional template JSON spec path to audit native HD vs 512px source slots")
     parser.add_argument("--contact-preview", help="Optional path to save full + 356x181 feed-card QC preview")
     args = parser.parse_args(argv)
 
@@ -218,7 +342,12 @@ def main(argv: list[str] | None = None) -> int:
     if not path.is_file():
         print(f"error: image not found: {path}", file=sys.stderr)
         return 2
-    report = inspect_cover(path, genre=args.genre)
+    report = inspect_cover(
+        path,
+        genre=args.genre,
+        pcraft_path=Path(args.pcraft) if args.pcraft else None,
+        spec_path=Path(args.spec) if args.spec else None,
+    )
     if args.contact_preview:
         report["contact_preview"] = save_contact_preview(path, Path(args.contact_preview))
     print(json.dumps(report, ensure_ascii=False, indent=2))

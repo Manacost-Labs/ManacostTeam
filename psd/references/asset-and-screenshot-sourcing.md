@@ -13,11 +13,13 @@
 - Скрипт `hs_client_assets.py` автоматически определяет живую версию Unity из `globalgamemanagers`, ищет по `index.db` или свежему `hsextract.py scan` CSV, применяет умный `--alpha auto` (сбрасывает шейдерную `mask`-альфу в RGB и сохраняет настоящую `transparent`-альфу в RGBA) и умеет собирать сплит-атласы (`split-mask`).
 
 ### Уровень 1 — Полноразмерный фулл-арт и киарт сезона (`hearthstone.wiki.gg`, `1500–4096 px`)
-- **Когда использовать:** если клиента нет под рукой или нужен 3000–4000 px фулл-арт конкретного персонажа (например, `File:Eternus_full.jpg` `3000×4000`).
-- **Программный поиск (`scripts/asset_finder.py`):**
-  1. Узнай английское имя карты (`enUS`) из `cards.ruRU.json` + `cards.enUS.json`.
-  2. Запроси `https://hearthstone.wiki.gg/api.php?action=query&list=search&srnamespace=6&srsearch=<English Name> full&format=json`, затем `prop=imageinfo&iiprop=url|size`.
-  3. **Техническая тонкость:** отправляй на `hearthstone.wiki.gg` описательный заголовок `User-Agent: ManacostPSDTeam/1.0` — на голый шаблонный `Mozilla/5.0` без браузерных заголовков CDN Wiki может отдавать `HTTP 403`.
+- **Когда использовать:** если клиента нет под рукой или нужен 1500–4000 px фулл-арт конкретного персонажа (например, `File:Champion_of_Storms_(Forged)_full.jpg` `4000×5333` для актуального `Air Revenant`).
+- **Обязательная проверка живого пула Полей сражений (до выбора карт!):**
+  1. Никогда не бери выбывшие/ротированные карты прошлых сезонов ради высокого разрешения. Сначала отфильтруй живой пул и актуальные композиции патча:
+     `python scripts/asset_finder.py search "*" --bg-pool-only --race ABERRATION --limit 20`
+     и `community_sources.py stats-bundle --mode battlegrounds`.
+  2. Затем скачивай фулл-арт через `python scripts/asset_finder.py fetch-art <CARD_ID> --en-name "<English Name>" --out-dir work/` — скрипт сам обходит страницы `Battlegrounds/<Card>` + `<Card>` (`prop=images`), находит переиспользованные студийные арты (`4000×5333`) и **автоматически верифицирует каждого кандидата через `compute_art_similarity` против эталона `512x/<CARD_ID>.jpg`**, отсекая чужие карты с похожим именем (как `Eliza Goreblade` вместо `Dread Admiral Eliza` или повара вместо Тетиса).
+  3. **Техническая тонкость:** отправляй на `hearthstone.wiki.gg` описательный заголовок `User-Agent: ManacostPSDTeam/1.0` и соблюдай паузу `~0.2s` при пакетных запросах, чтобы не ловить `HTTP 429`.
 
 ### Уровень 2 — Готовые прозрачные русские рендеры карт (ТОЛЬКО для рубрик «Обзор лег» с лупой `[8]` и «Лучшие карты» `[123]`)
 - **HearthstoneJSON (Поля сражений — обязательно с `/latest/`!):**
