@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [1.20.44] — 2026-12-07
+
+- `psd`: крупное усиление контроля качества, гаммы, композиции и целостности в `psd-team` `1.6.0`. В `psd/scripts/cover_qc.py` добавлены: stdlib-детектор субдискретизации JPEG `read_jpeg_subsampling` (`chroma_subsampling_420` против чёткого `4:4:4`), метрики резкости `sharpness_score` (`blurry_cover_detail`) и пустых размытых зон `dead_space_ratio` (`excessive_empty_void`), прямой аудит оригинальной гаммы против исходных артов `gamma_audit` (`milky_veil_detected`, `gamma_saturation_drop`, `gamma_oversaturation`, `gamma_darkening_drift`, `gamma_override_tamper`, `heavy_bottom_veil`), проверки целостности шапки и теней в `.pcraft` (`missing_brand_header`, `missing_bg_crown`, `heavy_shadow_layer_283`, `vfx_normal_blend` включая `sparks`), аудит спецификации на двойные внутренние рамки (`double_inner_frame`), необрезанные водяные знаки художников (`potential_watermark_uncropped`), старые сезонные киарты (`stale_season_keyart`), смешанное разрешение (`mixed_res_blur_contrast`) и обновлённый 3-панельный контрольный лист `save_contact_preview` (полный кадр + карточка `356×181` + `1.45×` лупа зоны шапки/короны). Капитально прокачаны `teams/psd-team/SKILL.md`, `teams/psd-team/agents/openai.yaml`, `psd/README.md`, `psd/AGENTS.md` и все руководства в `psd/references/` (`cover-art-direction.md` с 10-пунктовым фильтром приёмки, `cover-archetypes-cookbook.md`, `photocraft-masks-and-cutouts.md`, `asset-and-screenshot-sourcing.md`), актуализирован `TEMPLATE_CATALOG` в `cover_templates.py`, добавлены unit-тесты всех новых проверок в `tests/test_psd_team.py`. Подготовлены пакеты 1.20.44: psd-team 1.6.0.
+
 ## [1.20.43] — 2026-12-07
 
 - `psd`: обновлён `psd-team` до `1.5.4` — в стартовой заготовке `psd/templates/11_speech_hero.template.json` по умолчанию включён фирменный VIP-значок сверху (`chrome.mode: "vip-battlegrounds"`, слой `[391]` + корона БГ `[354]` из `Black_Empire_shablon.psd`) под флагманские VIP-обзоры меты и тир-листы героев. Подготовлены пакеты 1.20.43: psd-team 1.5.4.

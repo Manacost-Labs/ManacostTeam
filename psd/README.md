@@ -1,6 +1,6 @@
 # PSDTeam — обложки Hearthstone в стиле прайма hs-manacost.ru
 
-`PSDTeam` объединяет арт-дирекшн прайма `hs-manacost.ru` (снятый с 1 629 опубликованных обложек 2020–2023 гг.), карту слоёв актуального мастер-шаблона (`Black_Empire_shablon.psd`), поиск официальных артов/скриншотов и headless-композитинг в **PhotoCraft** (`photocraft-cli`).
+`PSDTeam` объединяет арт-дирекшн прайма `hs-manacost.ru` (снятый с 1 629 опубликованных обложек 2020–2023 гг.), карту слоёв актуального мастер-шаблона (`Black_Empire_shablon.psd`), 11 однокомандных шаблонов с рисованными ассетами Blizzard (`frame-kit`), поиск верифицированных HD-артов и строгий детерминированный гейт качества, оригинальной гаммы, резкости и композиции (`cover_qc.py`).
 
 ## Зависимости и установка PhotoCraft + `extract-hs`
 
@@ -9,23 +9,23 @@
    ```powershell
    npx skills add midasmatterhorn/artcraft-skills --skill photocraft -g -y
    ```
-3. Для извлечения живых ассетов, нативных прозрачных спрайтов `Talking_Heads_*`, киартов сезонов и кириллических шрифтов (`BNT85.ttf`) прямо из установленного клиента Hearthstone подключите [`Manacost-Labs/extract-hs`](https://github.com/Manacost-Labs/extract-hs) с `UnityPy` в отдельном `.venv`.
-4. Для продвинутого кропа, автообрезки полей, сборки сплит-атласов и метрик `cover_qc.py` желателен Python с `Pillow` (и опционально `numpy`); базовый парсинг, поиск карт/индекса и мост к `photocraft-cli` работают на стандартной библиотеке Python.
+3. Для извлечения живых киартов текущего сезона (`BaconLobby_Keyart_Illustration`), прозрачных `Talking_Heads_*`, королевских лент `RewardBanners`, баблов `Speech_Bubbles_*`, рунических колец и кириллических шрифтов (`BNT85.ttf`) прямо из установленного клиента Hearthstone подключите [`Manacost-Labs/extract-hs`](https://github.com/Manacost-Labs/extract-hs) с `UnityPy` в отдельном `.venv`.
+4. Для полного анализа `cover_qc.py` (гамма, резкость, плотность кадра, 3-панельный контрольный лист), кропа и сплит-атласов нужен Python с `Pillow` и `numpy`; базовый парсинг, поиск карт и мост к `photocraft-cli` работают на stdlib.
 
 ## Структура модуля
 
-- `references/cover-art-direction.md` — визуальная система прайма Манакоста: 6 жанров, 8 крючков внимания, запрет подмены фирменных значков (`[354] bg`), запрет лишних рамочных карт и антипаттерны.
-- `references/cover-archetypes-cookbook.md` — каталог **9 готовых однокомандных шаблонов** (прорванный пергамент с когтями/шестерёнками, крылатый V-разлом, пролом каменной стены, разлом 4 миров + портал, косой разлом VS, три боевых штандарта, часовая астролябия, доска таверны «Розыск», парящие осколки кристалла) + диегетическая сцена и лупа, а также разбор технических ловушек VFX-спрайт-листов и водяных знаков.
-- `templates/01_*.template.json` … `09_*.template.json` — готовые JSON-заготовки всех 9 шаблонов с настроенным chrome-пресетом (`battlegrounds` / `vip-battlegrounds` / `standard-neutral`, значки классов, лианы Вольного) и цветовой палитрой.
-- `scripts/cover_templates.py` — однокомандный сборщик всех 9 шаблонов (`list`, `init <template> --out spec.json`, `build spec.json --out-dir out/ --upscale auto`), автоматически подрезающий белые поля артов, апскейлящий низкоразрешённые 512px арты в `4×` через GPU `realesrgan-ncnn-vulkan` (`realesrgan-x4plus`), рисующий `2×` supersampled швы и запускающий PhotoCraft + `cover_qc.py`.
+- `references/cover-art-direction.md` — визуальная система прайма Манакоста: 6 жанров, 8 крючков внимания, неприкосновенность шапки (`[389]`/`[391] VIP` + `[354] bg`), полный каталог антипаттернов и **10-пунктовый арт-директорский фильтр приёмки** (качество, гамма, композиция, целостность, актуальность).
+- `references/cover-archetypes-cookbook.md` — каталог **11 готовых однокомандных шаблонов** (`01_torn_parchment` … `11_speech_hero`) с движком рисованных ассетов Blizzard (`frame-kit`), цельнометаллическими митрированными рамками `2×`, лентами `RewardBanners` и широкими баблами `Speech_Bubbles_*` + разбор технических ловушек.
+- `templates/01_*.template.json` … `11_*.template.json` — готовые JSON-заготовки всех 11 шаблонов с chrome-пресетами (`battlegrounds` / `vip-battlegrounds` / `standard-neutral`, значки классов, лианы Вольного) и оригинальной гаммой (`shadow_opacity: 0.08`).
+- `scripts/cover_templates.py` — однокомандный сборщик всех 11 шаблонов (`list`, `init <template> --out spec.json`, `build spec.json --out-dir out/ --upscale auto`), автоматически подрезающий белые поля артов, апскейлящий редкие `< 920 px` арты через живописный `4x_NMKD-Superscale-SP_178000_G`, собирающий `2×` митрированные рамки/ленты/баблы и запускающий PhotoCraft + `cover_qc.py`.
 - `references/black-empire-template.md` — полная карта 309 слоёв `Black_Empire_shablon.psd` и переключатели рубрик/классов/режимов.
 - `references/extract-hs-client-assets.md` — работа с локальным клиентом Hearthstone через `Manacost-Labs/extract-hs`: карта бандлов, автоопределение Unity, умный `alpha_mode`, сплит-атласы `RGB+Mask` и официальные кириллические шрифты.
-- `references/photocraft-masks-and-cutouts.md` — проверенные команды PhotoCraft v0.23.1: маски, вырезка персонажей, очистка сложных фонов, бесшовный 3D-выход за рамку, экспорт без XMP-раздувания.
-- `references/asset-and-screenshot-sourcing.md` — иерархия источников от живого клиента Hearthstone (Уровень 0) до `hearthstone.wiki.gg`, `art.hearthstonejson.com`, Blizzard Press и ArtStation.
-- `scripts/hs_client_assets.py` — поиск клиента Hearthstone и `extract-hs`, поиск по `index.db` / `index.csv`, извлечение текстур/спрайтов с умной альфой, выгрузка кириллических шрифтов и сборка сплит-масок (`split-mask`).
-- `scripts/photocraft_bridge.py` — поиск `photocraft-cli`, инспекция слоёв PSD/PCRAFT, конвейерная вырезка (`cutout`) и сборка обложек по JSON-рецепту (`compose`).
-- `scripts/asset_finder.py` — поиск карт Hearthstone (`ruRU`/`enUS`), скачивание фулл-артов с автообрезкой белых рамок (`fetch-art`) и безопасный кроп игровых скриншотов (`crop-board`).
-- `scripts/cover_qc.py` — детерминированный контроль качества готовой обложки (`1176×597`, вес, отсутствие XMP-мусора, цветовой клэш, насыщенность, превью-лента).
+- `references/photocraft-masks-and-cutouts.md` — проверенные команды PhotoCraft v0.23.1: правило `painterly`-first vs студийная вырезка, чистка остатков фона, 3D pop-out без швов и экспорт JPEG `4:4:4` без XMP.
+- `references/asset-and-screenshot-sourcing.md` — иерархия источников (Уровень 0 клиент → `hearthstone.wiki.gg` с `compute_art_similarity` и реестром водяных знаков → рендеры карт → Blizzard Press / ArtStation).
+- `scripts/hs_client_assets.py` — поиск клиента Hearthstone и `extract-hs`, поиск по `index.db` / `index.csv`, извлечение текстур/спрайтов с умной альфой, выгрузка шрифтов и `split-mask`.
+- `scripts/photocraft_bridge.py` — поиск `photocraft-cli`, инспекция слоёв PSD/PCRAFT, `validate_recipe` (запрет `blendMode`), `4x_NMKD-Superscale-SP_178000_G` апскейл, экспорт JPEG `4:4:4` (`subsampling=0`, `0 B` XMP) и конвейерная сборка (`compose`).
+- `scripts/asset_finder.py` — поиск карт Hearthstone с фильтром живого пула БГ (`--bg-pool-only`, `--race`), скачивание HD фулл-артов с визуальной верификацией `compute_art_similarity` (`fetch-art`) и кроп скриншотов (`crop-board`).
+- `scripts/cover_qc.py` — детерминированный гейт качества, оригинальной гаммы, резкости и композиции (`1176×597`, `0 B` XMP, `4:4:4` chroma, `sharpness_score`, `dead_space_ratio`, `gamma_audit` против исходников, `Screen`-VFX и целостность шапки в `.pcraft`, реестр водяных знаков/двойных рамок/старых сезонов в `--spec`, 3-панельный `cover_qc_preview.jpg`).
 
 ## Быстрый старт
 
@@ -36,16 +36,14 @@ python psd/scripts/hs_client_assets.py find-game
 python psd/scripts/hs_client_assets.py find-extractor
 
 # 2. Найти и выгрузить живые ассеты и шрифты прямо из клиента Hearthstone
-python psd/scripts/hs_client_assets.py search --query "BaconLobby|Talking_Heads|ChapterArt" --min-size 512
-python psd/scripts/hs_client_assets.py extract --bundle "initial_base_global-8411aad9-texture-36.unity3d" --match "Talking_Heads|ChapterArt" --out-dir build/cover-work/client --contact-sheet build/cover-work/client_sheet.jpg
+python psd/scripts/hs_client_assets.py search --query "BaconLobby|Talking_Heads|RewardBanners|Speech_Bubbles" --min-size 512
 python psd/scripts/hs_client_assets.py extract-fonts --out-dir build/cover-work/fonts
 
-# 3. Быстро собрать обложку из одного из 9 сохранённых шаблонов в 1 команду:
+# 3. Собрать обложку по одному из 11 шаблонов в 1 команду (с автопроверкой cover_qc.py!):
 python psd/scripts/cover_templates.py list
-python psd/scripts/cover_templates.py init diagonal-clash --out build/cover-work/spec.json
+python psd/scripts/cover_templates.py init speech-hero --out build/cover-work/spec.json
 python psd/scripts/cover_templates.py build build/cover-work/spec.json --out-dir out/cover-demo --master-psd path/to/Black_Empire_shablon.psd
 
-# Или собрать кастомный рецепт поверх Black_Empire_shablon.psd (сохраняя фирменную шапку и [354] bg!) и проверить качество:
-python psd/scripts/photocraft_bridge.py compose recipe.json --out-pcraft out/cover.pcraft --out-png out/cover.png --out-jpg out/cover.jpg
-python psd/scripts/cover_qc.py out/cover.jpg --genre battlegrounds --contact-preview out/cover_qc_preview.jpg
+# 4. Ручной запуск полного аудита (качество + гамма + композиция + 3-панельный превью-лист):
+python psd/scripts/cover_qc.py out/cover.jpg --genre battlegrounds --pcraft out/cover.pcraft --spec build/cover-work/spec.json --contact-preview out/cover_qc_preview.jpg
 ```

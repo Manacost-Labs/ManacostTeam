@@ -301,25 +301,91 @@ class PSDTeamCoverQCTests(unittest.TestCase):
     def test_cover_qc_visual_telemetry_detects_warm_vs_cool_clash(self):
         try:
             from PIL import Image
-            import numpy as np  # noqa: F401
+            import numpy as np
         except ImportError:
             self.skipTest("Pillow/numpy not installed")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            im = Image.new("RGB", (1176, 597))
-            # Left half cold blue-purple, right half warm bright orange-gold
-            for y in range(597):
-                for x in range(1176):
-                    im.putpixel((x, y), (40, 60, 220) if x < 588 else (245, 145, 25))
+            # Detailed textured warm-vs-cool composition (left cold blue-purple, right warm orange-gold, crisp 4:4:4)
+            yy, xx = np.mgrid[0:597, 0:1176]
+            stripe = (((xx // 14) + (yy // 14)) % 2).astype(np.uint8)
+            arr = np.zeros((597, 1176, 3), dtype=np.uint8)
+            left_m = xx < 588
+            arr[left_m & (stripe == 0)] = (34, 52, 224)
+            arr[left_m & (stripe == 1)] = (66, 132, 248)
+            arr[(~left_m) & (stripe == 0)] = (242, 138, 22)
+            arr[(~left_m) & (stripe == 1)] = (255, 206, 58)
+            im = Image.fromarray(arr, mode="RGB")
             img_path = root / "clash.jpg"
-            im.save(img_path, quality=92)
+            im.save(img_path, quality=95, subsampling=0)
             preview_path = root / "preview.jpg"
             res = cover_qc.inspect_cover(img_path, genre="deck_guide")
-            self.assertEqual(res["status"], "PASS")
+            self.assertEqual(res["status"], "PASS", res["issues"])
+            self.assertEqual(res["subsampling"], "4:4:4")
             self.assertIsNotNone(res["telemetry"])
             self.assertGreater(res["telemetry"]["warm_cool_clash"], 0.5)
+            self.assertGreater(res["telemetry"]["sharpness_score"], 4.5)
+            self.assertEqual(res["telemetry"]["dead_space_ratio"], 0.0)
             cover_qc.save_contact_preview(img_path, preview_path)
             self.assertTrue(preview_path.is_file())
+
+    def test_cover_qc_audits_gamma_chroma_void_watermarks_double_frame_and_stale_season(self):
+        try:
+            from PIL import Image
+            import numpy as np
+        except ImportError:
+            self.skipTest("Pillow/numpy not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Flat blurry 4:2:0 cover triggers chroma_subsampling_420, blurry_cover_detail, excessive_empty_void
+            flat = Image.new("RGB", (1176, 597), (140, 142, 146))
+            flat_jpg = root / "flat_420.jpg"
+            flat.save(flat_jpg, quality=85, subsampling=2)
+            res_flat = cover_qc.inspect_cover(flat_jpg, genre="battlegrounds")
+            codes_flat = {i["code"] for i in res_flat["issues"]}
+            self.assertIn("chroma_subsampling_420", codes_flat)
+            self.assertIn("blurry_cover_detail", codes_flat)
+            self.assertIn("excessive_empty_void", codes_flat)
+
+            # 2. Vivid high-contrast HD sources (>=1600px) vs milky washed-out cover + bad spec options
+            yy, xx = np.mgrid[0:1600, 0:1600]
+            src_arr = np.zeros((1600, 1600, 3), dtype=np.uint8)
+            src_arr[(yy // 40) % 2 == 0] = (10, 8, 14)
+            src_arr[(yy // 40) % 2 == 1] = (240, 110, 18)
+            vivid_src = root / "02_dragons_persistent_poet_BG29_813.jpg"
+            Image.fromarray(src_arr, mode="RGB").save(vivid_src, quality=95, subsampling=0)
+            stale_src = root / "BaconLobby_Keyart_Duos_4K.png"
+            Image.fromarray(src_arr[:1200, :1200], mode="RGB").save(stale_src)
+            low_src = root / "low_card.png"
+            Image.fromarray(src_arr[:512, :512], mode="RGB").save(low_src)
+
+            milky_cover = root / "milky.jpg"
+            Image.new("RGB", (1176, 597), (128, 126, 130)).save(milky_cover, quality=95, subsampling=0)
+            bad_spec = root / "bad.json"
+            bad_spec.write_text(
+                json.dumps(
+                    {
+                        "chrome": {"mode": "battlegrounds", "shadow_opacity": 0.35},
+                        "slots": {
+                            "center": {"path": str(vivid_src), "contrast": 1.25},
+                            "left": {"path": str(stale_src)},
+                            "right": {"path": str(low_src)},
+                        },
+                        "options": {"gold_frame": True, "upscale": "off"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res_spec = cover_qc.inspect_cover(milky_cover, genre="battlegrounds", spec_path=bad_spec)
+            codes_spec = {i["code"] for i in res_spec["issues"]}
+            self.assertIn("heavy_bottom_veil", codes_spec)
+            self.assertIn("double_inner_frame", codes_spec)
+            self.assertIn("gamma_override_tamper", codes_spec)
+            self.assertIn("potential_watermark_uncropped", codes_spec)
+            self.assertIn("stale_season_keyart", codes_spec)
+            self.assertIn("mixed_res_blur_contrast", codes_spec)
+            self.assertIn("milky_veil_detected", codes_spec)
+            self.assertIn("gamma_saturation_drop", codes_spec)
 
     def test_psd_docs_enforce_battlegrounds_terminology(self):
         banned = ("племена", "племен ", "племён", "лавка", "лавку")
