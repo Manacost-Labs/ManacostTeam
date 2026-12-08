@@ -2,7 +2,7 @@
 
 Нужны Git и Python 3.11+. Для серверного запуска также нужны Docker и Compose v2.
 Один checkout служит источником установки; установщик не скачивает зависимости
-(только архивы навыков из GitHub Releases) и не меняет глобальные настройки агента. Выпуск навыков — 1.6.0.
+(только архивы навыков из GitHub Releases) и не меняет глобальные настройки агента.
 
 ```bash
 git clone https://github.com/Manacost-Labs/ManacostTeam.git
@@ -11,9 +11,16 @@ cd ManacostTeam
 
 ## ИИ-агенты
 
-Установить редактуру и перевод в **другой проект**, например `~/articles`:
+Установщик использует `release_version` **текущего checkout** из
+[реестра Teams](../teams/registry.json). Для установки из `main` сначала
+соберите локальные архивы. Если нужна именно опубликованная версия,
+возьмите соответствующий тег из [GitHub Releases](https://github.com/Manacost-Labs/ManacostTeam/releases)
+в отдельном checkout. Установщик не подменяет версию из реестра более старым архивом.
+
+Пример установки редактуры и перевода из `main` в **другой проект**:
 
 ```bash
+python3 tools/build_team_skills.py
 python3 tools/install.py agent --client codex --directory ~/articles --game deadlock
 ```
 
@@ -23,6 +30,8 @@ python3 tools/install.py agent --client codex --directory ~/articles --game dead
 ZIP берутся из локальной сборки `build/team-skills/<версия>/`, иначе скачиваются
 из GitHub Release `v<версия>`. Без сети скачайте ассеты релиза в каталог и
 укажите `--archives DIR`; если ассет недоступен, установщик останавливается до записи.
+Чтобы проверить установленную версию, смотрите `.manacost/install.json`
+в каталоге назначения и фактически вызываемый файл навыка.
 В этом репозитории уже есть entrypoints; не устанавливайте поверх них.
 
 Для Claude Code замените `--client codex` на `--client claude` — навыки попадут
