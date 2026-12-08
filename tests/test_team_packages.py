@@ -1006,7 +1006,7 @@ with tempfile.TemporaryDirectory() as temporary:
         self.assertEqual(qc_data["status"], "PASS")
         self.assertEqual((qc_data["width"], qc_data["height"]), (1176, 597))
 
-        # 4. cover_templates.py list & init under python -S (all 11 templates bundled in ZIP)
+        # 4. cover_templates.py list & init under python -S (all 12 templates bundled in ZIP)
         tpl_list_proc = subprocess.run(
             [sys.executable, "-S", str(skill / "scripts/cover_templates.py"), "list"],
             cwd=skill,
@@ -1019,7 +1019,7 @@ with tempfile.TemporaryDirectory() as temporary:
         )
         self.assertEqual(tpl_list_proc.returncode, 0, tpl_list_proc.stdout + tpl_list_proc.stderr)
         tpl_data = json.loads(tpl_list_proc.stdout)
-        self.assertEqual(tpl_data["count"], 11)
+        self.assertEqual(tpl_data["count"], 12)
         self.assertTrue(all(item["exists"] for item in tpl_data["templates"]))
 
         copied_spec = self.root / "starter-clash.json"

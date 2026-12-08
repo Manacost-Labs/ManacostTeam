@@ -1,0 +1,41 @@
+{
+  "template_type": "anchor-chains",
+  "slug": "cover_anchor_chains",
+  "title": "Криволинейные якорные цепи / S-дуги (3 полноростовых героя)",
+  "genre": "deck_guide",
+  "master_psd": "C:\\Users\\zulut\\Downloads\\Telegram Desktop\\Black_Empire_shablon.psd",
+  "chrome": {
+    "class": "warrior",
+    "vip": false,
+    "wild": false,
+    "shadow_opacity": 0.08
+  },
+  "slots": {
+    "center": {
+      "path": "PATH_TO_CENTER_FLAGSHIP_ART.jpg",
+      "headroom_ratio": 0.12,
+      "ax": 0.5,
+      "ay": 0.0
+    },
+    "left": {
+      "path": "PATH_TO_LEFT_FULL_HEIGHT_HERO.jpg",
+      "crop_bottom": 0.0,
+      "ax": 0.5,
+      "ay": 0.14
+    },
+    "right": {
+      "path": "PATH_TO_RIGHT_FULL_HEIGHT_HERO.jpg",
+      "ax": 0.5,
+      "ay": 0.35
+    }
+  },
+  "options": {
+    "left_rim_color": "#38bdf8",
+    "center_rim_color": "#fb923c",
+    "right_rim_color": "#ffa538",
+    "ribbon_width": 31,
+    "trench_width": 24,
+    "sparks": true,
+    "sparks_opacity": 0.8
+  }
+}

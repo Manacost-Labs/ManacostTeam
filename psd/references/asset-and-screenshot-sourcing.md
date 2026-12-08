@@ -14,18 +14,24 @@
 
 ### Уровень 1 — Полноразмерный фулл-арт и киарт сезона (`hearthstone.wiki.gg`, `1500–4096 px`)
 - **Когда использовать:** если клиента нет под рукой или нужен 1500–4000 px фулл-арт конкретного персонажа (например, `File:Champion_of_Storms_(Forged)_full.jpg` `4000×5333` для актуального `Air Revenant`).
-- **Обязательная проверка живого пула Полей сражений (до выбора карт!):**
-  1. Никогда не бери выбывшие/ротированные карты прошлых сезонов ради высокого разрешения. Сначала отфильтруй живой пул и актуальные композиции патча:
+- **Обязательная проверка актуальности колоды / пула (до выбора карт!):**
+  1. **Для Стандарта и Вольного:** расшифруй актуальный дек-код колоды одной командой:
+     `python scripts/asset_finder.py decode-deck "<AAEC...>"`
+     (выдаёт формат, героя и все карты с `id`, русским/английским названием, редкостью, сетом и URL артов). Подбирай 3–5 ключевых карт **одной современной художественной эпохи** — не смешивай старый комиксный контур 2013 года (`Southsea Captain` с подписью `STEACY`) рядом с современной живописью 2025–2026 годов!
+  2. **Для Полей сражений:** никогда не бери выбывшие/ротированные карты прошлых сезонов ради высокого разрешения. Сначала отфильтруй живой пул и актуальные композиции патча:
      `python scripts/asset_finder.py search "*" --bg-pool-only --race ABERRATION --limit 20`
      и `community_sources.py stats-bundle --mode battlegrounds`.
-  2. Затем скачивай фулл-арт через `python scripts/asset_finder.py fetch-art <CARD_ID> --en-name "<English Name>" --out-dir work/` — скрипт сам обходит страницы `Battlegrounds/<Card>` + `<Card>` (`prop=images`), находит переиспользованные студийные арты (`4000×5333`) и **автоматически верифицирует каждого кандидата через `compute_art_similarity` против эталона `512x/<CARD_ID>.jpg`**, отсекая чужие карты с похожим именем (как `Eliza Goreblade` вместо `Dread Admiral Eliza` или повара вместо Тетиса).
-  3. **Реестр водяных знаков художников (обязательный кроп `crop_bottom`/`crop_right`!):**
+  3. Затем скачивай фулл-арт через `python scripts/asset_finder.py fetch-art <CARD_ID> --en-name "<English Name>" --out-dir work/ --trim-letterbox` — скрипт сам обходит страницы `Battlegrounds/<Card>` + `<Card>` (`prop=images`), находит переиспользованные студийные арты (`4000×5333`) и **автоматически верифицирует каждого кандидата через `compute_art_similarity` против эталона `512x/<CARD_ID>.jpg`**, отсекая чужие карты с похожим именем (как `Eliza Goreblade` вместо `Dread Admiral Eliza`, `Cannonmaster Smythe` вместо `Cannonmaster` или повара вместо Тетиса).
+  4. **Реестр водяных знаков художников + пиксельный детектор (`possible_corner_signature`):**
      - `Persistent Poet`, `Catacomb Crasher`, `Goldrinn` — крупная надпись `ALEXHORLEYART.COM` внизу (`crop_bottom: 0.14`) и подпись `HORLEY` в правом верхнем углу (`crop_right: 0.08–0.14`);
      - `C'Thun` (`11_hero_cthun.jpg`) — подпись `HORLEY` в правом нижнем углу (`crop_bottom: 0.08`);
      - `Wintergrasp Ghoul` — логотип `HIVE` внизу (`crop_bottom: 0.12`);
      - `The Shadow of Doubt` (`BG36_109`) — строка `CAROLINE GARIBA / ©BLIZZARD ENTERTAINMENT` внизу (`crop_bottom: 0.05`);
-     - Классический `Bartender Bob` (`11_hero_bartender_bob_classic.jpg`) — подпись `DAN SCOTT` внизу справа (`crop_bottom: 0.06`).
-     Автопроверка `cover_qc.py --spec` дополнительно выдаёт `potential_watermark_uncropped`, если карта из списка попала в спеку без `crop_bottom`.
+     - Классический `Bartender Bob` (`11_hero_bartender_bob_classic.jpg`) — подпись `DAN SCOTT` внизу справа (`crop_bottom: 0.06`);
+     - `Cannonmaster` (`CAP_107`) — монограмма художника в правом нижнем углу (`crop_bottom: 0.09`);
+     - `Sky Raider` (`CORE_DRG_024`) — подпись `Ivan Fomin` слева внизу и логотип *Descent of Dragons* справа внизу (`crop_bottom: 0.22` или замена картой без логотипов);
+     - `Southsea Captain` (`CORE_NEW1_027`) — подпись `STEACY` справа внизу.
+     Автопроверка `cover_qc.py --spec` проверяет и реестр (`potential_watermark_uncropped`), и реальные пиксели нижних углов каждого исходника (`possible_corner_signature`).
   4. **Апскейл редких `< 920 px` исходников:** если студийного HD-арта нет ни в клиенте, ни на Wiki, используй строго живописную NCNN-модель **`4x_NMKD-Superscale-SP_178000_G`** (`photocraft_bridge.py upscale --model auto`), сохраняющую фактуру мазка кисти без «пластикового» замыливания `realesrgan-x4plus`.
   5. **Техническая тонкость:** отправляй на `hearthstone.wiki.gg` описательный заголовок `User-Agent: ManacostPSDTeam/1.0` и соблюдай паузу `~0.2s` при пакетных запросах, чтобы не ловить `HTTP 429`.
 
