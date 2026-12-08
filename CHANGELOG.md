@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [1.20.49] — 2026-12-08
+
+- `psd`: добавлена предполётная проверка спеки обложки `cover_templates.py check <spec> [--strict]` (`psd-team` `1.8.0`). За секунды и без PhotoCraft она находит незаполненные `PATH_TO_*`/`OPTIONAL_*` и отсутствующие файлы, пропущенные обязательные слоты, опечатки и устаревшие имена опций и слотов, которые сборка раньше молча игнорировала (`bokeh_count`, `breach_color`), неизвестные класс, режим и ключи шапки, предсказывает видимость шапки по слоям (`[354]` корона БГ на гайде по колоде, отсутствие `[389]`/`[391]`), проверяет тень `[283]` по Закону нулевой вуали и добавляет аудит исходников `cover_qc.inspect_spec_sources`. `build` запускает проверку перед подготовкой слоёв и останавливается на любом `fail` (`--skip-check` отключает). Добавлены тесты в `tests/test_psd_team.py`, обновлены `teams/psd-team/SKILL.md`, `psd/README.md` и `psd/templates/TEMPLATES_CATALOG.md`. Подготовлены пакеты 1.20.49: psd-team 1.8.0.
+
 ## [1.20.48] — 2026-12-08
 
 - `psd`: приведены к единому стандарту `1.7.1` все 12 сохранённых стартовых шаблонов в `psd/templates/` (`01`…`12`): снижен `chrome.shadow_opacity` с `0.22` до `0.08` в `01`, `02`, `03`, `05`, `08`, `09`, исправлены устаревшие имена опций (`bokeh_count` → `motes` в `01`, `seam_color/left_color/right_color` → `slash_color/left_seam_color/right_seam_color` в `02`, `breach_color/left_color/right_color` → `breach_glow_color/left_seam_color/right_seam_color` в `03`), добавлена сводная шпаргалка быстрого воссоздания всех 12 шаблонов `psd/templates/TEMPLATES_CATALOG.md` и регрессионный тест инвариантов всех 12 заготовок в `tests/test_psd_team.py`. Подготовлены пакеты 1.20.48: psd-team 1.7.1.

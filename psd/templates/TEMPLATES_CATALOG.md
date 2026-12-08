@@ -7,6 +7,8 @@
 python scripts/cover_templates.py init <template_id> --out work/spec.json
 
 # 2. Заполнить пути к HD-артам (и при необходимости chrome.class / vip / wild / headroom_ratio)
+#    и проверить спеку за секунды: опечатки опций/слотов, пустые OPTIONAL_*, шапка, разрешение артов
+python scripts/cover_templates.py check work/spec.json
 # 3. Собрать JPG (4:4:4, 0 B XMP), PNG, .pcraft, .psd + авто-аудит cover_qc.py и 3-панельный превью-лист
 python scripts/cover_templates.py build work/spec.json --out-dir out/my-cover --master-psd path/to/Black_Empire_shablon.psd
 ```
