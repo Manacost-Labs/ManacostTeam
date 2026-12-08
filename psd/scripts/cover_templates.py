@@ -27,6 +27,7 @@ import hashlib
 import json
 import math
 import random
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -3902,6 +3903,149 @@ def prepare_template_recipe(
     return recipe
 
 
+# ==============================================================================
+# PREFLIGHT: fast spec lint before the slow PhotoCraft build
+# ==============================================================================
+KNOWN_GENRES = ("general", "deck_guide", "battlegrounds", "meta_report", "deck_collection", "patch_balance", "brawl")
+KNOWN_CHROME_KEYS = frozenset(
+    {"mode", "class", "hero_class", "vip", "wild", "hide", "show", "dk_rune", "class_layer", "flag_layer", "shadow_opacity"}
+)
+# Options consumed outside the per-template builders (upscale context, frame kit resolver).
+GLOBAL_OPTION_KEYS = frozenset({"upscale", "upscale_min_side", "upscale_model", "upscale_scale", "use_frame_kit", "frame_kit"})
+ZERO_VEIL_SHADOW_MAX = 0.08
+_OPT_READ_RE = re.compile(r'opts\.get\(\s*"([a-z0-9_]+)"|opts\[\s*"([a-z0-9_]+)"\s*\]')
+_STR_LITERAL_RE = re.compile(r'"([a-z0-9_]+)"')
+
+
+def _builder_source(tid: str) -> str:
+    import inspect
+
+    try:
+        return inspect.getsource(BUILDERS[tid])
+    except (OSError, TypeError):
+        return ""
+
+
+def _allowed_option_keys(tid: str) -> set[str]:
+    return {a or b for a, b in _OPT_READ_RE.findall(_builder_source(tid))} | set(GLOBAL_OPTION_KEYS)
+
+
+def _allowed_slot_keys(tid: str) -> tuple[set[str], set[str]]:
+    """Return (required, allowed) slot keys: catalog slots plus any literal key the builder can read."""
+    catalog = TEMPLATE_CATALOG[tid]["slots"]
+    required = {s.split()[0] for s in catalog if "(opt)" not in s}
+    allowed = {s.split()[0] for s in catalog} | set(_STR_LITERAL_RE.findall(_builder_source(tid)))
+    return required, allowed
+
+
+def _issue(severity: str, code: str, message: str) -> dict[str, str]:
+    return {"severity": severity, "code": code, "message": message}
+
+
+def preflight_spec(spec: dict[str, Any], base_dir: Path) -> list[dict[str, str]]:
+    """Catch spec mistakes that the build would crash on, silently ignore, or only flag after PhotoCraft."""
+    issues: list[dict[str, str]] = []
+    tid = spec.get("template_type")
+    if tid not in BUILDERS:
+        return [_issue("fail", "unknown_template_type", f"template_type={tid!r}; expected one of {sorted(BUILDERS)}")]
+
+    genre = spec.get("genre", "battlegrounds")
+    if genre not in KNOWN_GENRES:
+        issues.append(_issue("warn", "unknown_genre", f"genre={genre!r}; cover_qc expects one of {list(KNOWN_GENRES)}"))
+
+    # Slots: required present, no typos, real files instead of starter placeholders
+    slots = spec.get("slots") or {}
+    required, allowed = _allowed_slot_keys(tid)
+    for key in sorted(required - {k for k, v in slots.items() if v}):
+        issues.append(_issue("fail", "missing_required_slot", f"Slot {key!r} is required by {tid}"))
+    for key, raw in slots.items():
+        if key not in allowed:
+            issues.append(_issue("warn", "unknown_slot_key", f"Slot {key!r} is not read by {tid} and will be ignored"))
+        if not raw:
+            continue
+        try:
+            cfg = _slot_cfg(raw)
+        except ValueError as exc:
+            issues.append(_issue("fail", "invalid_slot", str(exc)))
+            continue
+        p_str = str(cfg.get("path") or "")
+        if not p_str:
+            issues.append(_issue("fail", "missing_slot_path", f"Slot {key!r} has no path"))
+        elif "PATH_TO_" in p_str:
+            issues.append(_issue("fail", "placeholder_path", f"Slot {key!r} still has starter placeholder {p_str!r}"))
+        elif Path(p_str).name.startswith("OPTIONAL_"):
+            issues.append(_issue("fail", "placeholder_path", f"Optional slot {key!r} still has placeholder {p_str!r}; fill it or delete the slot"))
+        elif not _resolve_path(p_str, base_dir).is_file():
+            issues.append(_issue("fail", "missing_source_file", f"Slot {key!r} file not found: {p_str}"))
+
+    # Options: typos are silently ignored by builders (e.g. bokeh_count instead of motes)
+    opts = spec.get("options") or {}
+    unknown_opts = sorted(set(opts) - _allowed_option_keys(tid))
+    if unknown_opts:
+        issues.append(_issue("fail", "unknown_option_key", f"Options not read by {tid} (typo or stale name): {unknown_opts}"))
+
+    # Chrome: predict the header that PhotoCraft will show
+    chrome = spec.get("chrome") or {}
+    unknown_chrome = sorted(set(chrome) - KNOWN_CHROME_KEYS)
+    if unknown_chrome:
+        issues.append(_issue("fail", "unknown_chrome_key", f"Chrome keys not supported: {unknown_chrome}"))
+    if "mode" in chrome and chrome["mode"] not in CHROME_PRESETS:
+        issues.append(
+            _issue("fail", "unknown_chrome_mode", f"chrome.mode={chrome['mode']!r} silently falls back to battlegrounds; use {sorted(CHROME_PRESETS)}")
+        )
+    try:
+        steps = _chrome_steps(spec)
+    except ValueError as exc:
+        issues.append(_issue("fail", "unknown_chrome_class", str(exc)))
+        steps = []
+    if steps:
+        visible = set(steps[1]["params"]["layers"])
+        shadow = float(steps[2]["params"]["opacity"])
+        if not visible & {389, 391}:
+            issues.append(_issue("fail", "predicted_missing_brand_header", "Neither [389] MANACOST nor [391] VIP will be visible"))
+        if genre == "battlegrounds" and 354 not in visible:
+            issues.append(_issue("fail", "predicted_missing_bg_crown", "Battlegrounds cover will miss the [354] bg crown; use chrome.mode battlegrounds/vip-battlegrounds"))
+        if genre == "deck_guide" and 354 in visible:
+            issues.append(_issue("fail", "predicted_bg_crown_on_ladder", "deck_guide cover will show the [354] BG crown; set chrome.class to the deck class"))
+        if shadow > ZERO_VEIL_SHADOW_MAX + 1e-6:
+            issues.append(_issue("warn", "zero_veil_shadow", f"[283] shadow opacity {shadow} > {ZERO_VEIL_SHADOW_MAX} (Zero-Veil law)"))
+
+    master = spec.get("master_psd")
+    if master and not Path(master).is_file():
+        issues.append(_issue("warn", "master_psd_missing", f"master_psd not found: {master}; pass --master-psd to build"))
+    return issues
+
+
+def run_preflight(spec_path: Path) -> dict[str, Any]:
+    spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
+    issues = preflight_spec(spec, spec_path.parent)
+    source_audit = None
+    if not any(i["code"] == "unknown_template_type" for i in issues):
+        import cover_qc  # same folder; sources audit: resolution, watermarks, stale keyart, gamma tamper
+
+        source_audit, src_issues = cover_qc.inspect_spec_sources(spec_path)
+        issues.extend(src_issues)
+    fails = sum(1 for i in issues if i["severity"] == "fail")
+    warns = sum(1 for i in issues if i["severity"] == "warn")
+    return {
+        "ok": fails == 0,
+        "spec": str(spec_path),
+        "template_type": spec.get("template_type"),
+        "fail_count": fails,
+        "warn_count": warns,
+        "issues": issues,
+        "source_audit": source_audit,
+    }
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    report = run_preflight(Path(args.spec).resolve())
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if not report["ok"] or (args.strict and report["warn_count"]):
+        return 1
+    return 0
+
+
 def cmd_list(_args: argparse.Namespace) -> int:
     tdir = find_templates_dir()
     rows = []
@@ -3933,6 +4077,11 @@ def cmd_build(args: argparse.Namespace) -> int:
     spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
     if args.master_psd:
         spec["master_psd"] = args.master_psd
+    if not args.skip_check:
+        pre = [i for i in preflight_spec(spec, spec_path.parent) if i["severity"] == "fail"]
+        if pre:
+            print(json.dumps({"ok": False, "stage": "preflight", "issues": pre}, ensure_ascii=False, indent=2), file=sys.stderr)
+            return 1
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     work_dir = out_dir / "_layers"
@@ -4059,7 +4208,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("--no-psd", action="store_true", help="Skip large .psd export (keeps .pcraft, .png, .jpg)")
     p_build.add_argument("--no-qc", action="store_true", help="Skip cover_qc.py step")
     p_build.add_argument("--dry-run", action="store_true", help="Prepare layers & validate recipe without running PhotoCraft")
+    p_build.add_argument("--skip-check", action="store_true", help="Skip the preflight spec lint (not recommended)")
     p_build.set_defaults(func=cmd_build)
+
+    p_check = sub.add_parser("check", help="Fast preflight lint of a filled spec (slots, files, option typos, predicted header, source art) without PhotoCraft")
+    p_check.add_argument("spec", help="Filled template JSON spec path")
+    p_check.add_argument("--strict", action="store_true", help="Exit 1 on warnings too")
+    p_check.set_defaults(func=cmd_check)
     return p
 
 

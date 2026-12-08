@@ -17,7 +17,7 @@
 - `references/cover-art-direction.md` — визуальная система прайма Манакоста: 6 жанров, 8 крючков внимания, неприкосновенность шапки (`[389]`/`[391] VIP` + `[354] bg`), полный каталог антипаттернов и **10-пунктовый арт-директорский фильтр приёмки** (качество, гамма, композиция, целостность, актуальность).
 - `references/cover-archetypes-cookbook.md` — каталог **12 готовых однокомандных шаблонов** (`01_torn_parchment` … `12_anchor_chains`) с движком рисованных ассетов Blizzard (`frame-kit`), `2×` митрированными рамками, криволинейными цепями/лентами (`_render_curved_ribbon`), мягкими `Screen`-углями (`_render_soft_embers`), лентами `RewardBanners`, широкими баблами `Speech_Bubbles_*` и автодостройкой неба (`headroom_ratio`).
 - `templates/01_*.template.json` … `12_*.template.json` — готовые JSON-заготовки всех 12 шаблонов с декларативными chrome-пресетами (`battlegrounds`, `vip-battlegrounds`, `standard-neutral`, либо `"class": "<любой из 11 классов>"` + `"vip"` + `"wild"`) и оригинальной гаммой (`shadow_opacity: 0.08`).
-- `scripts/cover_templates.py` — однокомандный сборщик всех 12 шаблонов (`list`, `init <template> --out spec.json`, `build spec.json --out-dir out/ --upscale auto`), автоматически подрезающий белые поля артов, достраивающий небо (`headroom_ratio`/`headroom_px`), центрирующий орнаменты с обрезкой альфа-пыли, апскейлящий редкие `< 920 px` арты через живописный `4x_NMKD-Superscale-SP_178000_G` и запускающий PhotoCraft + `cover_qc.py`.
+- `scripts/cover_templates.py` — однокомандный сборщик всех 12 шаблонов (`list`, `init <template> --out spec.json`, `check spec.json` — предполётная проверка спеки без PhotoCraft, `build spec.json --out-dir out/ --upscale auto`), автоматически подрезающий белые поля артов, достраивающий небо (`headroom_ratio`/`headroom_px`), центрирующий орнаменты с обрезкой альфа-пыли, апскейлящий редкие `< 920 px` арты через живописный `4x_NMKD-Superscale-SP_178000_G` и запускающий PhotoCraft + `cover_qc.py`.
 - `references/black-empire-template.md` — полная карта 309 слоёв `Black_Empire_shablon.psd` и переключатели рубрик/классов/режимов.
 - `references/extract-hs-client-assets.md` — работа с локальным клиентом Hearthstone через `Manacost-Labs/extract-hs`: карта бандлов, автоопределение Unity, умный `alpha_mode`, сплит-атласы `RGB+Mask` и официальные кириллические шрифты.
 - `references/photocraft-masks-and-cutouts.md` — проверенные команды PhotoCraft v0.23.1: правило `painterly`-first vs студийная вырезка, чистка остатков фона, 3D pop-out без швов и экспорт JPEG `4:4:4` без XMP.
@@ -43,6 +43,7 @@ python psd/scripts/hs_client_assets.py extract-fonts --out-dir build/cover-work/
 python psd/scripts/asset_finder.py decode-deck "AAEC..."
 python psd/scripts/cover_templates.py list
 python psd/scripts/cover_templates.py init anchor-chains --out build/cover-work/spec.json
+python psd/scripts/cover_templates.py check build/cover-work/spec.json
 python psd/scripts/cover_templates.py build build/cover-work/spec.json --out-dir out/cover-demo --master-psd path/to/Black_Empire_shablon.psd
 
 # 4. Ручной запуск полного аудита (качество + гамма + композиция + 3-панельный превью-лист):

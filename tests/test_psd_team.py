@@ -948,5 +948,81 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
             self.assertEqual(dead_keys, set(), f"{info['file']} has unused/typo option keys: {dead_keys}")
 
 
+class PSDPreflightTests(unittest.TestCase):
+    def _write_spec(self, tmp: Path, spec: dict) -> Path:
+        from PIL import Image
+
+        for name in ("c.png", "l.png", "r.png"):
+            Image.new("RGB", (1200, 1200), (40, 60, 90)).save(tmp / name)
+        spec_path = tmp / "spec.json"
+        spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        return spec_path
+
+    def _base_spec(self) -> dict:
+        return {
+            "template_type": "anchor-chains",
+            "genre": "deck_guide",
+            "chrome": {"class": "warrior", "vip": False, "wild": False, "shadow_opacity": 0.08},
+            "slots": {"center": {"path": "c.png"}, "left": "l.png", "right": "r.png"},
+            "options": {"ribbon_width": 31, "sparks": True},
+        }
+
+    def test_starter_templates_only_fail_on_placeholders(self):
+        tdir = cover_templates.find_templates_dir()
+        for info in cover_templates.TEMPLATE_CATALOG.values():
+            spec = json.loads((tdir / info["file"]).read_text(encoding="utf-8-sig"))
+            codes = {i["code"] for i in cover_templates.preflight_spec(spec, tdir) if i["severity"] == "fail"}
+            self.assertLessEqual(codes, {"placeholder_path"}, f"{info['file']}: {codes}")
+
+    def test_valid_spec_passes_preflight(self):
+        with tempfile.TemporaryDirectory() as td:
+            report = cover_templates.run_preflight(self._write_spec(Path(td), self._base_spec()))
+            self.assertTrue(report["ok"], report["issues"])
+            self.assertEqual(report["source_audit"]["native_hd_count"], 3)
+
+    def test_preflight_catches_silent_mistakes(self):
+        spec = self._base_spec()
+        spec["chrome"] = {"mode": "battlegrounds", "shadow_opacity": 0.22}
+        spec["options"]["bokeh_count"] = 26
+        spec["slots"]["centre"] = spec["slots"].pop("center")
+        spec["slots"]["left"] = "PATH_TO_LEFT.jpg"
+        spec["slots"]["right"] = "missing.png"
+        with tempfile.TemporaryDirectory() as td:
+            codes = {i["code"] for i in cover_templates.run_preflight(self._write_spec(Path(td), spec))["issues"]}
+        self.assertTrue(
+            {
+                "predicted_bg_crown_on_ladder",
+                "zero_veil_shadow",
+                "unknown_option_key",
+                "unknown_slot_key",
+                "missing_required_slot",
+                "placeholder_path",
+                "missing_source_file",
+            }
+            <= codes,
+            codes,
+        )
+
+    def test_preflight_rejects_unknown_class_mode_and_template(self):
+        spec = self._base_spec()
+        spec["chrome"] = {"class": "paladyn"}
+        codes = {i["code"] for i in cover_templates.preflight_spec(spec, ROOT)}
+        self.assertIn("unknown_chrome_class", codes)
+        spec["chrome"] = {"mode": "standart-neutral"}
+        codes = {i["code"] for i in cover_templates.preflight_spec(spec, ROOT)}
+        self.assertIn("unknown_chrome_mode", codes)
+        codes = {i["code"] for i in cover_templates.preflight_spec({"template_type": "nope"}, ROOT)}
+        self.assertEqual(codes, {"unknown_template_type"})
+
+    def test_build_stops_at_preflight_before_photocraft(self):
+        spec = self._base_spec()
+        spec["options"]["bokeh_count"] = 26
+        with tempfile.TemporaryDirectory() as td:
+            spec_path = self._write_spec(Path(td), spec)
+            rc = cover_templates.main(["build", str(spec_path), "--out-dir", str(Path(td) / "out"), "--dry-run"])
+            self.assertEqual(rc, 1)
+            self.assertFalse((Path(td) / "out" / "recipe.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
