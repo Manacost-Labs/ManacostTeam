@@ -1,16 +1,22 @@
 # Автодеплой на сервер 151
 
 Пуш в `main`, затрагивающий `editor/`, `research/`, `translate/`, `studio/`,
-`server/`, `shared/`, `games/`, `profiles/` или `deploy/151/`, обновляет
-compose-проект `editorteam` на сервере 151. Ручной запуск — `workflow_dispatch`
-в Actions (только с ветки `main`).
+`server/`, `shared/`, `games/`, `profiles/`, `deploy/151/` или сам workflow
+`deploy-151.yml`, обновляет compose-проект `editorteam` на сервере 151 после
+проверок. Ручной запуск — `workflow_dispatch` в Actions (только с ветки `main`).
+
+Чтобы опубликовать изменения без автодеплоя, добавьте `[skip deploy 151]`
+в сообщение **последнего коммита, который попадёт в `main`** (при merge или
+squash — в сообщение итогового коммита). На таком push пропускаются оба job
+Deploy 151. Остальные workflows работают по своим фильтрам. Не используйте
+`[skip ci]`: этот маркер действует и на остальные проверки.
 
 ## Состав
 
 | Файл | Назначение |
 |---|---|
 | `.github/workflows/deploy-151.yml` | gate по CI коммита, затем деплой на self-hosted раннере `manacost-151` |
-| `deploy/151/wait_for_ci.py` | ждёт CI коммита; падает только на обязательных workflow |
+| `deploy/151/wait_for_ci.py` | проверяет диапазон push, вычисляет ожидаемые workflow и ждёт их успеха |
 | `deploy/151/deploy.sh <sha>` | обновление рабочей копии, сборка, запуск, проверка, откат |
 | `deploy/151/compose.studio.yml` | третий оверлей: `studio`, `translator`, `research` |
 | `deploy/151/editorteam-docker.service` | шаблон systemd-юнита с тремя compose-файлами |
@@ -23,13 +29,41 @@ compose-проект `editorteam` на сервере 151. Ручной запу
 
 ## Как работает пайплайн
 
-1. **CI gate** (GitHub-hosted, `ubuntu-latest`). Ждёт workflow runs этого
-   коммита. Обязательные — Studio CI, Research CI, Translate CI, Editor CI и
-   Portable Team skills: если какой-то из них запускался и упал, деплой
-   отменяется. Editor CI и Portable Team skills стали обязательными
-   2026-11-30, когда их снова починили (ruff format, Docker E2E с проверками
-   владельца у критика, UTF-8 вывод на Windows). При ручном запуске gate
-   можно пропустить флагом `skip_ci_gate`.
+1. **CI gate** (GitHub-hosted, `ubuntu-latest`). Берёт список изменённых
+   файлов из `git diff <before> <GITHUB_SHA>` по всему push, а не только по
+   последнему коммиту. Если `before` отсутствует, нулевой или недоступен в Git,
+   gate блокирует деплой. Studio CI, Research CI, Translate CI, Editor CI и
+   Portable Team skills ожидаются по своим `on.push` в точной версии workflow
+   на `GITHUB_SHA`. Для пяти CI поддерживаются буквальные имена веток,
+   точные пути и префиксы `dir/**`. Новый синтаксис фильтра нужно сначала
+   поддержать в gate. Для push более чем из 1 000 коммитов фильтры путей
+   не исключают проверки. Gate проверяет полный локальный diff и не пытается
+   угадать серверное усечение списка путей или таймаут GitHub. Если отсюда
+   следует ожидание run, которого GitHub не создал, деплой блокируется.
+
+   Пустой ответ API не подтверждает ожидаемые проверки. Gate ждёт отсутствующие
+   и незавершённые run до 45 минут. Требуется `completed/success`; в том числе
+   `skipped`, `neutral` и `cancelled` не проходят. Проверяются workflow-файл,
+   `push` в `main`, точный SHA и границы push из check suite. Run, созданный
+   раньше исходного запуска Deploy 151, не засчитывается, даже если его
+   недавно перезапустили. Повторная попытка подходящего run учитывается.
+   API не передаёт общего ID push для этих workflow. Если временная граница
+   отсекает нужный run, несколько разных run подходят одному workflow или
+   найден другой push-run Deploy 151 с тем же или более поздним временем
+   для этого SHA, gate не считает это успехом. Остальные workflows деплой
+   не блокируют.
+
+   При обычном ручном запуске gate берёт диапазон из последнего **push-run
+   Deploy 151** для точного SHA выбранного `main` (включая run с маркером).
+   Если такого push-run нет, gate блокирует деплой. У `workflow_dispatch`
+   нет исходного `before`, и отсутствие CI не означает, что он не требовался.
+   Явный флаг `skip_ci_gate` доступен только для аварийного ручного запуска
+   из `main` и отключает проверку CI.
+
+   Справка GitHub: [фильтры и diff](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons),
+   [workflow runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository),
+   [check suite](https://docs.github.com/en/rest/checks/suites#get-a-check-suite),
+   [ручной запуск](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch).
 2. **Деплой** (self-hosted `[self-hosted, manacost-151]`). Раннер делает
    sparse-checkout `deploy/151` и запускает `deploy.sh "$GITHUB_SHA"`. Скрипт
    работает над `/srv/projects/web/ManacostTeam`:
