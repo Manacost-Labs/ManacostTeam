@@ -59,6 +59,13 @@ CHECKS = {
             [sys.executable, "-m", "pytest", "-q", "studio/tests"],
         ],
     ),
+    "deploy-151": (
+        "Deploy 151: выбор обязательных проверок без запуска деплоя",
+        ".",
+        [
+            unit_tests(pattern="test_deploy_151_ci_gate.py"),
+        ],
+    ),
     "install": (
         "Установщик и WordPress",
         ".",

@@ -219,7 +219,7 @@ def classify(
     if any(
         run["path"] == DEPLOY
         and run["id"] != anchor["id"]
-        and created_at(run) >= anchor_time
+        and (created_at(run) >= anchor_time or api.push_before(run) == before)
         for run in runs
     ):
         raise GateError(
@@ -228,7 +228,7 @@ def classify(
     by_path: dict[str, dict] = {}
     for run in runs:
         path = run["path"]
-        if path not in REQUIRED or created_at(run) < anchor_time:
+        if path not in REQUIRED:
             continue
         if api.push_before(run) != before:
             continue

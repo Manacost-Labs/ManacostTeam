@@ -171,17 +171,29 @@ class RunsTests(unittest.TestCase):
                 ):
                     gate.wait_for_ci(self.api, SHA, ANCHOR, BEFORE, {EDITOR}, 0, 1)
 
-    def test_old_rerun_and_other_range_do_not_substitute_for_current_push(self):
-        stale = run(id=1, created_at="2026-12-01T09:00:00Z", run_attempt=20)
-        unrelated = run(id=2, check_suite_id=1002)
+    def test_ci_may_be_created_before_deploy_for_the_same_push(self):
+        same_push = run(created_at="2026-12-01T09:59:59Z")
+        self.assertEqual(self.classify([same_push]), ([], [], []))
+
+    def test_old_rerun_from_another_range_does_not_substitute_for_current_push(self):
+        unrelated = run(
+            id=1, created_at="2026-12-01T09:00:00Z", run_attempt=20, check_suite_id=1002
+        )
         self.api.push_before.side_effect = lambda candidate: (
             OLD_BEFORE if candidate["check_suite_id"] == 1002 else BEFORE
         )
-        self.assertEqual(self.classify([stale, unrelated]), (["Editor CI"], [], []))
+        self.assertEqual(self.classify([unrelated]), (["Editor CI"], [], []))
         self.assertEqual(
-            self.classify([stale, unrelated, run(conclusion="failure")]),
+            self.classify([unrelated, run(conclusion="failure")]),
             ([], [], ["Editor CI (failure)"]),
         )
+
+    def test_repeated_push_of_same_range_is_ambiguous(self):
+        prior_deploy = run(
+            gate.DEPLOY, id=1, created_at="2026-12-01T09:00:00Z", check_suite_id=1002
+        )
+        with self.assertRaisesRegex(gate.GateError, "другой push-run Deploy 151"):
+            self.classify([prior_deploy, run()])
 
     def test_latest_attempt_of_same_run_and_ambiguous_distinct_runs(self):
         self.assertEqual(

@@ -20,6 +20,7 @@
 | Браузерные инструменты Manacost Studio | `studio/app/`, `studio/static/`; инструкции — `studio/AGENTS.md` | `python tools/check.py studio` в окружении с `studio/requirements.txt` и pytest |
 | Синхронизация черновика WordPress | `editor/src/editorteam/wp_draft_sync.py`; контракт — [WP_DRAFT_SYNC](docs/WP_DRAFT_SYNC.md) | `python -m pytest -q editor/tests/test_wp_draft_sync.py` в окружении EditorTeam |
 | Серверный API | `server/api.py` | `python tools/check.py server` |
+| Допуск к автодеплою 151 | `deploy/151/wait_for_ci.py`, [workflow](.github/workflows/deploy-151.yml) | `python tools/check.py deploy-151`; для проверки реальных YAML-фильтров нужен PyYAML |
 | Установка, Compose и WordPress | `tools/install.py`, `deploy/compose.yaml`, `server/Dockerfile`, `integrations/wordpress/` | `python tools/check.py install server`; контейнерные изменения дополнительно проверяются Docker |
 | Переносимые навыки и упаковка | `teams/`, `teams/registry.json`, `tools/build_team_skills.py`, `tools/publish_team_skills.py` | `python tools/check.py packages` |
 | Локальные сценарии статей | `skills/funmeta/`, `skills/meta-report/`, `skills/battlegrounds-hero-guides/` | `python tools/check.py funmeta`, `meta-report` или `hero-guides` |
