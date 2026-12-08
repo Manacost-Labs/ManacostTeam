@@ -1,8 +1,8 @@
 ---
 name: psd-team
-description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 11 однокомандных шаблонов (`cover_templates.py`), рисованные рамки/ленты/кольца/баблы Blizzard (`frame-kit`), строгий аудит качества, оригинальной гаммы, композиции и целостности кадра (`cover_qc.py` + 10-пунктовая визуальная приёмка)."
+description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 12 шаблонов (`cover_templates.py`, включая криволинейные цепи `anchor-chains`, однострочную шапку под любой из 11 классов и автодостройку неба `headroom_ratio`), декодер колод (`decode-deck`), рисованные ассеты Blizzard (`frame-kit`) и строгий аудит качества, оригинальной гаммы, подписей, композиции и целостности (`cover_qc.py` + 10-пунктовая визуальная приёмка)."
 metadata:
-  version: "1.6.1"
+  version: "1.7.0"
 ---
 
 # PSDTeam
@@ -13,7 +13,7 @@ metadata:
 
 Прочитай из корня пакета:
 1. [cover-art-direction.md](references/cover-art-direction.md) — 6 жанровых языков, 8 крючков внимания, неприкосновенность фирменной шапки (`[389] логотип манакост` / `[391] VIP` + `[354] bg` / значки классов), полный каталог антипаттернов и **10-пунктовый арт-директорский фильтр приёмки** (качество, гамма, композиция, целостность, актуальность).
-2. [cover-archetypes-cookbook.md](references/cover-archetypes-cookbook.md) — **каталог 11 однокомандных шаблонов (`scripts/cover_templates.py` + `templates/*.template.json`)** с движком рисованных ассетов Blizzard (`frame-kit`: цельнометаллические митрированные рамки/кольца `tex_gold_metal`/`tex_bronze_metal`/`tex_obsidian_metal`, балки `beam_*`, королевские ленты-свитки `RewardBanners` `ribbon_*`, рунический зодиак `ring_zodiac`, гранёные самоцветы, печати `TypeRibbons1`, широкие автоцентрированные баблы `Speech_Bubbles_*` и шрифт `BNT85.ttf`) + матрица выбора под задачу.
+2. [cover-archetypes-cookbook.md](references/cover-archetypes-cookbook.md) — **каталог 12 однокомандных шаблонов (`scripts/cover_templates.py` + `templates/*.template.json`)** — включая **`12_anchor_chains`** (криволинейные якорные цепи/S-дуги Blizzard + 3 полноростовых героя + мягкие `Screen`-искры), однострочную шапку 11 классов (`"chrome": {"class": "warrior", "vip": false, "wild": false}`), автодостройку неба (`headroom_ratio`) и протокол авторских уникальных обложек.
 3. [black-empire-template.md](references/black-empire-template.md) — карта 309 слоёв `Black_Empire_shablon.psd` (шапка `MANACOST`/`VIP`, 11 классов + 7 рун ДК, 15 значков режимов включая `[354] bg`, флаги `[326]`, лианы Вольного, пресеты `[11]`, `[123]`, `[200]`, `[267]`).
 4. [extract-hs-client-assets.md](references/extract-hs-client-assets.md) — выгрузка живых киартов текущего сезона (`BaconLobby_Keyart_Illustration` `2048×2048`), нативно прозрачных `Talking_Heads_*`, `2:1` интерьеров (`PETFX_*_EndOfGameBackground*`), лент `RewardBanners`, пергамента, шестерёнок, рамок героев и официальных кириллических шрифтов (`BNT85.ttf`, `Belwe.ttf`) через `scripts/hs_client_assets.py`.
 5. [photocraft-masks-and-cutouts.md](references/photocraft-masks-and-cutouts.md) — правило «сначала бесшовный живописный `painterly`-бленд, и только при чистом силуэте — студийная вырезка», чистка островов и остатков фона (полки/бочки), запрет `Outer Glow` поверх брака, «Лупа эксперта» и экспорт `4:4:4` без 11,6 МБ XMP.
@@ -36,13 +36,16 @@ metadata:
    - **Никаких двойных внутренних рамок** (`gold_frame: false`, `dragon_corners: false`) внутри сезонной рамки `[291] рамка-империя`.
    - Фирменная шапка (`[389] логотип манакост` или `[391] VIP` + `[354] bg` для БГ) неприкосновенна и **никогда не перекрывает глаза и лица героев** (лица строго ниже `y = 185`).
    - Живая динамика и выразительность: для обзоров меты (`11_speech_hero`) — энергичный многоперсонажный киарт текущего сезона, а не скучный статичный портрет.
-4. **Целостность картины, стыков и типографики на 100% зуме:**
-   - Единый стиль металла, света и орнамента (цельнометаллические митрированные рамки и кольца `2×` без торчащих крест-накрест перехлёстов балок, без конфликта «камень + дерево + 12 кнопок», без полосатости текстур).
-   - Никаких рваных нейровырезок, кусков фоновых полок/бочек, обрубленных по воздуху рук/крыльев или двойного «призрачного» наложения двух лиц/фаерболов на шве.
+4. **Целостность картины, стыков, эпохи стиля и типографики на 100% зуме:**
+   - Единый стиль металла, света и художественной эпохи: не смешивай комиксную обводку 2013 года (`Southsea Captain`) рядом с современной живописью 2025–2026 годов; используй цельнометаллические митрированные рамки `2×`, криволинейные цепи Blizzard (`_render_curved_ribbon` с тёмной канавкой-тенью, чтобы стык двух артов не просвечивал сквозь звенья) и **ровно один** отцентрированный орнамент на Т-стыке (`_stamp_ornament` автоматически срезает пыльную альфу `>= 40`; запрещено сажать круглую заклёпку под щит-самоцвет!).
+   - Для искр и углей запрещены плоские прямоугольные чёрточки `ImageDraw.line` — используй только мягкие радиальные `2×` `Screen`-угли (`_render_soft_embers`) или вырезанные ячейки Blizzard VFX (`slice-vfx`).
+   - Никаких рваных нейровырезок, кусков фоновых полок/бочек, обрубленных по воздуху рук/крыльев или двойного «призрачного» наложения двух лиц/рей/фаерболов на шве (при нехватке неба над головой центрального героя используй встроенный `headroom_ratio` / `headroom_px` в слоте вместо повторения того же арта вторым слоем!).
    - На лентах `RewardBanners` (`06`) текст строго по центру центральной бархатной полосы (выше нижних завитков) с **единым согласованным кеглем** по всем трём лентам; в баблах `Speech_Bubbles_*` (`11`) текст строго по центру светлого овала без касания чёрного контура.
-5. **Актуальность сезона и живой пул:**
+5. **Актуальность сезона, живой пул и авторская уникальность:**
    - Для Полей сражений перед выбором карт обязательно сверяй живой пул (`asset_finder.py search "*" --bg-pool-only --race <ТИП>`) и актуальные композиции (`community_sources.py stats-bundle --mode battlegrounds`).
+   - Для Стандарта и Вольного сначала доставай живой лист колоды (`community_sources.py stats-bundle --mode standard|wild`) и декодируй дек-код одной командой `python scripts/asset_finder.py decode-deck "<AAEC...>"` — никогда не ставь на обложку карты из прошлогодних версий архетипа!
    - Киарт лобби — строго `BaconLobby_Keyart_Illustration` текущего патча (никогда не ставь киарты и выбывшие карты прошлых сезонов).
+   - **Режим авторской уникальной обложки:** не клонируй один и тот же 5-панельный шаблон на все колоды подряд. Подбирай тематический реквизит из клиента Hearthstone (`07br_CIP_Chains` для пиратов/побега, рунический зодиак для комбо/времени, рваный пергамент для зверей) и используй полноростовые криволинейные композиции (`anchor-chains`, `torn-parchment`, `cutout-diorama`).
 
 ## Рабочий цикл (с обязательной самопроверкой и автодоработкой)
 
@@ -54,23 +57,24 @@ metadata:
    ```
    Никогда не перезаписывай исходный `Black_Empire_shablon.psd`.
 2. **Подбор и верификация исходников:**
+   - Для колод Стандарта/Вольного: `python scripts/asset_finder.py decode-deck "<AAEC...>"` → выбери 3–5 ключевых карт одной современной художественной эпохи.
    - Приоритет №1 — локальный клиент (`hs_client_assets.py search` / `extract --alpha auto --contact-sheet` / `extract-fonts` / `split-mask`).
-   - Для карт с `hearthstone.wiki.gg`: `asset_finder.py search --bg-pool-only` → `asset_finder.py fetch-art <CARD_ID> --en-name "<Name>"` (с автопроверкой сходства `compute_art_similarity` против эталона `512x/<CARD_ID>.jpg`).
+   - Для карт с `hearthstone.wiki.gg`: `asset_finder.py search --bg-pool-only` → `asset_finder.py fetch-art <CARD_ID> --en-name "<Name>" --trim-letterbox` (с автопроверкой сходства `compute_art_similarity` против эталона `512x/<CARD_ID>.jpg`).
    - Для VFX-спрайт-листов (`FX_lightning_*`, `RLKFX_*`) всегда вырезай **одну** ячейку (`photocraft_bridge.py slice-vfx`), никогда не клей сетку целиком.
-   - Перед сборкой проверь выбранные арты глазами на наличие водяных знаков художников и при необходимости пропиши `crop_bottom`/`crop_right`.
-3. **Однокомандная сборка по 11 шаблонам (или кастомный рецепт PhotoCraft):**
+   - Перед сборкой проверь выбранные арты глазами на наличие водяных знаков/подписей по углам (в том числе монограмм художников вроде `CAP_107`) и пропиши `crop_bottom`/`crop_right`.
+3. **Однокомандная сборка по 12 шаблонам (или кастомный рецепт PhotoCraft):**
    ```powershell
    python scripts/cover_templates.py list
-   python scripts/cover_templates.py init speech-hero --out work/spec.json
+   python scripts/cover_templates.py init anchor-chains --out work/spec.json
    python scripts/cover_templates.py build work/spec.json --out-dir out/my-cover --master-psd path/to/Black_Empire_shablon.psd
    ```
-   Доступны 11 шаблонов: `torn-parchment`, `winged-v`, `shattered-breach`, `quad-portal`, `diagonal-clash`, `triptych-banners`, `arcane-astrolabe`, `tavern-wanted`, `prism-shards`, `cutout-diorama`, `speech-hero` (с `chrome.mode: "battlegrounds"` / `"vip-battlegrounds"` / `"standard-neutral"`).
+   Доступны **12 шаблонов**: `torn-parchment`, `winged-v`, `shattered-breach`, `quad-portal`, `diagonal-clash`, `triptych-banners`, `arcane-astrolabe`, `tavern-wanted`, `prism-shards`, `cutout-diorama`, `speech-hero`, **`anchor-chains`**. Шапка задаётся декларативно: `chrome.mode` (`battlegrounds` / `vip-battlegrounds` / `standard-neutral`) или `chrome.class` (любой из 11 классов + `"vip": true/false` + `"wild": true/false`).
 4. **Автоматический технический гейт (`cover_qc.py`):**
-   `cover_templates.py build` автоматически запускает `cover_qc.py` с `--pcraft`, `--spec` и `--contact-preview` (генерирует 3-панельный контрольный лист: полный кадр `1176×597`, карточка ленты `356×181` и `1.45×` лупа зоны шапки/короны). Для кастомных рецептов запускай вручную:
+   `cover_templates.py build` автоматически запускает `cover_qc.py` с `--pcraft`, `--spec` и `--contact-preview` (3-панельный лист: полный кадр `1176×597`, карточка ленты `356×181` и `1.45×` лупа шапки с пунктирной линией безопасного зазора `y=190`). Для кастомных рецептов запускай вручную:
    ```powershell
    python scripts/cover_qc.py out/cover.jpg --genre <жанр> --pcraft out/cover.pcraft --spec work/spec.json --contact-preview out/cover_qc_preview.jpg
    ```
-   Разбери **каждый** `FAIL` и `WARN` (`vfx_normal_blend`, `missing_brand_header`, `missing_bg_crown`, `chroma_subsampling_420`, `blurry_cover_detail`, `excessive_empty_void`, `milky_veil_detected`, `gamma_saturation_drop`, `gamma_darkening_drift`, `gamma_override_tamper`, `double_inner_frame`, `potential_watermark_uncropped`, `stale_season_keyart`, `mixed_res_blur_contrast`, `low_res_center_art`).
+   Разбери **каждый** `FAIL` и `WARN` (`vfx_normal_blend`, `missing_brand_header`, `missing_bg_crown`, `unexpected_bg_crown_on_ladder`, `chroma_subsampling_420`, `blurry_cover_detail`, `excessive_empty_void`, `milky_veil_detected`, `gamma_saturation_drop`, `gamma_darkening_drift`, `gamma_override_tamper`, `double_inner_frame`, `potential_watermark_uncropped`, `possible_corner_signature`, `stale_season_keyart`, `mixed_res_blur_contrast`, `low_res_center_art`).
 5. **Обязательный визуальный аудит глазами на 100% зуме + цикл исправления:**
    - **Никогда не доверяй слепо зелёному `PASS` и не сдавай обложку не глядя!**
    - Открой **итоговый `cover.jpg` и `cover_qc_preview.jpg`** (полный кадр + карточка `356×181` + лупа шапки), пройди все **10 вопросов** из [cover-art-direction.md](references/cover-art-direction.md).

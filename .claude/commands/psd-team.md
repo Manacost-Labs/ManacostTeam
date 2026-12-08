@@ -1,5 +1,5 @@
 ---
-description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 11 однокомандных шаблонов (`cover_templates.py`), рисованные рамки/ленты/кольца/баблы Blizzard (`frame-kit`), строгий аудит качества, оригинальной гаммы, композиции и целостности кадра (`cover_qc.py` + 10-пунктовая визуальная приёмка)."
+description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 12 шаблонов (`cover_templates.py`, включая криволинейные цепи `anchor-chains`, однострочную шапку под любой из 11 классов и автодостройку неба `headroom_ratio`), декодер колод (`decode-deck`), рисованные ассеты Blizzard (`frame-kit`) и строгий аудит качества, оригинальной гаммы, подписей, композиции и целостности (`cover_qc.py` + 10-пунктовая визуальная приёмка)."
 ---
 
 Используй teams/psd-team/SKILL.md для задачи пользователя: $ARGUMENTS.

@@ -1,5 +1,5 @@
 ---
-description: "Ведёт задачу по цепочке research → manacost-publish → shortcodes → seo → svg."
+description: "Ведёт задачу по цепочке research → manacost-publish → shortcodes → seo → svg → psd."
 ---
 
 Используй skills/research-to-publication/SKILL.md для задачи пользователя: $ARGUMENTS.

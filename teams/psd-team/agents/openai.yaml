@@ -1,4 +1,4 @@
 interface:
   display_name: "psd-team"
-  short_description: "Обложки Hearthstone 1176×597 (11 шаблонов, ассеты Blizzard, аудит качества, оригинальной гаммы, композиции и целостности)"
-  default_prompt: "Use $psd-team to design, assemble, and visually verify a Manacost Hearthstone cover (1176x597) with strict original-gamma, sharpness, composition, and integrity QC."
+  short_description: "Обложки Hearthstone 1176×597 (12 шаблонов, криволинейные цепи, 11 классов, декодер колод и аудит качества/гаммы/композиции)"
+  default_prompt: "Use $psd-team to design, assemble, and visually verify a unique Manacost Hearthstone cover (1176x597) with strict original-gamma, sharpness, signature, composition, and integrity QC."

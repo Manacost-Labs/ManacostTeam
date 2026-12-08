@@ -485,7 +485,7 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
     def test_all_eleven_starter_templates_exist_and_parse(self):
         tdir = cover_templates.find_templates_dir()
         self.assertTrue(tdir.is_dir(), str(tdir))
-        self.assertEqual(len(cover_templates.TEMPLATE_CATALOG), 11)
+        self.assertEqual(len(cover_templates.TEMPLATE_CATALOG), 12)
         for tid, info in cover_templates.TEMPLATE_CATALOG.items():
             path = tdir / info["file"]
             self.assertTrue(path.is_file(), f"Missing starter template {path}")
@@ -561,6 +561,7 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
                 "prism-shards": {"center": art_a, "top_left": art_b, "bottom_left": art_c, "top_right": art_d, "bottom_right": art_e, "bg": bg_p},
                 "cutout-diorama": {"bg": bg_p, "center": cut_a, "left": cut_b, "right": cut_c, "back_left": cut_a},
                 "speech-hero": {"bg": bg_p, "hero": cut_a, "flank_left": cut_b, "flank_right": cut_c},
+                "anchor-chains": {"center": {"path": art_a, "headroom_ratio": 0.12}, "left": art_b, "right": art_c},
             }
             self.assertEqual(set(cases), set(cover_templates.TEMPLATE_CATALOG))
 
@@ -827,6 +828,99 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
         cy_actual = (bb[1] + bb[3]) / 2.0
         self.assertAlmostEqual(cx_actual, 60.0, delta=1.5)
         self.assertAlmostEqual(cy_actual, 60.0, delta=1.5)
+
+    def test_class_chrome_presets_support_all_11_classes_vip_wild_and_dk_rune(self):
+        canonical = ("warrior", "paladin", "mage", "priest", "dk", "dh", "druid", "shaman", "hunter", "warlock", "rogue")
+        for cls_name in canonical:
+            steps = cover_templates._chrome_steps({"chrome": {"class": cls_name, "vip": True, "wild": True}})
+            hide_ids = set(steps[0]["params"]["layers"])
+            show_ids = set(steps[1]["params"]["layers"])
+            cid, fid = cover_templates.CLASS_CHROME_MAP[cls_name]
+            self.assertIn(391, show_ids)
+            self.assertIn(389, hide_ids)
+            self.assertIn(307, show_ids)
+            self.assertIn(386, show_ids)
+            self.assertIn(cid, show_ids)
+            self.assertIn(fid, show_ids)
+            self.assertIn(354, hide_ids)
+            self.assertIn(355, hide_ids)
+            self.assertIn(324, hide_ids)
+        # DK rune selection shows only chosen rune
+        dk_steps = cover_templates._chrome_steps({"chrome": {"class": "рыцарь смерти", "dk_rune": 379}})
+        dk_hide = set(dk_steps[0]["params"]["layers"])
+        dk_show = set(dk_steps[1]["params"]["layers"])
+        self.assertIn(379, dk_show)
+        self.assertIn(376, dk_hide)
+
+    def test_decode_deckstring_decodes_standard_pirate_warrior(self):
+        code = "AAECAcGPBATr1gey2Ael4Aer4AcNr6AE4+YGpYUH6IcHlcIHm8IHnMIHpuAHp+AHqOAHqeAH8OAH++AHAAA="
+        dec = asset_finder.decode_deckstring(code)
+        self.assertEqual(dec["format"], "Standard")
+        self.assertEqual(dec["format_id"], 2)
+        self.assertEqual(dec["hero_dbf_ids"], [67521])
+        self.assertEqual(sum(c["count"] for c in dec["cards"]), 30)
+
+    def test_detect_corner_signature_catches_monogram_and_ignores_clean_art(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clean_p = root / "clean_art.jpg"
+            Image.new("RGB", (1000, 1200), (36, 48, 82)).save(clean_p, quality=95)
+            self.assertEqual(cover_qc.detect_corner_signature(clean_p), [])
+
+            signed_p = root / "signed_art.jpg"
+            signed = Image.new("RGB", (1000, 1200), (32, 40, 68))
+            d = ImageDraw.Draw(signed)
+            # Draw sharp high-contrast artist monogram strokes in bottom-right corner
+            for x in range(880, 980, 10):
+                d.line([(x, 1115), (x + 6, 1185)], fill=(250, 238, 210), width=2)
+                d.line([(875, 1125 + (x - 880) // 2), (985, 1125 + (x - 880) // 2)], fill=(250, 238, 210), width=2)
+            signed.save(signed_p, quality=95)
+            hits = cover_qc.detect_corner_signature(signed_p)
+            self.assertIn("bottom-right", hits)
+
+    def test_anchor_chains_with_curved_ribbon_and_soft_screen_embers(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kit = root / "frame-kit"
+            kit.mkdir()
+            # Synthetic transparent chain strip
+            ch = Image.new("RGBA", (256, 48), (0, 0, 0, 0))
+            for x in range(0, 256, 32):
+                for y in range(8, 40):
+                    for dx in range(6, 26):
+                        if y in (8, 9, 38, 39) or dx in (6, 7, 24, 25):
+                            ch.putpixel((x + dx, y), (92, 98, 112, 255))
+            ch.save(kit / "chain_iron.png")
+            art_a = root / "a.jpg"
+            art_b = root / "b.jpg"
+            art_c = root / "c.jpg"
+            Image.new("RGB", (800, 1000), (40, 70, 160)).save(art_a)
+            Image.new("RGB", (800, 1000), (140, 50, 60)).save(art_b)
+            Image.new("RGB", (800, 1000), (210, 110, 30)).save(art_c)
+            spec = {
+                "template_type": "anchor-chains",
+                "genre": "deck_guide",
+                "frame_kit": str(kit),
+                "chrome": {"class": "warrior", "vip": False, "wild": False},
+                "slots": {
+                    "center": {"path": str(art_b), "headroom_ratio": 0.14},
+                    "left": {"path": str(art_a)},
+                    "right": {"path": str(art_c)},
+                },
+            }
+            rec = cover_templates.prepare_template_recipe(spec, base_dir=root, work_dir=root / "work")
+            self.assertEqual(photocraft_bridge.validate_recipe(rec), [])
+            spark_steps = [s for s in rec["steps"] if s["cmd"] == "layer.setProps" and s["params"].get("name") == "Tpl_Chains_Sparks"]
+            self.assertEqual(len(spark_steps), 1)
+            self.assertEqual(spark_steps[0]["params"]["blend"], "Screen")
 
 
 if __name__ == "__main__":

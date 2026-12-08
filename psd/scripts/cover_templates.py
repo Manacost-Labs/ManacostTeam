@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reusable 1-command cover template assembler for Manacost PSDTeam.
 
-Implements 11 distinct prime-Manacost Battlegrounds / Hearthstone cover templates:
+Implements 12 distinct prime-Manacost Battlegrounds / Hearthstone cover templates:
   1. `torn-parchment`   — Ripped Hearthstone parchment + sepia gears + curved claw rips + unified moonlit/biome diorama
   2. `winged-v`         — Winged inverted-V chevron + forged Blizzard iron/frost beams + 4 flanking synergy chambers
   3. `shattered-breach` — Jagged expanding Blizzard stone-and-iron breach + lower overflow wave + 4 flanking chambers
@@ -13,9 +13,10 @@ Implements 11 distinct prime-Manacost Battlegrounds / Hearthstone cover template
   9. `prism-shards`     — 5 floating 3D faceted Blizzard diamond-crystal prism shards with hex crystal nodes & gems
  10. `cutout-diorama`   — Full-bleed theatrical 3D character cutout ensemble + Blizzard dragon-gold corner framing (archetype guides)
  11. `speech-hero`      — Iconic hero/bartender centerpiece + flanking Tier-S heroes + real Blizzard Hearthstone speech bubble (meta & tier lists)
+ 12. `anchor-chains`    — 3 full-height titans framed by sweeping 2x-warped Blizzard curved anchor chains / ribbons + dual-temperature rim & soft embers (bespoke deck/archetype showpiece)
 
 Every template preserves the master PSD's untouched signature chrome ([389] MANACOST / [391] VIP,
-[354] bg golden Battlegrounds crown or class emblem, [324] flag, [308]/[291] frame) and exports
+[354] bg golden Battlegrounds crown or any of the 11 class emblems + flags, [308]/[291] frame) and exports
 clean `--metadata none` PNG/JPG plus editable `.pcraft` / `.psd` masters.
 """
 
@@ -58,7 +59,49 @@ CHROME_PRESETS: dict[str, dict[str, Any]] = {
         "show": [389, 387, 355, 326, 324, 308, 291, 283],
         "shadow_opacity": 0.08,
     },
+    "standard-class": {
+        "hide": [171, 11, 123, 136, 391, 355, 354, 324, 325, 307],
+        "show": [389, 387, 386, 326, 308, 291, 283],
+        "shadow_opacity": 0.08,
+    },
 }
+
+# Verified exact layer IDs in Black_Empire_shablon.psd for all 11 Hearthstone classes
+CLASS_CHROME_MAP: dict[str, tuple[int, int]] = {
+    "warrior": (371, 322),
+    "воин": (371, 322),
+    "paladin": (361, 321),
+    "паладин": (361, 321),
+    "mage": (359, 320),
+    "маг": (359, 320),
+    "priest": (363, 319),
+    "жрец": (363, 319),
+    "dk": (385, 318),
+    "death_knight": (385, 318),
+    "death-knight": (385, 318),
+    "deathknight": (385, 318),
+    "дк": (385, 318),
+    "рыцарь смерти": (385, 318),
+    "dh": (375, 317),
+    "demon_hunter": (375, 317),
+    "demon-hunter": (375, 317),
+    "demonhunter": (375, 317),
+    "дх": (375, 317),
+    "охотник на демонов": (375, 317),
+    "druid": (373, 316),
+    "друид": (373, 316),
+    "shaman": (367, 315),
+    "шаман": (367, 315),
+    "hunter": (357, 314),
+    "охотник": (357, 314),
+    "warlock": (369, 313),
+    "чернокнижник": (369, 313),
+    "rogue": (365, 312),
+    "разбойник": (365, 312),
+}
+ALL_CLASS_ICON_LAYERS = [385, 375, 373, 371, 369, 367, 365, 363, 361, 359, 357]
+ALL_CLASS_FLAG_LAYERS = [325, 324, 323, 322, 321, 320, 319, 318, 317, 316, 315, 314, 313, 312]
+DK_RUNE_LAYERS = [376, 377, 378, 379, 380, 381, 382]
 
 TEMPLATE_CATALOG: dict[str, dict[str, Any]] = {
     "torn-parchment": {
@@ -137,6 +180,13 @@ TEMPLATE_CATALOG: dict[str, dict[str, Any]] = {
         "file": "11_speech_hero.template.json",
         "best_for": "VIP-обзоры меты, тир-лист героев Полей сражений, разбор патча с актуальным киартом или Бобом",
         "slots": ["hero", "bg (opt)", "flank_left (opt)", "flank_right (opt)", "speech_bubble (opt)"],
+    },
+    "anchor-chains": {
+        "id": "anchor-chains",
+        "title": "Криволинейные якорные цепи / S-дуги (3 полноростовых героя + двухтемпературный свет)",
+        "file": "12_anchor_chains.template.json",
+        "best_for": "Уникальные гайды по колодам Стандарта/Вольного (Пират Воин, Разбойник, ДК, Чернокнижник), авторские обложки без прямых коробок",
+        "slots": ["center", "left", "right", "chain_iron (opt)"],
     },
 }
 
@@ -301,6 +351,18 @@ def _load_slot_image(
     if cfg.get("mirror"):
         im = ImageOps.mirror(im)
 
+    headroom_px = int(cfg.get("headroom_px", 0))
+    headroom_ratio = float(cfg.get("headroom_ratio", 0.0))
+    if headroom_px <= 0 and headroom_ratio > 0.0:
+        headroom_px = int(round(im.height * headroom_ratio))
+    if headroom_px > 0 and im.mode == "RGB":
+        im = _extend_headroom_smooth(
+            im,
+            headroom_px,
+            add_embers=bool(cfg.get("headroom_embers", True)),
+            seed=int(cfg.get("headroom_seed", 37201)),
+        )
+
     contrast = float(cfg.get("contrast", default_contrast))
     color = float(cfg.get("color", default_color))
     if im.mode == "RGB":
@@ -309,6 +371,75 @@ def _load_slot_image(
         if color != 1.0:
             im = ImageEnhance.Color(im).enhance(color)
     return im
+
+
+def _extend_headroom_smooth(
+    im: Any,
+    pad_px: int,
+    *,
+    add_embers: bool = True,
+    seed: int = 37201,
+) -> Any:
+    """Smoothly extend top sky/atmosphere headroom without vertical streaks so hero faces clear top chrome badges."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    src = im.convert("RGB")
+    sw, sh = src.size
+    pad = max(1, int(pad_px))
+    blend_h = min(44, max(16, sh // 25))
+    hh = pad + blend_h + 4
+
+    try:
+        import numpy as np
+
+        arr = np.asarray(src, dtype=np.float32)
+        sample_rows = min(24, max(4, sh // 40))
+        top_profile = arr[:sample_rows, :, :].mean(axis=0)  # (sw, 3)
+        rad = min(240, max(24, sw // 6))
+        sigma = max(12.0, rad * 0.40)
+        kx = np.arange(-rad, rad + 1, dtype=np.float32)
+        kern = np.exp(-0.5 * (kx / sigma) ** 2)
+        kern /= kern.sum()
+        smooth_row = np.zeros_like(top_profile)
+        for c in range(3):
+            smooth_row[:, c] = np.convolve(np.pad(top_profile[:, c], rad, mode="edge"), kern, mode="valid")
+        t_y = np.linspace(0.0, 1.0, hh, dtype=np.float32)[:, None, None]
+        mul = 0.72 + 0.28 * (t_y ** 0.75)
+        sky_arr = np.clip(smooth_row[None, :, :] * mul, 0, 255).astype(np.uint8)
+        sky_im = Image.fromarray(sky_arr, "RGB").convert("RGBA")
+        alpha_arr = np.full((sh, sw), 255, dtype=np.uint8)
+        ty = np.linspace(0.0, 1.0, blend_h, dtype=np.float32)
+        alpha_arr[:blend_h, :] = np.round(255.0 * (ty * ty * (3.0 - 2.0 * ty))).astype(np.uint8)[:, None]
+        alpha_im = Image.fromarray(alpha_arr, "L")
+    except ImportError:
+        strip = src.crop((0, 0, sw, min(20, sh))).resize((sw, hh), Image.Resampling.BICUBIC)
+        sky_im = strip.filter(ImageFilter.GaussianBlur(radius=22)).convert("RGBA")
+        alpha_im = Image.new("L", (sw, sh), 255)
+        apx = alpha_im.load()
+        for y in range(blend_h):
+            t = y / float(max(1, blend_h - 1))
+            val = int(round(255.0 * (t * t * (3.0 - 2.0 * t))))
+            for x in range(sw):
+                apx[x, y] = val
+
+    ext = Image.new("RGBA", (sw, sh + pad), (0, 0, 0, 255))
+    ext.paste(sky_im, (0, 0))
+    src_rgba = src.convert("RGBA")
+    src_rgba.putalpha(alpha_im)
+    ext.alpha_composite(src_rgba, (0, pad))
+
+    if add_embers and pad >= 40:
+        ed = ImageDraw.Draw(ext, "RGBA")
+        rng = random.Random(seed)
+        count = max(10, min(32, int(sw * pad / 12500)))
+        for _ in range(count):
+            sx = rng.randint(max(8, sw // 10), max(9, sw - sw // 10))
+            sy = rng.randint(max(6, pad // 12), max(7, pad - pad // 12))
+            r = rng.uniform(1.5, 3.6) * max(0.6, sw / 1500.0)
+            col = (255, 198, 112, rng.randint(90, 170)) if rng.random() < 0.45 else (190, 215, 255, rng.randint(55, 120))
+            ed.ellipse((sx - r, sy - r, sx + r, sy + r), fill=col)
+
+    return ext.convert("RGB")
 
 
 def _fit_cover(im: Any, tw: int, th: int, ax: float = 0.5, ay: float = 0.5) -> Any:
@@ -448,7 +579,7 @@ def _resolve_frame_kit(spec: dict[str, Any], base_dir: Path) -> dict[str, Path]:
     for key, raw in slots.items():
         if not raw or not isinstance(key, str):
             continue
-        if key.startswith(("beam_", "ring_", "gem_", "rivet_", "corner_", "crest_", "seal_", "node_", "medallion_", "speech_bubble", "font_", "tex_", "ribbon_")):
+        if key.startswith(("beam_", "chain_", "ring_", "gem_", "rivet_", "corner_", "crest_", "seal_", "node_", "medallion_", "speech_bubble", "font_", "tex_", "ribbon_")):
             p = _resolve_path(_slot_cfg(raw)["path"], base_dir)
             if p.is_file():
                 kit[key] = p
@@ -1285,29 +1416,63 @@ def _render_ribbon_banner(
 
 def _chrome_steps(spec: dict[str, Any]) -> list[dict[str, Any]]:
     chrome = spec.get("chrome") or {}
-    mode = chrome.get("mode", "battlegrounds")
+    cls_raw = chrome.get("class") or chrome.get("hero_class")
+    default_mode = "standard-class" if cls_raw else "battlegrounds"
+    mode = chrome.get("mode", default_mode)
     preset = CHROME_PRESETS.get(mode, CHROME_PRESETS["battlegrounds"])
     hide = list(chrome.get("hide", preset["hide"]))
     show = list(chrome.get("show", preset["show"]))
+
+    def _set_visible(layer_id: int, visible: bool) -> None:
+        if visible:
+            if layer_id in hide:
+                hide.remove(layer_id)
+            if layer_id not in show:
+                show.append(layer_id)
+        else:
+            if layer_id in show:
+                show.remove(layer_id)
+            if layer_id not in hide:
+                hide.append(layer_id)
+
+    if cls_raw:
+        key = str(cls_raw).strip().lower()
+        if key not in CLASS_CHROME_MAP:
+            raise ValueError(f"Unknown Hearthstone class {cls_raw!r}; expected one of {sorted(CLASS_CHROME_MAP)}")
+        cid, fid = CLASS_CHROME_MAP[key]
+        # Hide BG/other icons and all non-selected class icons & flags to prevent PSD default layer bleed
+        for lid in (355, 354):
+            _set_visible(lid, False)
+        for lid in ALL_CLASS_ICON_LAYERS:
+            _set_visible(lid, lid == cid)
+        for lid in ALL_CLASS_FLAG_LAYERS:
+            _set_visible(lid, lid == fid)
+        for lid in (387, 386, 326):
+            _set_visible(lid, True)
+        if chrome.get("dk_rune") and cid == 385:
+            rid = int(chrome["dk_rune"])
+            for lid in DK_RUNE_LAYERS:
+                _set_visible(lid, lid == rid)
+
+    if "vip" in chrome:
+        is_vip = bool(chrome["vip"])
+        _set_visible(391, is_vip)
+        _set_visible(389, not is_vip)
+
     if chrome.get("wild"):
-        if 307 in hide:
-            hide.remove(307)
-        if 307 not in show:
-            show.append(307)
+        _set_visible(307, True)
+
     if chrome.get("class_layer"):
         cid = int(chrome["class_layer"])
-        if 386 in hide:
-            hide.remove(386)
-        for lid in (386, cid):
-            if lid not in show:
-                show.append(lid)
+        _set_visible(386, True)
+        _set_visible(cid, True)
     if chrome.get("flag_layer"):
         fid = int(chrome["flag_layer"])
-        if 324 in show and fid != 324:
-            show.remove(324)
-            hide.append(324)
-        if fid not in show:
-            show.append(fid)
+        if fid != 324:
+            _set_visible(324, False)
+        _set_visible(326, True)
+        _set_visible(fid, True)
+
     shadow_op = float(chrome.get("shadow_opacity", preset["shadow_opacity"]))
     return [
         {"cmd": "layer.setProps", "params": {"layers": hide, "visible": False}},
@@ -3334,6 +3499,346 @@ def _prepare_speech_hero(spec: dict[str, Any], base_dir: Path, work_dir: Path) -
     return steps
 
 
+# ==============================================================================
+# TEMPLATE 12: ANCHOR-CHAINS (Curved Bezier Blizzard ribbons/chains + 3 full-height titans)
+# ==============================================================================
+def _cubic_bezier_points(
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    p3: tuple[float, float],
+    n: int = 800,
+) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = []
+    denom = float(max(1, n - 1))
+    for i in range(n):
+        t = i / denom
+        omt = 1.0 - t
+        x = (omt ** 3) * p0[0] + 3.0 * (omt ** 2) * t * p1[0] + 3.0 * omt * (t ** 2) * p2[0] + (t ** 3) * p3[0]
+        y = (omt ** 3) * p0[1] + 3.0 * (omt ** 2) * t * p1[1] + 3.0 * omt * (t ** 2) * p2[1] + (t ** 3) * p3[1]
+        pts.append((x, y))
+    return pts
+
+
+def _render_curved_ribbon(
+    curve_pts: list[tuple[float, float]],
+    ribbon_rgba: Any | None,
+    *,
+    ribbon_width: float = 31.0,
+    left_rim_rgb: tuple[int, int, int] = (56, 189, 248),
+    right_rim_rgb: tuple[int, int, int] = (251, 146, 60),
+    trench_width: float = 24.0,
+    w: int = CANVAS_W,
+    h: int = CANVAS_H,
+) -> Any:
+    """Warp a Blizzard hand-painted chain/beam/rope texture smoothly along an arbitrary curve at 2x supersampling."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    if ribbon_rgba is None:
+        # Offline forged-steel curved fallback
+        canvas = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
+        d = ImageDraw.Draw(canvas)
+        sp = [(x * 2, y * 2) for x, y in curve_pts[::4]]
+        d.line(sp, fill=(7, 9, 18, 245), width=int(round(trench_width * 2)), joint="curve")
+        d.line(sp, fill=(58, 66, 82, 255), width=int(round(ribbon_width * 1.15)), joint="curve")
+        d.line(sp, fill=(*right_rim_rgb, 180), width=6, joint="curve")
+        return canvas.resize((w, h), Image.Resampling.LANCZOS)
+
+    try:
+        import numpy as np
+    except ImportError:
+        canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        _draw_textured_polyline(
+            canvas,
+            curve_pts[::28],
+            ribbon_rgba,
+            thickness=int(round(ribbon_width)),
+            glow_rgb=right_rim_rgb,
+            glow_width=3,
+            skip_endpoints=True,
+        )
+        return canvas
+
+    ss = 2
+    cw, ch = w * ss, h * ss
+    pts = np.asarray(curve_pts, dtype=np.float64) * ss
+    diffs = np.diff(pts, axis=0)
+    seg_lens = np.hypot(diffs[:, 0], diffs[:, 1])
+    s_arr = np.concatenate([[0.0], np.cumsum(seg_lens)])
+
+    tang = np.zeros_like(pts)
+    tang[1:-1] = pts[2:] - pts[:-2]
+    tang[0] = pts[1] - pts[0]
+    tang[-1] = pts[-1] - pts[-2]
+    tang /= np.hypot(tang[:, 0], tang[:, 1])[:, None] + 1e-9
+    norm = np.stack([tang[:, 1], -tang[:, 0]], axis=1)
+
+    pad_px = int(math.ceil((ribbon_width * ss) * 0.75)) + 36
+    x_min = max(0, int(math.floor(pts[:, 0].min())) - pad_px)
+    x_max = min(cw - 1, int(math.ceil(pts[:, 0].max())) + pad_px)
+    y_min = max(0, int(math.floor(pts[:, 1].min())) - pad_px)
+    y_max = min(ch - 1, int(math.ceil(pts[:, 1].max())) + pad_px)
+
+    xs = np.arange(x_min, x_max + 1, dtype=np.float64)
+    ys = np.arange(y_min, y_max + 1, dtype=np.float64)
+    gx, gy = np.meshgrid(xs, ys)
+    bh, bw = gx.shape
+
+    step = max(1, len(pts) // 400)
+    c_sub, s_sub, n_sub = pts[::step], s_arr[::step], norm[::step]
+
+    best_dist2 = np.full((bh, bw), 1e18, dtype=np.float64)
+    best_idx = np.zeros((bh, bw), dtype=np.int32)
+    chunk = 40
+    for k0 in range(0, len(c_sub), chunk):
+        ck = c_sub[k0 : k0 + chunk]
+        dx = gx[:, :, None] - ck[None, None, :, 0]
+        dy = gy[:, :, None] - ck[None, None, :, 1]
+        d2 = dx * dx + dy * dy
+        loc_min = np.argmin(d2, axis=2)
+        loc_val = np.take_along_axis(d2, loc_min[:, :, None], axis=2)[:, :, 0]
+        upd = loc_val < best_dist2
+        best_dist2 = np.where(upd, loc_val, best_dist2)
+        best_idx = np.where(upd, k0 + loc_min, best_idx)
+
+    p_near = c_sub[best_idx]
+    n_near = n_sub[best_idx]
+    t_near = np.stack([-n_near[:, :, 1], n_near[:, :, 0]], axis=2)
+    vx = gx - p_near[:, :, 0]
+    vy = gy - p_near[:, :, 1]
+    signed_d = vx * n_near[:, :, 0] + vy * n_near[:, :, 1]
+    along_t = vx * t_near[:, :, 0] + vy * t_near[:, :, 1]
+    s_exact = s_sub[best_idx] + along_t
+
+    half_trench = (trench_width * ss) * 0.5
+    trench_alpha = np.clip(1.0 - (np.abs(signed_d) - half_trench * 0.56) / max(1e-6, half_trench * 0.58), 0.0, 1.0)
+    trench_alpha = trench_alpha * trench_alpha * (3.0 - 2.0 * trench_alpha) * 0.97
+
+    edge_band = np.exp(-0.5 * ((np.abs(signed_d) - half_trench * 0.92) / (5.0 * ss)) ** 2)
+    rim_rgb = np.where(
+        (signed_d < 0)[:, :, None],
+        np.array(left_rim_rgb, dtype=np.float32)[None, None, :],
+        np.array(right_rim_rgb, dtype=np.float32)[None, None, :],
+    )
+    rim_alpha = edge_band * 0.62
+
+    patch = np.zeros((bh, bw, 4), dtype=np.float32)
+    patch[:, :, :3] = rim_rgb
+    patch[:, :, 3] = rim_alpha * 255.0
+    ta = trench_alpha[:, :, None]
+    pa = patch[:, :, 3:4] / 255.0
+    out_a = ta + pa * (1.0 - ta)
+    trench_col = np.array([7.0, 9.0, 18.0], dtype=np.float32)[None, None, :]
+    patch[:, :, :3] = (trench_col * ta + patch[:, :, :3] * pa * (1.0 - ta)) / np.maximum(out_a, 1e-6)
+    patch[:, :, 3:4] = out_a * 255.0
+
+    ch_arr = np.asarray(ribbon_rgba.convert("RGBA"), dtype=np.float32)
+    th_c, tw_c = ch_arr.shape[:2]
+    w_ss = ribbon_width * ss
+    tile_len = max(8.0, w_ss * (tw_c / float(max(1, th_c))))
+
+    u = (s_exact % tile_len) / tile_len * (tw_c - 1)
+    v = (signed_d / w_ss + 0.5) * (th_c - 1)
+    in_band = (v >= 0.0) & (v <= th_c - 1.0)
+
+    u0 = np.clip(np.floor(u).astype(np.int32), 0, max(0, tw_c - 2))
+    v0 = np.clip(np.floor(v).astype(np.int32), 0, max(0, th_c - 2))
+    du = (u - u0)[:, :, None]
+    dv = (v - v0)[:, :, None]
+    sampled = (
+        ch_arr[v0, u0] * (1.0 - du) * (1.0 - dv)
+        + ch_arr[v0, np.minimum(u0 + 1, tw_c - 1)] * du * (1.0 - dv)
+        + ch_arr[np.minimum(v0 + 1, th_c - 1), u0] * (1.0 - du) * dv
+        + ch_arr[np.minimum(v0 + 1, th_c - 1), np.minimum(u0 + 1, tw_c - 1)] * du * dv
+    )
+    sampled[~in_band] = 0.0
+
+    lum = (0.299 * sampled[:, :, 0] + 0.587 * sampled[:, :, 1] + 0.114 * sampled[:, :, 2]) / 255.0
+    spec = np.clip((lum - 0.18) * 1.45, 0.0, 1.0)[:, :, None]
+    edge_side = np.clip((np.abs(signed_d) / max(1e-6, w_ss * 0.5)) ** 1.6, 0.0, 1.0)[:, :, None]
+    sampled[:, :, :3] = np.clip(
+        sampled[:, :, :3] * 1.18 + rim_rgb * (0.34 * spec * (0.45 + 0.55 * edge_side)),
+        0.0,
+        255.0,
+    )
+
+    chain_im = Image.fromarray(np.clip(sampled, 0, 255).astype(np.uint8), "RGBA")
+    sh_alpha = chain_im.getchannel("A").point(lambda val: int(val * 0.85))
+    sh_im = Image.new("RGBA", chain_im.size, (3, 4, 10, 255))
+    sh_im.putalpha(sh_alpha)
+    sh_im = sh_im.filter(ImageFilter.GaussianBlur(radius=6.0))
+
+    base_patch = Image.fromarray(np.clip(patch, 0, 255).astype(np.uint8), "RGBA")
+    base_patch.alpha_composite(sh_im, (4, 6))
+    base_patch.alpha_composite(chain_im, (0, 0))
+
+    full_2x = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    full_2x.paste(base_patch, (x_min, y_min))
+    return full_2x.resize((w, h), Image.Resampling.LANCZOS)
+
+
+def _render_soft_embers(
+    curves: list[tuple[list[tuple[float, float]], float]],
+    *,
+    warm_rgb: tuple[int, int, int] = (255, 118, 28),
+    cool_rgb: tuple[int, int, int] = (56, 189, 248),
+    seed: int = 37299,
+    w: int = CANVAS_W,
+    h: int = CANVAS_H,
+) -> Any:
+    """Paint 2x-supersampled soft radial glowing embers (ZERO flat square-capped line dashes!) for Screen blend."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    ss = 2
+    glow = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+    mid = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+    core = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow, "RGBA")
+    md = ImageDraw.Draw(mid, "RGBA")
+    cd = ImageDraw.Draw(core, "RGBA")
+    rng = random.Random(seed)
+
+    def _paint_ember(x: float, y: float, r: float, warm: bool) -> None:
+        xs, ys, rs = x * ss, y * ss, r * ss
+        if warm:
+            c_outer = (warm_rgb[0], max(40, warm_rgb[1] - 26), max(10, warm_rgb[2] - 12), rng.randint(115, 175))
+            c_mid = (min(255, warm_rgb[0] + 10), min(255, warm_rgb[1] + 50), min(255, warm_rgb[2] + 18), rng.randint(170, 230))
+            c_hot = (255, 244, 198, rng.randint(215, 255))
+        else:
+            c_outer = (cool_rgb[0], cool_rgb[1], cool_rgb[2], rng.randint(95, 145))
+            c_mid = (min(255, cool_rgb[0] + 68), min(255, cool_rgb[1] + 35), 255, rng.randint(155, 210))
+            c_hot = (232, 250, 255, rng.randint(205, 245))
+        gd.ellipse((xs - rs * 4.2, ys - rs * 4.2, xs + rs * 4.2, ys + rs * 4.2), fill=c_outer)
+        md.ellipse((xs - rs * 1.65, ys - rs * 2.05, xs + rs * 1.65, ys + rs * 1.65), fill=c_mid)
+        cd.ellipse((xs - rs * 0.72, ys - rs * 0.85, xs + rs * 0.72, ys + rs * 0.72), fill=c_hot)
+
+    for curve, warm_bias in curves:
+        if len(curve) < 20:
+            continue
+        start_i = int(len(curve) * 0.28)
+        for _ in range(18):
+            bx, by = curve[rng.randint(start_i, len(curve) - 12)]
+            x = bx + rng.gauss(0.0, 18.0)
+            y = by + rng.gauss(0.0, 12.0)
+            if y < 185:
+                continue
+            _paint_ember(x, y, rng.uniform(1.3, 3.1), warm=(rng.random() < warm_bias))
+
+    for _ in range(14):
+        _paint_ember(rng.uniform(90, w - 90), rng.uniform(478, h - 16), rng.uniform(1.2, 2.8), warm=True)
+
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=9.0))
+    mid = mid.filter(ImageFilter.GaussianBlur(radius=2.6))
+    core = core.filter(ImageFilter.GaussianBlur(radius=0.8))
+    glow.alpha_composite(mid)
+    glow.alpha_composite(core)
+    return glow.resize((w, h), Image.Resampling.LANCZOS)
+
+
+def _prepare_anchor_chains(spec: dict[str, Any], base_dir: Path, work_dir: Path) -> list[dict[str, Any]]:
+    from PIL import Image
+
+    slots = spec["slots"]
+    opts = spec.get("options") or {}
+    w, h = CANVAS_W, CANVAS_H
+    kit = _resolve_frame_kit(spec, base_dir)
+
+    ribbon_im = None
+    if slots.get("chain_iron") or slots.get("ribbon"):
+        rslot = slots.get("chain_iron") or slots.get("ribbon")
+        ribbon_im = Image.open(_resolve_path(_slot_cfg(rslot)["path"], base_dir)).convert("RGBA")
+    if ribbon_im is None:
+        ribbon_im = _load_kit_image(kit, "chain_iron", fallback_key="beam_iron")
+
+    curve_L = _cubic_bezier_points((354, -8), (308, 178), (328, 405), (414, h + 8), n=720)
+    curve_R = _cubic_bezier_points((816, -8), (856, 178), (836, 405), (762, h + 8), n=720)
+
+    poly_left = [(0.0, 0.0)] + curve_L[::6] + [(0.0, float(h))]
+    poly_right = curve_R[::6] + [(float(w), float(h)), (float(w), 0.0)]
+    poly_center = curve_L[::6] + list(reversed(curve_R[::6]))
+
+    # Left full-height titan
+    l_cfg = _slot_cfg(slots["left"])
+    l_w = int(l_cfg.get("fit_width", 430))
+    l_x = int(l_cfg.get("offset_x", opts.get("left_offset_x", -38)))
+    l_fit = _fit_cover(_load_slot_image(slots["left"], base_dir), l_w, h, float(l_cfg.get("ax", 0.50)), float(l_cfg.get("ay", 0.14)))
+    left_full = Image.new("RGBA", (w, h), (10, 14, 34, 255))
+    left_full.paste(l_fit, (l_x, 0))
+    left_full.putalpha(_poly_mask(poly_left, feather=0.8))
+    p_left = work_dir / "tpl_chains_left.png"
+    left_full.save(p_left)
+
+    # Right full-height titan
+    r_cfg = _slot_cfg(slots["right"])
+    r_w = int(r_cfg.get("fit_width", 448))
+    r_x = int(r_cfg.get("offset_x", opts.get("right_offset_x", 792)))
+    r_fit = _fit_cover(_load_slot_image(slots["right"], base_dir), r_w, h, float(r_cfg.get("ax", 0.50)), float(r_cfg.get("ay", 0.35)))
+    right_full = Image.new("RGBA", (w, h), (22, 12, 10, 255))
+    right_full.paste(r_fit, (r_x, 0))
+    right_full.putalpha(_poly_mask(poly_right, feather=0.8))
+    p_right = work_dir / "tpl_chains_right.png"
+    right_full.save(p_right)
+
+    # Center heroic titan
+    c_cfg = _slot_cfg(slots["center"])
+    c_w = int(c_cfg.get("fit_width", 578))
+    c_fit = _fit_cover(_load_slot_image(slots["center"], base_dir), c_w, h, float(c_cfg.get("ax", 0.50)), float(c_cfg.get("ay", 0.0)))
+    center_full = Image.new("RGBA", (w, h), (14, 16, 38, 255))
+    center_full.paste(c_fit, (w // 2 - c_fit.width // 2, 0))
+    center_full.putalpha(_poly_mask(poly_center, feather=0.8))
+    p_center = work_dir / "tpl_chains_center.png"
+    center_full.save(p_center)
+
+    # Sweeping curved Blizzard anchor chains / ribbons
+    left_rim = _parse_hex(opts.get("left_rim_color", "#38bdf8"))
+    center_rim = _parse_hex(opts.get("center_rim_color", "#fb923c"))
+    right_rim = _parse_hex(opts.get("right_rim_color", "#ffa538"))
+    r_thick = float(opts.get("ribbon_width", 31.0))
+    t_thick = float(opts.get("trench_width", 24.0))
+
+    ch_L = _render_curved_ribbon(curve_L, ribbon_im, ribbon_width=r_thick, left_rim_rgb=left_rim, right_rim_rgb=center_rim, trench_width=t_thick)
+    ch_R = _render_curved_ribbon(curve_R, ribbon_im, ribbon_width=r_thick, left_rim_rgb=center_rim, right_rim_rgb=right_rim, trench_width=t_thick)
+    chains_full = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    chains_full.alpha_composite(ch_L)
+    chains_full.alpha_composite(ch_R)
+    p_chains = work_dir / "tpl_chains_ribbons.png"
+    chains_full.save(p_chains)
+
+    steps = _chrome_steps(spec)
+    steps.extend([
+        {"cmd": "layer.select", "params": {"layer": 283}},
+        {"cmd": "file.placeEmbedded", "params": {"path": str(p_left), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
+        {"cmd": "layer.setProps", "params": {"name": "Tpl_Chains_Left"}},
+        {"cmd": "layer.moveTo", "params": {"target": 283, "position": "below"}},
+        {"cmd": "layer.select", "params": {"name": "Tpl_Chains_Left"}},
+        {"cmd": "file.placeEmbedded", "params": {"path": str(p_right), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
+        {"cmd": "layer.setProps", "params": {"name": "Tpl_Chains_Right"}},
+        {"cmd": "layer.select", "params": {"name": "Tpl_Chains_Right"}},
+        {"cmd": "file.placeEmbedded", "params": {"path": str(p_center), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
+        {"cmd": "layer.setProps", "params": {"name": "Tpl_Chains_Center"}},
+        {"cmd": "layer.layerStyle.dropShadow", "params": {"color": "#050712", "opacity": 86, "blend": "multiply", "angle": 90, "distance": 0, "spread": 12, "size": 28}},
+        {"cmd": "layer.select", "params": {"name": "Tpl_Chains_Center"}},
+        {"cmd": "file.placeEmbedded", "params": {"path": str(p_chains), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
+        {"cmd": "layer.setProps", "params": {"name": "Tpl_Chains_Ribbons"}},
+    ])
+
+    if opts.get("sparks", True):
+        sparks_im = _render_soft_embers(
+            [(curve_L, 0.55), (curve_R, 0.95)],
+            warm_rgb=center_rim,
+            cool_rgb=left_rim,
+            seed=int(opts.get("sparks_seed", 37299)),
+        )
+        p_sparks = work_dir / "tpl_chains_sparks.png"
+        sparks_im.save(p_sparks)
+        steps.extend([
+            {"cmd": "layer.select", "params": {"name": "Tpl_Chains_Ribbons"}},
+            {"cmd": "file.placeEmbedded", "params": {"path": str(p_sparks), "scale": 100, "fit": False, "smartObject": False, "center": [588, 298]}},
+            {"cmd": "layer.setProps", "params": {"name": "Tpl_Chains_Sparks", "blend": "Screen", "opacity": float(opts.get("sparks_opacity", 0.80))}},
+        ])
+    return steps
+
+
 BUILDERS = {
     "torn-parchment": _prepare_torn_parchment,
     "winged-v": _prepare_winged_v,
@@ -3346,6 +3851,7 @@ BUILDERS = {
     "prism-shards": _prepare_prism_shards,
     "cutout-diorama": _prepare_cutout_diorama,
     "speech-hero": _prepare_speech_hero,
+    "anchor-chains": _prepare_anchor_chains,
 }
 
 
@@ -3424,7 +3930,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def cmd_build(args: argparse.Namespace) -> int:
     spec_path = Path(args.spec).resolve()
-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
     if args.master_psd:
         spec["master_psd"] = args.master_psd
     out_dir = Path(args.out_dir).resolve()
@@ -3533,7 +4039,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cli", help="Optional path to photocraft-cli")
     sub = p.add_subparsers(dest="command", required=True)
 
-    p_list = sub.add_parser("list", help="List all 11 saved cover templates and their slots")
+    p_list = sub.add_parser("list", help="List all 12 saved cover templates and their slots")
     p_list.set_defaults(func=cmd_list)
 
     p_init = sub.add_parser("init", help="Copy a starter template JSON spec to fill with your images")
