@@ -7,7 +7,7 @@
   "chrome": {
     "mode": "battlegrounds",
     "wild": false,
-    "shadow_opacity": 0.22
+    "shadow_opacity": 0.08
   },
   "slots": {
     "bg": {
@@ -45,7 +45,7 @@
     "glow_color": "#38bdf8",
     "hole_rx": 442,
     "hole_ry": 262,
-    "bokeh_count": 26,
+    "motes": true,
     "seed": 372
   }
 }

@@ -922,6 +922,31 @@ class PSDTeamCoverTemplatesTests(unittest.TestCase):
             self.assertEqual(len(spark_steps), 1)
             self.assertEqual(spark_steps[0]["params"]["blend"], "Screen")
 
+    def test_all_12_starter_templates_enforce_zero_veil_no_double_frame_and_valid_option_keys(self):
+        import re
+
+        src = (ROOT / "psd" / "scripts" / "cover_templates.py").read_text(encoding="utf-8")
+        blocks = re.split(r"\ndef (_prepare_[a-z0-9_]+)\(", src)
+        fn_opts = {
+            blocks[i]: set(re.findall(r'opts\.get\("([a-z0-9_]+)"', blocks[i + 1]))
+            for i in range(1, len(blocks), 2)
+        }
+        tdir = cover_templates.find_templates_dir()
+        for tid, info in cover_templates.TEMPLATE_CATALOG.items():
+            data = json.loads((tdir / info["file"]).read_text(encoding="utf-8-sig"))
+            chrome = data.get("chrome") or {}
+            opts = data.get("options") or {}
+            self.assertLessEqual(
+                float(chrome.get("shadow_opacity", 0.08)),
+                0.08,
+                f"{info['file']} shadow_opacity exceeds 0.08 Zero-Veil norm",
+            )
+            self.assertIsNot(opts.get("gold_frame"), True, f"{info['file']} enables double gold_frame")
+            self.assertIsNot(opts.get("dragon_corners"), True, f"{info['file']} enables double dragon_corners")
+            fn_name = "_prepare_" + tid.replace("-", "_")
+            dead_keys = set(opts.keys()) - fn_opts.get(fn_name, set())
+            self.assertEqual(dead_keys, set(), f"{info['file']} has unused/typo option keys: {dead_keys}")
+
 
 if __name__ == "__main__":
     unittest.main()

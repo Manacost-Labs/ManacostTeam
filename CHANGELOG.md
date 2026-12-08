@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [1.20.48] — 2026-12-08
+
+- `psd`: приведены к единому стандарту `1.7.1` все 12 сохранённых стартовых шаблонов в `psd/templates/` (`01`…`12`): снижен `chrome.shadow_opacity` с `0.22` до `0.08` в `01`, `02`, `03`, `05`, `08`, `09`, исправлены устаревшие имена опций (`bokeh_count` → `motes` в `01`, `seam_color/left_color/right_color` → `slash_color/left_seam_color/right_seam_color` в `02`, `breach_color/left_color/right_color` → `breach_glow_color/left_seam_color/right_seam_color` в `03`), добавлена сводная шпаргалка быстрого воссоздания всех 12 шаблонов `psd/templates/TEMPLATES_CATALOG.md` и регрессионный тест инвариантов всех 12 заготовок в `tests/test_psd_team.py`. Подготовлены пакеты 1.20.48: psd-team 1.7.1.
+
 ## [1.20.47] — 2026-12-08
 
 - `repo` — короткий README и карта владельцев в CONTEXT. Убраны устаревшие номера пакетов из общих инструкций. Отдельно описаны подготовленный выпуск, опубликованные архивы и установленный навык.
