@@ -8,7 +8,7 @@
   (код выхода 1, если они есть: их надо перенести в статью);
 * `push` отказывает, если живая версия изменилась, если в RUN нет успешного
   export или если в HTML есть абзацы прозы, которых нет в экспортированной
-  статье; после `wp post update` проверяет, что пост остался черновиком.
+  статье. Условная запись сверяет снимок под блокировкой строки WordPress.
 
 CLI::
 
@@ -54,6 +54,106 @@ OWNER_HINT = (
 
 Runner = Callable[..., subprocess.CompletedProcess]
 
+# Fixed WP-CLI eval source. The operator's data travels separately on stdin.
+CONDITIONAL_UPDATE = r"""
+global $wpdb;
+$input = json_decode(stream_get_contents(STDIN), true);
+$post = $input['post'] ?? null;
+$status = $input['status'] ?? null;
+$before = $input['before_sha256'] ?? null;
+$html = $input['html'] ?? null;
+if (!is_int($post) || $post <= 0 ||
+    !in_array($status, array('draft', 'pending', 'auto-draft'), true) ||
+    !is_string($before) || !preg_match('/\A[0-9a-f]{64}\z/', $before) ||
+    !is_string($html) || hash('sha256', $html) !== ($input['html_sha256'] ?? null)) {
+    WP_CLI::error('Invalid conditional update input.');
+}
+// The locking read and all writes must use the same DB session.
+if (get_class($wpdb) !== 'wpdb' || !preg_match('/\A[A-Za-z0-9_]+\z/', $wpdb->posts)) {
+    WP_CLI::error('Conditional update requires the standard WordPress database adapter.');
+}
+$table = $wpdb->posts;
+$retries = $wpdb->reconnect_retries;
+$wpdb->reconnect_retries = 0; // wpdb must not retry a write on a new, unlocked connection.
+$started = $attempted = false;
+$error = $guard = null;
+try {
+    if ($wpdb->query('START TRANSACTION') === false) {
+        throw new RuntimeException('Could not start the conditional update transaction.');
+    }
+    $started = true;
+    $row = $wpdb->get_row($wpdb->prepare(
+        "SELECT post_content, post_status FROM `$table` WHERE ID = %d FOR UPDATE", $post
+    ));
+    if ($wpdb->last_error !== '') {
+        throw new RuntimeException('Could not lock the post for conditional update.');
+    }
+    // Check after taking the table metadata lock, so the engine cannot change mid-write.
+    $engine = $wpdb->get_var($wpdb->prepare(
+        'SELECT ENGINE FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA = DATABASE() AND BINARY TABLE_NAME = BINARY %s', $table
+    ));
+    if ($engine !== 'InnoDB') {
+        throw new RuntimeException('Conditional update requires an InnoDB posts table.');
+    }
+    if (!$row || $row->post_status !== $status || hash('sha256', $row->post_content) !== $before) {
+        throw new RuntimeException('MANACOST_WP_SYNC_CONFLICT');
+    }
+    if ($wpdb->query('SAVEPOINT manacost_wp_sync') === false) {
+        throw new RuntimeException('Could not mark the conditional update transaction.');
+    }
+    $guard = static function ($id, $data) use ($post, $status, $wpdb) {
+        if ((int) $id !== $post) {
+            return;
+        }
+        if ($data['post_status'] !== $status) {
+            throw new RuntimeException('WordPress tried to change the draft status.');
+        }
+        // Core calls this just before its UPDATE. Detect a transaction lost by a hook.
+        if ($wpdb->query('RELEASE SAVEPOINT manacost_wp_sync') === false ||
+            $wpdb->query('SAVEPOINT manacost_wp_sync') === false) {
+            throw new RuntimeException('The conditional update transaction was interrupted.');
+        }
+    };
+    add_action('pre_post_update', $guard, PHP_INT_MAX, 2);
+    $attempted = true;
+    wp_cache_delete($post, 'posts');
+    $result = wp_update_post(wp_slash(array('ID' => $post, 'post_content' => $html)), true);
+    if (is_wp_error($result) || $result !== $post) {
+        throw new RuntimeException(
+            is_wp_error($result) ? $result->get_error_message() : 'WordPress did not update the post.'
+        );
+    }
+    $actual = $wpdb->get_var($wpdb->prepare("SELECT post_status FROM `$table` WHERE ID = %d", $post));
+    if ($actual !== $status) {
+        throw new RuntimeException('WordPress changed the draft status during the update.');
+    }
+    if ($wpdb->query('RELEASE SAVEPOINT manacost_wp_sync') === false ||
+        $wpdb->query('COMMIT') === false) {
+        throw new RuntimeException('Could not confirm commit of the conditional update.');
+    }
+    $started = false;
+} catch (Throwable $failure) {
+    $error = $failure->getMessage();
+} finally {
+    if ($guard !== null) {
+        remove_action('pre_post_update', $guard, PHP_INT_MAX);
+    }
+    if ($started) {
+        $wpdb->query('ROLLBACK');
+    }
+    $wpdb->reconnect_retries = $retries;
+    // Purge again after the transaction, including if hooks populated a shared cache.
+    if ($attempted) {
+        clean_post_cache($post);
+    }
+}
+if ($error !== null) {
+    WP_CLI::error($error);
+}
+echo "MANACOST_WP_SYNC_COMMITTED\n";
+"""
+
 
 class SyncError(RuntimeError):
     """Отказ инструмента: печатается пользователю, код выхода 1."""
@@ -75,10 +175,10 @@ class Remote:
             command = ["sudo", "-n", "-u", self.wp_user, *command]
         return shlex.join(command)
 
-    def _call(self, argv: list[str], what: str) -> str:
+    def _call(self, argv: list[str], what: str, *, payload: str | None = None) -> str:
         try:
             done = self.runner(
-                argv, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT
+                argv, input=payload, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT
             )
         except subprocess.TimeoutExpired as exc:
             raise SyncError(f"{what}: нет ответа за {TIMEOUT} с") from exc
@@ -89,24 +189,23 @@ class Remote:
         # PHP-предупреждения wp-cli в stderr при коде 0 не считаются ошибкой.
         return done.stdout or ""
 
-    def ssh(self, command: str, what: str) -> str:
-        return self._call(["ssh", "-o", "BatchMode=yes", self.host, command], what)
+    def ssh(self, command: str, what: str, *, payload: str | None = None) -> str:
+        return self._call(["ssh", "-o", "BatchMode=yes", self.host, command], what, payload=payload)
 
-    def scp(self, local: Path, remote_path: str) -> None:
-        self._call(
-            ["scp", "-q", "-o", "BatchMode=yes", str(local), f"{self.host}:{remote_path}"],
-            "scp",
+    def snapshot(self, post: int) -> tuple[str, str]:
+        # A single WP_Post snapshot. JSON keeps CR/LF escaped across stdout text decoding.
+        out = self.ssh(
+            self.wp("post", "get", str(post), "--fields=post_content,post_status", "--format=json"),
+            "wp post get",
         )
-
-    def content(self, post: int) -> str:
-        out = self.ssh(self.wp("post", "get", str(post), "--field=post_content"), "wp post get")
-        # wp-cli добавляет перевод строки после значения поля.
-        return out[:-1] if out.endswith("\n") else out
-
-    def status(self, post: int) -> str:
-        return self.ssh(
-            self.wp("post", "get", str(post), "--field=post_status"), "wp post get status"
-        ).strip()
+        try:
+            row = json.loads(out)
+            content, status = row["post_content"], row["post_status"]
+            if isinstance(content, str) and isinstance(status, str):
+                return content, status
+        except (ValueError, KeyError, TypeError):
+            pass
+        raise SyncError("wp post get: нет корректного снимка содержимого и статуса")
 
     def score(self, post: int) -> str | None:
         try:
@@ -117,21 +216,31 @@ class Remote:
             return None
         return value or None
 
-    def update(self, post: int, local: Path) -> None:
-        digest = hashlib.sha256(local.read_bytes()).hexdigest()[:12]
-        remote_path = f"/tmp/manacost-wp-sync-{post}-{digest}.html"
-        self.scp(local, remote_path)
-        quoted = shlex.quote(remote_path)
+    def update(self, post: int, text: str, html_sha: str, before_sha: str, status: str) -> None:
+        payload = json.dumps(
+            {
+                "post": post,
+                "status": status,
+                "before_sha256": before_sha,
+                "html": text,
+                "html_sha256": html_sha,
+            }
+        )
         try:
-            self.ssh(
-                f"chmod 644 {quoted} && " + self.wp("post", "update", str(post), remote_path),
-                "wp post update",
+            result = self.ssh(
+                self.wp("eval", CONDITIONAL_UPDATE),
+                "условное обновление WP",
+                payload=payload,
             )
-        finally:
-            try:
-                self.ssh(f"rm -f {quoted}", "очистка временного файла")
-            except SyncError:
-                pass
+        except SyncError as exc:
+            if "MANACOST_WP_SYNC_CONFLICT" in str(exc):
+                raise SyncError(
+                    f"пост {post} изменился после снимка (содержимое или статус). "
+                    "Запись отменена. Снимите актуальную версию командой pull."
+                ) from exc
+            raise
+        if "MANACOST_WP_SYNC_COMMITTED" not in result.splitlines():
+            raise SyncError("нет подтверждения записи от WP-CLI. Проверьте пост командой pull.")
 
 
 def _errors(stderr: str | None) -> str:
@@ -322,14 +431,14 @@ def _snapshot(html_path: Path, kind: str) -> Path:
 
 
 def pull(remote: Remote, post: int, out: Path) -> str:
-    live = remote.content(post)
+    live, _ = remote.snapshot(post)
     _write(out, live)
     return live
 
 
 def diff(remote: Remote, post: int, base: Path) -> str:
     """Пустая строка — живая версия совпадает с base."""
-    live = remote.content(post)
+    live, _ = remote.snapshot(post)
     base_text = Path(base).read_text(encoding="utf-8")
     return "" if same(base_text, live) else unified(base_text, live, base_name=str(base), post=post)
 
@@ -348,8 +457,9 @@ def push(
 ) -> dict:
     out = out or sys.stdout
     html, run = Path(html), Path(run)
-    text = html.read_text(encoding="utf-8")
-    html_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    html_bytes = html.read_bytes()
+    text = html_bytes.decode("utf-8")
+    html_sha = hashlib.sha256(html_bytes).hexdigest()
     for reason, flag in (
         (allow_unexported, "--allow-unexported"),
         (force_overwrite_live, "--force-overwrite-live"),
@@ -358,7 +468,8 @@ def push(
             raise SyncError(f"{flag} требует непустую причину")
 
     # 1. Правки владельца в админке.
-    before = remote.content(post)
+    before, status_before = remote.snapshot(post)
+    before_sha = hashlib.sha256(before.encode("utf-8")).hexdigest()
     _write(_snapshot(html, "pre"), before)
     base_text = Path(base).read_text(encoding="utf-8")
     if not same(base_text, before):
@@ -375,10 +486,10 @@ def push(
                 "post": post,
                 "reason": force_overwrite_live,
                 "html_sha256": html_sha,
-                "live_sha256": hashlib.sha256(before.encode()).hexdigest(),
+                "live_sha256": before_sha,
             },
         )
-        print(f"ВНИМАНИЕ: перезаписываю правки владельца ({force_overwrite_live}).", file=out)
+        print(f"ВНИМАНИЕ: разрешена перезапись снимка ({force_overwrite_live}).", file=out)
 
     # 2. Проза только из экспорта publish.py.
     article, receipt = exported_article(run)
@@ -408,18 +519,16 @@ def push(
         )
 
     # 3. Только черновики.
-    status_before = remote.status(post)
     if status_before not in EDITABLE_STATUSES:
         raise SyncError(
             f"пост {post} имеет статус {status_before!r}: инструмент обновляет только черновики"
         )
 
     # 4. Заливка.
-    remote.update(post, html)
+    remote.update(post, text, html_sha, before_sha, status_before)
 
     # 5. Статус и снимок после заливки.
-    status_after = remote.status(post)
-    after = remote.content(post)
+    after, status_after = remote.snapshot(post)
     _write(_snapshot(html, "live"), after)
     score = remote.score(post)
     entry = {

@@ -1,8 +1,8 @@
 import hashlib
 import json
 import shlex
+import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 from test_publication_run import TEXT, pass_reader, prepared, reviews, write
@@ -16,44 +16,48 @@ NAV = '<ul>\n<li><a href="#one">Совет</a></li>\n<li><a href="#two">Итог
 
 
 class FakeServer:
-    """ssh/scp без сети: эмулирует wp-cli на одном посте."""
+    """SSH без сети: эмулирует WP-CLI и условную запись одного поста."""
 
     def __init__(self, content: str, status: str = "draft", status_after_update: str | None = None):
         self.content, self.status = content, status
         self.status_after_update = status_after_update
-        self.uploads: dict[str, str] = {}
+        self.before_update = None
+        self.after_snapshot = None
+        self.payloads: list[dict] = []
         self.calls: list[list[str]] = []
+        self.updated = False
 
     def __call__(self, argv, **kwargs):
         self.calls.append(argv)
-        if argv[0] == "scp":
-            remote = argv[-1].split(":", 1)[1]
-            self.uploads[remote] = Path(argv[-2]).read_text(encoding="utf-8")
-            return subprocess.CompletedProcess(argv, 0, "", "")
         assert argv[0] == "ssh" and argv[-2] == "wp.example.invalid"
         words = shlex.split(argv[-1])
         stdout, code = "", 0
-        if words[:2] == ["rm", "-f"]:
-            pass
-        elif "update" in words:
-            assert not any("post_status" in word for word in words)
-            self.content = self.uploads[words[-1]]
+        if words[-2:] == ["eval", wp_draft_sync.CONDITIONAL_UPDATE]:
+            payload = json.loads(kwargs["input"])
+            self.payloads.append(payload)
+            if self.before_update:
+                self.before_update()
+            if (
+                self.status != payload["status"]
+                or hashlib.sha256(self.content.encode()).hexdigest() != payload["before_sha256"]
+            ):
+                return subprocess.CompletedProcess(
+                    argv, 1, "", PHP_WARNING + "Error: MANACOST_WP_SYNC_CONFLICT\n"
+                )
+            self.content = payload["html"]
+            self.updated = True
             if self.status_after_update:
                 self.status = self.status_after_update
-            stdout = "Success: Updated post 42.\n"
-        elif "--field=post_content" in words:
-            stdout = self.content + "\n"
-        elif "--field=post_status" in words:
-            stdout = self.status + "\n"
+            stdout = "MANACOST_WP_SYNC_COMMITTED\n"
+        elif words[-2:] == ["--fields=post_content,post_status", "--format=json"]:
+            stdout = json.dumps({"post_content": self.content, "post_status": self.status})
+            if self.after_snapshot:
+                self.after_snapshot()
         elif "meta" in words:
             stdout = "87\n"
         else:
             code = 1
         return subprocess.CompletedProcess(argv, code, stdout, PHP_WARNING)
-
-    @property
-    def updated(self) -> bool:
-        return any("update" in call[-1] for call in self.calls if call[0] == "ssh")
 
 
 @pytest.fixture
@@ -164,12 +168,12 @@ def test_layout_exceptions_and_wrappers_are_allowed(tmp_path, env, exported_run,
     assert push(server, html, base, exported_run, "--layout-pattern", "^Своя служебная") == 0
     output = capsys.readouterr().out
     assert "статус draft" in output and "_indexpilot_score: 87" in output
-    assert server.content == html_text
-    assert (tmp_path / "new.live.html").read_text(encoding="utf-8") == html_text
+    assert server.content.encode() == html.read_bytes()
+    assert (tmp_path / "new.live.html").read_bytes() == html.read_bytes()
     assert (tmp_path / "new.pre.html").read_text(encoding="utf-8") == base.read_text(
         encoding="utf-8"
     )
-    assert server.uploads and all(path.startswith("/tmp/") for path in server.uploads)
+    assert len(server.payloads) == 1
     events = [json.loads(line)["event"] for line in (exported_run / "wp-sync-log.jsonl").open()]
     assert events == ["push"]
 
@@ -201,6 +205,149 @@ def test_status_publish_after_update_is_an_error(tmp_path, env, exported_run, ca
     server = FakeServer(base.read_text(encoding="utf-8"), status_after_update="publish")
     assert push(server, html, base, exported_run) == 1
     assert "'publish'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("change", ["content", "line_endings", "publish", "pending"])
+def test_push_refuses_new_edit_even_with_overrides(tmp_path, env, exported_run, capsys, change):
+    html, base = files(tmp_path, EXPORTED + "<p>Вне экспорта.</p>\n")
+    original = "<p>Уже известная правка владельца.</p>\r\n"
+    server = FakeServer(original)
+    owner_content, owner_status = original, "draft"
+    if change == "content":
+        owner_content += "<p>Ещё одна правка.</p>"
+    elif change == "line_endings":
+        owner_content = original.replace("\r\n", "\n")
+    else:
+        owner_status = change
+
+    def owner_edit():
+        server.content, server.status = owner_content, owner_status
+
+    server.before_update = owner_edit
+    assert push(
+        server,
+        html,
+        base,
+        exported_run,
+        "--force-overwrite-live",
+        "Известная правка",
+        "--allow-unexported",
+        "Согласовано",
+    ) == 1
+    assert (server.content, server.status) == (owner_content, owner_status)
+    assert not server.updated
+    assert "после снимка" in capsys.readouterr().err
+    assert (tmp_path / "new.pre.html").read_bytes() == original.encode()
+    assert not (tmp_path / "new.live.html").exists()
+    rows = (exported_run / wp_draft_sync.LOG_NAME).read_text(encoding="utf-8").splitlines()
+    assert not any(json.loads(row)["event"] == "push" for row in rows)
+
+
+def test_crlf_hash_matches_sent_bytes(tmp_path, env, exported_run):
+    html, base = files(tmp_path, EXPORTED)
+    content = (EXPORTED + "<p>Вне экспорта.</p>\n").replace("\n", "\r\n").encode()
+    html.write_bytes(content)
+    server = FakeServer("<p>Известная правка владельца.</p>\r\n")
+    # Even if the source file changes mid-command, transfer the reviewed bytes.
+    server.after_snapshot = lambda: html.write_bytes(b"<p>Changed during push.</p>")
+    assert push(
+        server,
+        html,
+        base,
+        exported_run,
+        "--force-overwrite-live",
+        "Известная правка",
+        "--allow-unexported",
+        "Согласовано",
+    ) == 0
+    rows = (exported_run / wp_draft_sync.LOG_NAME).read_text(encoding="utf-8").splitlines()
+    assert [json.loads(row)["event"] for row in rows] == [
+        "force_overwrite_live",
+        "allow_unexported",
+        "push",
+    ]
+    assert all(json.loads(row)["html_sha256"] == hashlib.sha256(content).hexdigest() for row in rows)
+    assert server.payloads[0]["html"].encode() == content
+    assert server.content.encode() == content
+    assert (tmp_path / "new.live.html").read_bytes() == content
+
+
+@pytest.mark.parametrize(
+    "current_status,current_content,result",
+    [
+        ("draft", "Original\r\n", "commit"),
+        ("pending", "Original\r\n", "conflict"),
+        ("draft", "Original\n", "conflict"),
+        ("draft", "Original\r\n", "update_error"),
+    ],
+)
+def test_php_helper_transaction_contract(tmp_path, current_status, current_content, result):
+    php = shutil.which("php")
+    if php is None:
+        pytest.skip("PHP CLI is needed to exercise the WP-CLI helper")
+    helper = tmp_path / "conditional.php"
+    # Execute the shipped PHP, not a second implementation of its conditional write.
+    # The stubs verify call order. Actual locking depends on InnoDB.
+    stubs = """<?php
+class WP_CLI {
+    public static function error($message) { fwrite(STDERR, $message); exit(1); }
+}
+class wpdb {
+    public $posts = 'wp_posts', $reconnect_retries = 5, $last_error = '';
+    public function prepare($sql, $arg) { return $sql; }
+    public function query($sql) {
+        if ($this->reconnect_retries !== 0) { throw new RuntimeException('Reconnect enabled'); }
+        echo $sql, "\\n";
+        return 0;
+    }
+    public function get_row($sql) { echo $sql, "\\n"; return json_decode($GLOBALS['argv'][1]); }
+    public function get_var($sql) { return strpos($sql, 'ENGINE') !== false ? 'InnoDB' : 'draft'; }
+}
+function add_action($name, $function, $priority, $args) { $GLOBALS['guard'] = $function; }
+function remove_action(...$args) {}
+function wp_cache_delete(...$args) { echo "cache before\\n"; }
+function clean_post_cache($id) { echo "cache after\\n"; }
+function wp_slash($data) { return $data; }
+function wp_update_post($data, $wp_error) {
+    if (array_keys($data) !== ['ID', 'post_content']) { throw new RuntimeException('Extra fields'); }
+    ($GLOBALS['guard'])($data['ID'], ['post_status' => 'draft']);
+    echo "core update\\n";
+    return $GLOBALS['argv'][2] === 'update_error' ? 0 : $data['ID'];
+}
+function is_wp_error($result) { return false; }
+$wpdb = new wpdb();
+"""
+    helper.write_text(stubs + wp_draft_sync.CONDITIONAL_UPDATE, encoding="utf-8")
+    html = "<p>A \\ и Б</p>\r\n"
+    payload = {
+        "post": 42,
+        "status": "draft",
+        "before_sha256": hashlib.sha256(b"Original\r\n").hexdigest(),
+        "html": html,
+        "html_sha256": hashlib.sha256(html.encode()).hexdigest(),
+    }
+    row = {"post_status": current_status, "post_content": current_content}
+    done = subprocess.run(
+        [php, str(helper), json.dumps(row), result],
+        input=json.dumps(payload),
+        capture_output=True,
+        encoding="utf-8",
+        timeout=10,
+    )
+    trace = done.stdout.splitlines()
+    assert trace[0] == "START TRANSACTION"
+    assert trace[1].endswith("FOR UPDATE")
+    if result == "conflict":
+        assert done.returncode == 1 and done.stderr == "MANACOST_WP_SYNC_CONFLICT"
+        assert trace[2:] == ["ROLLBACK"]
+    else:
+        assert trace.index("cache before") < trace.index("core update")
+        if result == "update_error":
+            assert done.returncode == 1
+            assert trace[-2:] == ["ROLLBACK", "cache after"]
+        else:
+            assert done.returncode == 0, done.stderr
+            assert trace[-3:] == ["COMMIT", "cache after", "MANACOST_WP_SYNC_COMMITTED"]
 
 
 def test_published_post_is_not_updated(tmp_path, env, exported_run, capsys):
