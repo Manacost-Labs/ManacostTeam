@@ -30,6 +30,8 @@ _NON_HERO_SLOTS = frozenset(
         "vfx_clash",
         "vfx_shockwave",
         "speech_bubble",
+        "chain_iron",
+        "ribbon",
     }
 )
 _SCREEN_VFX_KEYWORDS = ("clash_vfx", "embers", "stardust", "motes", "splinters", "sparks")
@@ -41,6 +43,12 @@ _WATERMARK_WATCHLIST = (
     "bartender_bob_classic",
     "the_shadow_of_doubt",
     "11_hero_cthun",
+    "cap_107",
+    "cannonmaster",
+    "core_drg_024",
+    "sky_raider",
+    "core_new1_027",
+    "southsea_captain",
 )
 _STALE_SEASON_PATTERNS = ("keyart_duos", "20.2keyart", "confetti_kara")
 
@@ -260,8 +268,13 @@ def save_contact_preview(src: Path, dst: Path) -> str:
         canvas.paste(card, (16, y_row2 + 20))
 
         x_loupe = 16 + card.width + 24
-        draw.text((x_loupe, y_row2), "HEADER / CROWN SAFE-ZONE LOUPE (1.45x)", fill=(56, 189, 248))
+        draw.text((x_loupe, y_row2), "HEADER / CROWN SAFE-ZONE LOUPE (1.45x, dashed=y190)", fill=(56, 189, 248))
         canvas.paste(hdr_zoom, (x_loupe, y_row2 + 20))
+        # Draw non-destructive safe eye-line reference guide at source y=190 on the QC loupe only
+        y_safe = y_row2 + 20 + int(round(190 * 1.45))
+        if y_safe < y_row2 + 20 + hdr_zoom.height:
+            for dx in range(0, hdr_zoom.width, 14):
+                draw.line([(x_loupe + dx, y_safe), (min(x_loupe + hdr_zoom.width - 1, x_loupe + dx + 7), y_safe)], fill=(56, 189, 248), width=1)
 
         dst.parent.mkdir(parents=True, exist_ok=True)
         canvas.save(dst, quality=92)
@@ -359,6 +372,14 @@ def inspect_pcraft_layers(
                     "message": "Battlegrounds cover is missing canonical [354] bg golden crown badge",
                 }
             )
+        if genre == "deck_guide" and 354 in visible_ids:
+            issues.append(
+                {
+                    "severity": "fail",
+                    "code": "unexpected_bg_crown_on_ladder",
+                    "message": "Standard/Wild deck_guide cover has [354] bg Battlegrounds crown visible; switch chrome to a class badge",
+                }
+            )
 
     return {
         "pcraft": str(pcraft_path),
@@ -368,12 +389,51 @@ def inspect_pcraft_layers(
     }, issues
 
 
+def detect_corner_signature(path: Path) -> list[str]:
+    """Detect high-contrast isolated artist signatures/monograms or logos in bottom-left/bottom-right corners."""
+    try:
+        from PIL import Image
+        import numpy as np
+    except ImportError:
+        return []
+    try:
+        with Image.open(path) as im:
+            if min(im.size) < 600:
+                return []
+            rgb = im.convert("RGB")
+            w, h = rgb.size
+            nw = 600
+            nh = max(100, int(round(h * (nw / float(w)))))
+            arr = np.asarray(rgb.resize((nw, nh), Image.Resampling.LANCZOS), dtype=np.float32) / 255.0
+    except Exception:
+        return []
+
+    lum = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+    lap = np.abs(-4.0 * lum[1:-1, 1:-1] + lum[:-2, 1:-1] + lum[2:, 1:-1] + lum[1:-1, :-2] + lum[1:-1, 2:])
+    lh, lw = lap.shape
+    ch, cw = max(16, int(lh * 0.085)), max(24, int(lw * 0.15))
+    if cw * 2 >= lw or ch >= lh:
+        return []
+
+    hits: list[str] = []
+    for label, corner, ref in (
+        ("bottom-left", lap[lh - ch :, :cw], lap[lh - ch :, cw : cw * 2]),
+        ("bottom-right", lap[lh - ch :, lw - cw :], lap[lh - ch :, lw - cw * 2 : lw - cw]),
+    ):
+        hi_c = float((corner > 0.14).mean())
+        hi_r = float((ref > 0.14).mean())
+        ratio = (hi_c + 0.002) / (hi_r + 0.002)
+        if hi_c >= 0.045 and ratio >= 2.2:
+            hits.append(label)
+    return hits
+
+
 def inspect_spec_sources(spec_path: Path, *, cover_path: Path | None = None) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
     """Audit hero slot resolutions, original-art gamma fidelity, double frames, watermarks, and season freshness."""
     issues: list[dict[str, str]] = []
     if not spec_path.is_file():
         return None, issues
-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
     slots = spec.get("slots") or {}
     opts = spec.get("options") or {}
     chrome = spec.get("chrome") or {}
@@ -436,7 +496,9 @@ def inspect_spec_sources(spec_path: Path, *, cover_path: Path | None = None) -> 
                     "message": f"Slot {key!r} uses older-season keyart ({p.name}); prefer current-season BaconLobby_Keyart_Illustration",
                 }
             )
+        watchlist_hit = False
         if any(wname in low_name for wname in _WATERMARK_WATCHLIST) and float(cfg.get("crop_bottom", 0.0)) < 0.04:
+            watchlist_hit = True
             issues.append(
                 {
                     "severity": "warn",
@@ -447,6 +509,16 @@ def inspect_spec_sources(spec_path: Path, *, cover_path: Path | None = None) -> 
 
         if not p.is_file():
             continue
+        if not watchlist_hit and float(cfg.get("crop_bottom", 0.0)) < 0.04:
+            corner_hits = detect_corner_signature(p)
+            if corner_hits:
+                issues.append(
+                    {
+                        "severity": "warn",
+                        "code": "possible_corner_signature",
+                        "message": f"Slot {key!r} ({p.name}) has sharp isolated mark/signature in {', '.join(corner_hits)}; inspect & set crop_bottom if needed",
+                    }
+                )
         try:
             _, w, h = read_image_header(p)
         except Exception:

@@ -59,19 +59,19 @@ python tools/publish_team_skills.py release --execute  # GitHub Release v<вер
 
 | Team | ZIP/skill | Прямой вызов Claude Code |
 | --- | --- | --- |
-| EditorTeam | editor-team-1.13.0 | /editor-team |
-| EditorTeam | manacost-publish-1.11.0 | /manacost-publish |
-| ResearchTeam | research-team-1.10.4 | /research-team |
+| EditorTeam | editor-team-1.24.0 | /editor-team |
+| EditorTeam | manacost-publish-1.20.0 | /manacost-publish |
+| ResearchTeam | research-team-1.14.2 | /research-team |
 | SVGTeam | svg-team-1.0.1 | /svg-team |
-| TranslateTeam | translate-team-1.2.1 | /translate-team |
+| TranslateTeam | translate-team-1.2.3 | /translate-team |
 | XMLTeam | xml-team-1.0.1 | /xml-team |
-| JobTeam | job-team-1.0.1 | /job-team |
+| JobTeam | job-team-1.0.2 | /job-team |
 | MarketingTeam | marketing-team-1.0.1 | /marketing-team |
 | Подсветка карт | card-shortcodes-1.0.3 | /card-shortcodes |
 | SEO к статье | article-seo-1.1.0 | /article-seo |
 | Заголовки и подзаголовки | article-titles-1.1.0 | /article-titles |
 | Инфографика гайдов (без пергамента) | guide-infographics-1.0.0 | /guide-infographics |
-| PSDTeam (обложки в PhotoCraft) | psd-team-1.6.1 | /psd-team |
+| PSDTeam (обложки в PhotoCraft) | psd-team-1.7.0 | /psd-team |
 
 **Claude web:** загрузите отдельный ZIP в Customize → Skills при включённом Code execution. Доступность меню зависит от настроек аккаунта/организации. [Официальная инструкция](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
 

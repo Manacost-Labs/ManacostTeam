@@ -56,11 +56,11 @@
 
 ### Шаг A — Машинный аудит (`cover_qc.py --pcraft ... --spec ... --contact-preview ...`)
 Проверяй отсутствие всех критичных и предупреждающих кодов:
-- **Качество и резкость:** `non_canonical_size`, `xmp_metadata_bloat`, `chroma_subsampling_420`, `blurry_cover_detail` (`sharpness_score < 4.5`), `low_res_center_art`, `mixed_res_blur_contrast`, `potential_watermark_uncropped`.
+- **Качество и резкость:** `non_canonical_size`, `xmp_metadata_bloat`, `chroma_subsampling_420`, `blurry_cover_detail` (`sharpness_score < 4.5`), `low_res_center_art`, `mixed_res_blur_contrast`, `potential_watermark_uncropped`, `possible_corner_signature` (пиксельный детектор подписей/монограмм в нижних углах).
 - **Оригинальная гамма художника:** `vfx_normal_blend`, `heavy_shadow_layer_283`, `heavy_bottom_veil`, `gamma_override_tamper`, `milky_veil_detected`, `gamma_saturation_drop`, `gamma_oversaturation`, `gamma_darkening_drift`.
-- **Композиция, целостность и сезон:** `missing_brand_header`, `missing_bg_crown`, `excessive_empty_void` (`dead_space_ratio >= 45%`), `double_inner_frame`, `stale_season_keyart`.
+- **Композиция, целостность и сезон:** `missing_brand_header`, `missing_bg_crown`, `unexpected_bg_crown_on_ladder` (корона БГ `[354]` на ладдерном гайде `deck_guide`), `excessive_empty_void` (`dead_space_ratio >= 45%`), `double_inner_frame`, `stale_season_keyart`.
 
-### Шаг B — Визуальный аудит глазами (полный кадр `1176×597` + карточка `356×181` + лупа шапки `1.45×`)
+### Шаг B — Визуальный аудит глазами (полный кадр `1176×597` + карточка `356×181` + лупа шапки `1.45×` с пунктиром `y=190`)
 **Даже зелёный `PASS` не заменяет глаза.** Открой готовый `cover.jpg` и `cover_qc_preview.jpg` на 100% масштабе и проверь все 10 пунктов:
 
 1. **Актуальность сезона и живого пула:** все герои, существа и киарт точно из *текущего* сезона/патча, нет ротированных карт и киартов прошлых лет?

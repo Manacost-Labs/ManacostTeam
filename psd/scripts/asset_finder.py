@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import sys
 import urllib.parse
@@ -476,6 +477,118 @@ def cmd_fetch_art(args: argparse.Namespace) -> int:
     return 1
 
 
+_FORMAT_NAMES = {1: "Wild", 2: "Standard", 3: "Classic", 4: "Twist"}
+
+
+def decode_deckstring(code: str) -> dict[str, Any]:
+    """Decode a Hearthstone deckstring (AAEC... / AAEBA...) into format, hero dbfIds, and (dbfId, count) pairs."""
+    cleaned = code.strip()
+    for line in cleaned.splitlines():
+        s = line.strip()
+        if s and not s.startswith("#") and len(s) >= 24:
+            cleaned = s
+            break
+    raw = base64.b64decode(cleaned)
+    idx = 0
+
+    def _varint() -> int:
+        nonlocal idx
+        res, shift = 0, 0
+        while idx < len(raw):
+            b = raw[idx]
+            idx += 1
+            res |= (b & 0x7F) << shift
+            if not (b & 0x80):
+                return res
+            shift += 7
+        raise ValueError("Unexpected EOF while reading deckstring varint")
+
+    reserved = _varint()
+    version = _varint()
+    if reserved != 0 or version != 1:
+        raise ValueError(f"Unsupported deckstring header: reserved={reserved}, version={version}")
+    fmt_id = _varint()
+    n_heroes = _varint()
+    heroes = [_varint() for _ in range(n_heroes)]
+    cards: list[tuple[int, int]] = []
+    for count in (1, 2):
+        n = _varint()
+        for _ in range(n):
+            cards.append((_varint(), count))
+    n_many = _varint()
+    for _ in range(n_many):
+        dbf = _varint()
+        cnt = _varint()
+        cards.append((dbf, cnt))
+    sideboards: list[dict[str, int]] = []
+    if idx < len(raw) and _varint() == 1:
+        for count in (1, 2):
+            n = _varint()
+            for _ in range(n):
+                sideboards.append({"dbfId": _varint(), "ownerDbfId": _varint(), "count": count})
+        n_many_sb = _varint()
+        for _ in range(n_many_sb):
+            dbf = _varint()
+            owner = _varint()
+            cnt = _varint()
+            sideboards.append({"dbfId": dbf, "ownerDbfId": owner, "count": cnt})
+    return {
+        "format_id": fmt_id,
+        "format": _FORMAT_NAMES.get(fmt_id, f"Format({fmt_id})"),
+        "hero_dbf_ids": heroes,
+        "cards": [{"dbfId": dbf, "count": cnt} for dbf, cnt in cards],
+        "sideboards": sideboards,
+    }
+
+
+def cmd_decode_deck(args: argparse.Namespace) -> int:
+    decoded = decode_deckstring(args.deck_code)
+    cache_dir = Path(args.cache_dir)
+    cards_ru = _load_or_fetch_catalog(args.cards_ru, HSJSON_RU_URL, cache_dir, "cards.ruRU.json")
+    cards_en = None if args.no_en else _load_or_fetch_catalog(args.cards_en, HSJSON_EN_URL, cache_dir, "cards.enUS.json")
+    ru_by_dbf = {int(c["dbfId"]): c for c in cards_ru if c.get("dbfId") is not None}
+    en_by_id = {str(c.get("id", "")): str(c.get("name", "")) for c in (cards_en or []) if c.get("id")}
+
+    heroes = []
+    for h_dbf in decoded["hero_dbf_ids"]:
+        hc = ru_by_dbf.get(h_dbf, {})
+        hid = str(hc.get("id", ""))
+        heroes.append({"dbfId": h_dbf, "id": hid, "name_ru": hc.get("name"), "name_en": en_by_id.get(hid), "cardClass": hc.get("cardClass")})
+
+    rarity_order = {"LEGENDARY": 0, "EPIC": 1, "RARE": 2, "COMMON": 3, "FREE": 4}
+    resolved_cards = []
+    for entry in decoded["cards"]:
+        dbf = entry["dbfId"]
+        c = ru_by_dbf.get(dbf, {})
+        cid = str(c.get("id", ""))
+        resolved_cards.append(
+            {
+                "count": entry["count"],
+                "dbfId": dbf,
+                "id": cid,
+                "name_ru": c.get("name"),
+                "name_en": en_by_id.get(cid),
+                "cost": c.get("cost"),
+                "rarity": c.get("rarity"),
+                "type": c.get("type"),
+                "set": c.get("set"),
+                "cardClass": c.get("cardClass"),
+                "races": c.get("races") or ([c["race"]] if c.get("race") else []),
+                "urls": art_urls_for_id(cid) if cid else None,
+            }
+        )
+    resolved_cards.sort(key=lambda r: (rarity_order.get(str(r.get("rarity") or ""), 9), int(r.get("cost") or 0), str(r.get("id") or "")))
+    out = {
+        "format": decoded["format"],
+        "format_id": decoded["format_id"],
+        "heroes": heroes,
+        "card_count": sum(int(c["count"]) for c in resolved_cards),
+        "cards": resolved_cards,
+    }
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_crop_board(args: argparse.Namespace) -> int:
     parts = [float(v.strip()) for v in args.box.split(",")]
     if len(parts) != 4:
@@ -517,6 +630,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_f.add_argument("--min-similarity", type=float, default=0.48, help="Minimum visual match score for Wiki art (default 0.48)")
     p_f.add_argument("--trim-letterbox", action="store_true", help="Auto-trim white sidebars on HSJSON orig PNG")
     p_f.set_defaults(func=cmd_fetch_art)
+
+    p_d = sub.add_parser("decode-deck", help="Decode a Hearthstone deckstring (AAEC.../AAEBA...) into current card IDs, RU/EN names & art URLs")
+    p_d.add_argument("deck_code", help="Hearthstone deckstring code")
+    p_d.add_argument("--cards-ru", help="Local cards.ruRU.json path (skips download)")
+    p_d.add_argument("--cards-en", help="Local cards.enUS.json path (skips download)")
+    p_d.add_argument("--no-en", action="store_true", help="Skip fetching enUS catalog")
+    p_d.add_argument("--cache-dir", default=str(Path.home() / ".cache" / "manacost-psd"), help="Cache directory")
+    p_d.set_defaults(func=cmd_decode_deck)
 
     p_c = sub.add_parser("crop-board", help="Crop a 16:9 game screenshot cleanly to 1176x597 board canvas")
     p_c.add_argument("input", help="Source screenshot (.png/.jpg/.webp)")
