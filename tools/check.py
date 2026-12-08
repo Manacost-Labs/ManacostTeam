@@ -52,6 +52,13 @@ CHECKS = {
             unit_tests(pattern="test_server_api.py"),
         ],
     ),
+    "studio": (
+        "Manacost Studio: HTTP-контракты и браузерные API",
+        ".",
+        [
+            [sys.executable, "-m", "pytest", "-q", "studio/tests"],
+        ],
+    ),
     "install": (
         "Установщик и WordPress",
         ".",

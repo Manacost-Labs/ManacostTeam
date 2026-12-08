@@ -1,7 +1,7 @@
 # Как менять ManacostTeam
 
 Начните с [AGENTS.md](AGENTS.md) и инструкций выбранного модуля.
-[Карта каталогов](README.md#структура) показывает расположение исходников,
+[Карта каталогов](CONTEXT.md) показывает расположение исходников,
 [указатель документации](docs/README.md) — действующие контракты и отчёты.
 У модулей собственные зависимости; устанавливайте только необходимые для задачи.
 
@@ -17,6 +17,8 @@
 | SVG-генератор | `svg/hearthstone-svg-charts/scripts/` | Генерация затронутого spec и `validate.py`; см. ниже |
 | Найм и маркетинг | `job/sources/`, `marketing/specializations/` | Проверка инструкций, ссылок и соответствующего checklist; при изменении состава пакета — `packages` |
 | Игры, профили и общий контекст | `shared/manacost_context.py`, `games/registry.json`, `profiles/` | `python tools/check.py context`; затем проверки затронутых потребителей |
+| Браузерные инструменты Manacost Studio | `studio/app/`, `studio/static/`; инструкции — `studio/AGENTS.md` | `python tools/check.py studio` в окружении с `studio/requirements.txt` и pytest |
+| Синхронизация черновика WordPress | `editor/src/editorteam/wp_draft_sync.py`; контракт — [WP_DRAFT_SYNC](docs/WP_DRAFT_SYNC.md) | `python -m pytest -q editor/tests/test_wp_draft_sync.py` в окружении EditorTeam |
 | Серверный API | `server/api.py` | `python tools/check.py server` |
 | Установка, Compose и WordPress | `tools/install.py`, `deploy/compose.yaml`, `server/Dockerfile`, `integrations/wordpress/` | `python tools/check.py install server`; контейнерные изменения дополнительно проверяются Docker |
 | Переносимые навыки и упаковка | `teams/`, `teams/registry.json`, `tools/build_team_skills.py`, `tools/publish_team_skills.py` | `python tools/check.py packages` |
@@ -25,7 +27,7 @@
 | Корневая инфраструктура и межмодульные контракты | `tools/`, `tests/`, `docs/`, `.github/workflows/` | `python tools/check.py root`; упаковка — отдельно `packages` |
 
 `root` запускает корневой каталог `tests/`, включая smoke распакованных пакетов.
-Это не полный прогон семи модулей. В `tests/` остаются проверки общих контрактов
+Это не полный прогон отдельных модулей. В `tests/` остаются проверки общих контрактов
 и локальных workflows; внутренние тесты модуля добавляйте рядом с его кодом.
 
 ## Запустить нужные проверки

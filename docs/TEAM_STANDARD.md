@@ -36,7 +36,7 @@
 
 Исходные Teams и персональные материалы не удаляются. Старые Job `.skill` сохраняются; их редактируемые исходники теперь находятся в job/sources. Marketing перенесён с сохранением специализаций, лицензий и правил рекламы. Кампании, секреты, личные research bundles и непроверенные кандидатные корпусы не входят в общие пакеты.
 
-Сборка всех девяти навыков:
+Сборка и проверка навыков из реестра:
 
 ```powershell
 python tools/build_team_skills.py
@@ -57,27 +57,15 @@ python tools/publish_team_skills.py release --execute  # GitHub Release v<вер
 берёт ZIP из локальной сборки, из `--archives DIR` или скачивает ассет GitHub Release, проверяет SHA256 по манифесту и сохраняет существующие правки; версии навыков не меняются.
 Сервер и WordPress подключаются отдельно по той же инструкции.
 
-| Team | ZIP/skill | Прямой вызов Claude Code |
-| --- | --- | --- |
-| EditorTeam | editor-team-1.13.0 | /editor-team |
-| EditorTeam | manacost-publish-1.11.0 | /manacost-publish |
-| ResearchTeam | research-team-1.10.4 | /research-team |
-| SVGTeam | svg-team-1.0.1 | /svg-team |
-| TranslateTeam | translate-team-1.2.1 | /translate-team |
-| XMLTeam | xml-team-1.0.1 | /xml-team |
-| JobTeam | job-team-1.0.1 | /job-team |
-| MarketingTeam | marketing-team-1.0.1 | /marketing-team |
-| Подсветка карт | card-shortcodes-1.0.3 | /card-shortcodes |
-| SEO к статье | article-seo-1.1.0 | /article-seo |
-| Заголовки и подзаголовки | article-titles-1.1.0 | /article-titles |
-| Инфографика гайдов (без пергамента) | guide-infographics-1.0.0 | /guide-infographics |
-| PSDTeam (обложки в PhotoCraft) | psd-team-1.6.1 | /psd-team |
+Имя команды и версию берите из [реестра Teams](../teams/registry.json), а имя
+собранного архива — из `index.json` выбранного выпуска. Обычно каталог навыка
+`<name>` соответствует вызову `$<name>` в Codex и `/<name>` в Claude Code.
 
 **Claude web:** загрузите отдельный ZIP в Customize → Skills при включённом Code execution. Доступность меню зависит от настроек аккаунта/организации. [Официальная инструкция](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
 
 **Claude Code:** распакуйте ZIP с папкой навыка в `.claude/skills/` проекта или в пользовательский каталог навыков. Имя SKILL.md становится `/name`. В этом репозитории уже есть тонкие `.claude/commands` с теми же именами; они разрешают локальные ресурсы через registry. Для combined plugin namespace будет `/manacost-team:research-team` и аналогично для остальных навыков. [Официальный контракт skills](https://code.claude.com/docs/en/skills).
 
-**Локальный Codex:** `.agents/skills/` содержит десять тонких entrypoints для основного репозитория. Они читают канонический SKILL.md из `teams/` и разрешают ресурсы по registry. Исходная папка ManacostTeam тоже получила локальные entrypoints Codex/Claude, направляющие работу в основную копию. После обновления списка навыков их можно выбрать через `/skills`, `$name` или доступный slash picker.
+**Локальный Codex:** `.agents/skills/` содержит тонкие entrypoints для основного репозитория. Они читают канонический SKILL.md из `teams/` и разрешают ресурсы по registry. Исходная папка ManacostTeam тоже получила локальные entrypoints Codex/Claude, направляющие работу в основную копию. После обновления списка навыков их можно выбрать через `/skills`, `$name` или доступный slash picker.
 
 **ChatGPT desktop / Codex:** отдельные ZIP предназначены для доступного интерфейса standalone/custom skills. В ChatGPT web/mobile используйте combined plugin через поддерживаемый интерфейс plugins/marketplace. Plugin содержит portable plugin.json и совместимый Claude manifest; MCP-сервер не требуется. Явный вызов навыка в ChatGPT — через `@`, в Codex — через `$`; enabled skills могут появляться в slash list, но стабильная команда `/name` зависит от клиента. Обычная отправка ZIP в сообщение не регистрирует постоянную команду. Не отправляйте пакет на публичную публикацию без отдельной задачи. [OpenAI: build skills](https://learn.chatgpt.com/docs/build-skills), [slash commands](https://learn.chatgpt.com/docs/reference/slash-commands), [упаковка plugins](https://developers.openai.com/plugins/build/plugins).
 
@@ -91,4 +79,4 @@ python tools/publish_team_skills.py release --execute  # GitHub Release v<вер
 
 ## Проверка релиза
 
-Минимум: module tests для изменения поведения; validation девяти entrypoints; импорт/запуск helpers из распакованных ZIP; повторная сборка с --check; plugin manifests; git diff --check; inspection staged paths; remote SHA после push. Полный прогон всех модулей нужен только когда затронуты их contracts/runtime. Не объединяйте устаревшие README-baselines с результатами свежих тестов.
+Минимум: module tests для изменения поведения; валидация точек входа из реестра; импорт/запуск helpers из распакованных ZIP; повторная сборка с --check; plugin manifests; git diff --check; inspection staged paths; remote SHA после push. Полный прогон всех модулей нужен только когда затронуты их contracts/runtime. Не объединяйте устаревшие README-baselines с результатами свежих тестов.
