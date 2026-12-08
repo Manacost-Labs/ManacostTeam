@@ -21,9 +21,7 @@ def codes(text: str, **kwargs) -> list[str]:
 
 
 def mechanics(text: str, **kwargs) -> list[dict]:
-    return [
-        f for f in check_bg_mechanics(text, **kwargs) if not f["id"].startswith("style.")
-    ]
+    return [f for f in check_bg_mechanics(text, **kwargs) if not f["id"].startswith("style.")]
 
 
 def style_codes(text: str, **kwargs) -> list[str]:
@@ -325,7 +323,8 @@ class TestTavernBuff:
 class TestEmDash:
     def test_dash_in_prose_is_warning(self):
         found = [
-            f for f in check_bg_mechanics("Голдринн — главный источник бафа.")
+            f
+            for f in check_bg_mechanics("Голдринн — главный источник бафа.")
             if f["id"] == "style.em_dash"
         ]
         assert [f["severity"] for f in found] == ["warning"]
@@ -420,7 +419,8 @@ DUELIST_PHRASE = (
 class TestUnverifiedMechanic:
     def test_duelist_claim_with_dossier(self):
         found = [
-            f for f in mechanics(DUELIST_PHRASE, dossier=DUELIST_DOSSIER)
+            f
+            for f in mechanics(DUELIST_PHRASE, dossier=DUELIST_DOSSIER)
             if f["id"] == "bg.unverified_mechanic"
         ]
         assert len(found) == 1

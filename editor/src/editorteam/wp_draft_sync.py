@@ -178,7 +178,12 @@ class Remote:
     def _call(self, argv: list[str], what: str, *, payload: str | None = None) -> str:
         try:
             done = self.runner(
-                argv, input=payload, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT
+                argv,
+                input=payload,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=TIMEOUT,
             )
         except subprocess.TimeoutExpired as exc:
             raise SyncError(f"{what}: нет ответа за {TIMEOUT} с") from exc

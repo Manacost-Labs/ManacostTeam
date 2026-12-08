@@ -666,9 +666,7 @@ def check_bg_mechanics(
         sentence = prose[s_start:s_end]
         for match in RIGHT_IN_TAVERN.finditer(sentence):
             if BUFF_WORDS.search(sentence):
-                findings.append(
-                    _tavern_buff(text, s_start + match.start(), s_start + match.end())
-                )
+                findings.append(_tavern_buff(text, s_start + match.start(), s_start + match.end()))
 
     offset = 0
     for line in _blank(plain, QUOTED).split("\n"):
@@ -735,7 +733,9 @@ def check_bg_mechanics(
         claims = _blank(plain, QUOTED)
         for s_start, s_end in _spans(_SENTENCE, claims):
             sentence = claims[s_start:s_end]
-            names = sorted({n for _, _, n in _dossier_mentions(name_patterns, plain[s_start:s_end])})
+            names = sorted(
+                {n for _, _, n in _dossier_mentions(name_patterns, plain[s_start:s_end])}
+            )
             if not names:
                 continue
             claim = ENGINE_CLAIM.search(sentence)

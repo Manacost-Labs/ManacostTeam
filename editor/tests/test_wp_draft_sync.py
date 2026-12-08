@@ -224,16 +224,19 @@ def test_push_refuses_new_edit_even_with_overrides(tmp_path, env, exported_run, 
         server.content, server.status = owner_content, owner_status
 
     server.before_update = owner_edit
-    assert push(
-        server,
-        html,
-        base,
-        exported_run,
-        "--force-overwrite-live",
-        "Известная правка",
-        "--allow-unexported",
-        "Согласовано",
-    ) == 1
+    assert (
+        push(
+            server,
+            html,
+            base,
+            exported_run,
+            "--force-overwrite-live",
+            "Известная правка",
+            "--allow-unexported",
+            "Согласовано",
+        )
+        == 1
+    )
     assert (server.content, server.status) == (owner_content, owner_status)
     assert not server.updated
     assert "после снимка" in capsys.readouterr().err
@@ -250,23 +253,28 @@ def test_crlf_hash_matches_sent_bytes(tmp_path, env, exported_run):
     server = FakeServer("<p>Известная правка владельца.</p>\r\n")
     # Even if the source file changes mid-command, transfer the reviewed bytes.
     server.after_snapshot = lambda: html.write_bytes(b"<p>Changed during push.</p>")
-    assert push(
-        server,
-        html,
-        base,
-        exported_run,
-        "--force-overwrite-live",
-        "Известная правка",
-        "--allow-unexported",
-        "Согласовано",
-    ) == 0
+    assert (
+        push(
+            server,
+            html,
+            base,
+            exported_run,
+            "--force-overwrite-live",
+            "Известная правка",
+            "--allow-unexported",
+            "Согласовано",
+        )
+        == 0
+    )
     rows = (exported_run / wp_draft_sync.LOG_NAME).read_text(encoding="utf-8").splitlines()
     assert [json.loads(row)["event"] for row in rows] == [
         "force_overwrite_live",
         "allow_unexported",
         "push",
     ]
-    assert all(json.loads(row)["html_sha256"] == hashlib.sha256(content).hexdigest() for row in rows)
+    assert all(
+        json.loads(row)["html_sha256"] == hashlib.sha256(content).hexdigest() for row in rows
+    )
     assert server.payloads[0]["html"].encode() == content
     assert server.content.encode() == content
     assert (tmp_path / "new.live.html").read_bytes() == content

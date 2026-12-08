@@ -359,7 +359,8 @@ def reviews(run):
     from editorteam.owner_review import genre_assignment
     from editorteam.publication_run import _author_context, _load
 
-    candidate = Path(task["inputs"]["draft"]).read_text(encoding="utf-8")
+    # Reviews bind to the exact candidate bytes, including CRLF on Windows.
+    candidate = Path(task["inputs"]["draft"]).read_bytes().decode("utf-8")
     context = _author_context(run, _load(run))[0]
     literary = {
         **hashes,
@@ -384,9 +385,7 @@ def reviews(run):
         "whole_article_checked": True,
     }
     if "author_context_sha256" in task:
-        literary["structure_review"] = structure_assessment(
-            Path(task["inputs"]["draft"]).read_text(encoding="utf-8")
-        )
+        literary["structure_review"] = structure_assessment(candidate)
         literary["plan_checks"] = [
             {
                 "id": row["id"],
@@ -446,7 +445,6 @@ def reviews(run):
     if task["review_contract_version"] >= 3:
         from editorteam.editorial_practices import prepare
 
-        candidate = Path(task["inputs"]["draft"]).read_text(encoding="utf-8")
         original = task.get("original")
         snapshots = json.loads(Path(task["inputs"]["sources"]).read_text(encoding="utf-8"))
         packet = prepare(candidate, original=original, snapshots=snapshots)

@@ -5,7 +5,7 @@
       "name": "editor-team",
       "team": "EditorTeam",
       "module": "editor",
-      "version": "1.24.0",
+      "version": "1.24.1",
       "source": "teams/editor-team",
       "resources": [
         {
@@ -349,7 +349,7 @@
       "name": "manacost-publish",
       "team": "EditorTeam",
       "module": "editor",
-      "version": "1.20.0",
+      "version": "1.20.1",
       "source": "teams/manacost-publish",
       "resources": [
         {
@@ -585,5 +585,5 @@
       ]
     }
   ],
-  "release_version": "1.20.45"
+  "release_version": "1.20.47"
 }
