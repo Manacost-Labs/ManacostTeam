@@ -7,7 +7,7 @@
   "chrome": {
     "mode": "battlegrounds",
     "wild": false,
-    "shadow_opacity": 0.22
+    "shadow_opacity": 0.08
   },
   "slots": {
     "center": {
@@ -42,8 +42,8 @@
     }
   },
   "options": {
-    "breach_color": "#f97316",
-    "left_color": "#a855f7",
-    "right_color": "#4ade80"
+    "breach_glow_color": "#f97316",
+    "left_seam_color": "#a855f7",
+    "right_seam_color": "#4ade80"
   }
 }
