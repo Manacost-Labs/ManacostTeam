@@ -53,7 +53,7 @@
 
 ## Тела запросов к апстримам
 
-Редактура и перевод с патчем формируют тела так же, как `server/api.py:prepare_request`: `{text, task_context, profile?, mode?}` и `{text, task_context, product?}`. Логика повторена в `app/context.py`, а её равенство оригиналу проверяет тест `tests/test_context_parity.py`.
+Редактура и перевод с патчем используют общие с Server правила из `shared/manacost_request.py`: `{text, task_context, profile?, mode?}` и `{text, task_context, product?}`. Studio не принимает `research_handoff` и `source_snapshots`; эти поля доступны только для правки через Server API. Совпадение общей части и различия проверяет `tests/test_context_parity.py`.
 
 Перевод без патча отправляет `{text, game, style}`: используется общий глоссарий TranslateTeam. Модель получает `instruction_for_codex` и указание сохранить `[[[TERM_n]]]`. Затем Studio подставляет утверждённые термины и передаёт результат в `/qa`.
 

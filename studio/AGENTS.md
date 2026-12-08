@@ -11,7 +11,7 @@ studio\.venv\Scripts\python -m pytest -q studio\tests
 ```
 
 - Тесты не ходят в сеть: апстримы заменяет `httpx.MockTransport`, OIDC — фейк с RSA и JWKS (`tests/conftest.py`).
-- `tests/test_context_parity.py` сравнивает тела запросов Studio с `server/api.py:prepare_request`. Если тест упал после изменений в `server/api.py`, обновите `app/context.py`.
+- `tests/test_context_parity.py` проверяет совпадение тел Studio и Server на общей области и различия их контрактов. Общие правила меняйте в `shared/manacost_request.py`, сообщения и доступные поля Studio — в её адаптере.
 - Dockerfile собирается из корня репозитория: `docker build -f studio/Dockerfile .`. Пути в `COPY` указаны относительно корня.
 
 ## Правила
