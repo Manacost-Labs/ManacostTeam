@@ -1,0 +1,64 @@
+{
+  "template_type": "torn-parchment",
+  "slug": "01_torn_parchment",
+  "title": "Звери 15-го сезона: Лоти, Страшный ара и Змееуст",
+  "genre": "battlegrounds",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "chrome": {
+    "mode": "battlegrounds"
+  },
+  "slots": {
+    "bg": {
+      "path": "${PSD_COVER_BANK}/shared-props/PETFX12_Qonzu_BG.png",
+      "ax": 0.45,
+      "ay": 0.45
+    },
+    "center": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/01_beasts_loti__devilsaur_form_BG37_324.jpg",
+      "ax": 0.5,
+      "ay": 0.24,
+      "w": 500,
+      "h": 480,
+      "y": 112
+    },
+    "left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/01_beasts_monstrous_macaw_BGS_078.jpg",
+      "ax": 0.54,
+      "ay": 0.28,
+      "w": 455,
+      "h": 485,
+      "x": 100,
+      "y": 64
+    },
+    "right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/01_beasts_ghastcoiler_BGS_008.jpg",
+      "ax": 0.52,
+      "ay": 0.14,
+      "w": 450,
+      "h": 460,
+      "x": 625,
+      "y": 92
+    },
+    "parchment": {
+      "path": "${PSD_COVER_BANK}/shared-props/Parchment_DungeonCrawl.png"
+    },
+    "gear": {
+      "path": "${PSD_COVER_BANK}/shared-props/Gear_Bronze_A.png"
+    }
+  },
+  "options": {
+    "claw_rips": true,
+    "glow_color": "#38bdf8",
+    "bg_tint_rgb": [
+      0.76,
+      0.9,
+      1.04
+    ],
+    "hole_rx": 442,
+    "hole_ry": 262,
+    "seed": 15,
+    "center_aura_opacity": 0,
+    "motes": true
+  },
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit"
+}

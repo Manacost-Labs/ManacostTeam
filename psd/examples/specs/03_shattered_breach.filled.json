@@ -1,0 +1,50 @@
+{
+  "template_type": "shattered-breach",
+  "slug": "03_shattered_breach",
+  "title": "Нежить на переполнении (15-й сезон): Громогласное чудовище и Тит Ривендер",
+  "genre": "battlegrounds",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "chrome": {
+    "mode": "battlegrounds"
+  },
+  "slots": {
+    "center": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/03_undead_forsaken_weaver_BG34_692.jpg",
+      "ax": 0.56,
+      "ay": 0.0,
+      "crop_bottom": 0.14
+    },
+    "center_bottom_wave": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/tomb_turning_native.jpg",
+      "ax": 0.52,
+      "ay": 0.34
+    },
+    "top_left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/01_beasts_titus_rivendare_BG25_354.jpg",
+      "ax": 0.5,
+      "ay": 0.16
+    },
+    "bottom_left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/03_undead_wintergrasp_ghoul_BG34_694.jpg",
+      "ax": 0.48,
+      "ay": 0.06,
+      "crop_bottom": 0.12
+    },
+    "top_right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/03_undead_deathly_striker_BG31_835.jpg",
+      "ax": 0.5,
+      "ay": 0.12
+    },
+    "bottom_right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/03_undead_thundering_abomination_BG30_124.jpg",
+      "ax": 0.45,
+      "ay": 0.1
+    }
+  },
+  "options": {
+    "left_seam_color": "#60c3ff",
+    "right_seam_color": "#f452a5",
+    "center_top_extend": 0
+  },
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit"
+}

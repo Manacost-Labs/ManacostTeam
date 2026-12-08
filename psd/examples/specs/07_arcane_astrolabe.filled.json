@@ -1,0 +1,43 @@
+{
+  "template_type": "arcane-astrolabe",
+  "slug": "07_arcane_astrolabe",
+  "title": "Мехи 15-го сезона: Неудержимый святитель, Автосборщик и Божественный искробот",
+  "genre": "battlegrounds",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "chrome": {
+    "mode": "battlegrounds"
+  },
+  "slots": {
+    "center": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/07_mechs_surging_sanctifier_BG37_173.jpg",
+      "ax": 0.5,
+      "ay": 0.22
+    },
+    "left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/07_mechs_auto_assembler_BG32_172.jpg",
+      "ax": 0.36,
+      "ay": 0.24
+    },
+    "right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/07_mechs_divine_sparkbot_BG33_809.jpg",
+      "ax": 0.5,
+      "ay": 0.18,
+      "crop_right": 0.22
+    },
+    "gear": {
+      "path": "${PSD_COVER_BANK}/shared-props/Gear_Bronze_A.png"
+    },
+    "gear_inner": {
+      "path": "${PSD_COVER_BANK}/shared-props/Gear_Bronze_InnerA.png"
+    }
+  },
+  "options": {
+    "center_radius": 188,
+    "energy_color": "#facc15",
+    "gold_color": "#eab308",
+    "left_color": "#38bdf8",
+    "right_color": "#f97316",
+    "seed": 717
+  },
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit"
+}

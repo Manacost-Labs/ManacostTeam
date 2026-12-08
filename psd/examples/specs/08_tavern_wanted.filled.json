@@ -1,0 +1,45 @@
+{
+  "template_type": "tavern-wanted",
+  "slug": "08_tavern_wanted",
+  "title": "Пираты 15-го сезона: Небесный адмирал Роджерс, Гордый корсар и Бандит-шишка",
+  "genre": "battlegrounds",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "chrome": {
+    "mode": "battlegrounds"
+  },
+  "slots": {
+    "bg": {
+      "path": "${PSD_COVER_BANK}/shared-props/Blizzard_TheBox_OakWall_2048.png"
+    },
+    "center": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/08_pirates_sky_admiral_rogers_BG33_823.jpg",
+      "ax": 0.48,
+      "ay": 0.12
+    },
+    "left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/08_pirates_proud_privateer_BG33_825.jpg",
+      "ax": 0.52,
+      "ay": 0.16
+    },
+    "right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/08_pirates_bigwig_bandit_BG33_822.jpg",
+      "ax": 0.52,
+      "ay": 0.16,
+      "crop_bottom": 0.12
+    },
+    "parchment": {
+      "path": "${PSD_COVER_BANK}/shared-props/Parchment_DungeonCrawl.png"
+    }
+  },
+  "options": {
+    "seal_color": "#991b1b",
+    "ink_color": "#3b2314",
+    "bg_brightness": 0.85,
+    "bg_blur": 0.6,
+    "left_angle": 7.2,
+    "center_angle": -1.8,
+    "right_angle": -7.2,
+    "seed": 818
+  },
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit"
+}

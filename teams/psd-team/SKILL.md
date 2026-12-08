@@ -2,7 +2,7 @@
 name: psd-team
 description: "Обложки статей Hearthstone и Полей сражений (1176×597) в стиле прайма hs-manacost.ru через PhotoCraft, мастер-шаблон PSD и клиент Hearthstone (extract-hs): 12 шаблонов (`cover_templates.py`, включая криволинейные цепи `anchor-chains`, однострочную шапку под любой из 11 классов и автодостройку неба `headroom_ratio`), декодер колод (`decode-deck`), рисованные ассеты Blizzard (`frame-kit`) и строгий аудит качества, оригинальной гаммы, подписей, композиции и целостности (`cover_qc.py` + 10-пунктовая визуальная приёмка)."
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
 ---
 
 # PSDTeam
@@ -70,6 +70,8 @@ metadata:
    python scripts/cover_templates.py build work/spec.json --out-dir out/my-cover --master-psd path/to/Black_Empire_shablon.psd
    ```
    **Предполётная проверка `check` (секунды, без PhotoCraft)** запускай после каждой правки спеки, до сборки. `build` сам вызывает её и останавливается на любом `fail`. Она ловит то, на чём сборка падает, что молча игнорирует или что `cover_qc.py` видит только после долгого рендера: незаполненные `PATH_TO_*`/`OPTIONAL_*` и отсутствующие файлы (`placeholder_path`, `missing_source_file`), пропущенные обязательные слоты (`missing_required_slot`), опечатки и устаревшие имена опций и слотов (`unknown_option_key`, `unknown_slot_key`), неизвестные класс, режим или ключ шапки (`unknown_chrome_class`, `unknown_chrome_mode`, `unknown_chrome_key`), предсказанную шапку (`predicted_bg_crown_on_ladder`, `predicted_missing_bg_crown`, `predicted_missing_brand_header`), тень `[283]` выше `0.08` (`zero_veil_shadow`) и аудит исходников из `cover_qc.py` (разрешение, водяные знаки, старый киарт, подмена гаммы). `--strict` делает предупреждения блокирующими.
+   Пути в спеке можно писать через `${PSD_COVER_BANK}` (банк артов) и `${PSD_MASTER_PSD}` (мастер-PSD). Значения берутся из переменных окружения, а без них — из путей по умолчанию на этой машине.
+   Готовую обложку, которую стоит сохранить как эталон, клади в банк: `sources ... --lock ... --write` фиксирует SHA-256 исходников и команды их восстановления, а `regress` после правок кода пересобирает эталоны и показывает карту отличий (`*_diff.jpg`).
    Доступны **12 шаблонов**: `torn-parchment`, `winged-v`, `shattered-breach`, `quad-portal`, `diagonal-clash`, `triptych-banners`, `arcane-astrolabe`, `tavern-wanted`, `prism-shards`, `cutout-diorama`, `speech-hero`, **`anchor-chains`**. Шапка задаётся декларативно: `chrome.mode` (`battlegrounds` / `vip-battlegrounds` / `standard-neutral`) или `chrome.class` (любой из 11 классов + `"vip": true/false` + `"wild": true/false`).
 4. **Автоматический технический гейт (`cover_qc.py`):**
    `cover_templates.py build` автоматически запускает `cover_qc.py` с `--pcraft`, `--spec` и `--contact-preview` (3-панельный лист: полный кадр `1176×597`, карточка ленты `356×181` и `1.45×` лупа шапки с пунктирной линией безопасного зазора `y=190`). Для кастомных рецептов запускай вручную:

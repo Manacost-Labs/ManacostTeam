@@ -1014,6 +1014,93 @@ class PSDPreflightTests(unittest.TestCase):
         codes = {i["code"] for i in cover_templates.preflight_spec({"template_type": "nope"}, ROOT)}
         self.assertEqual(codes, {"unknown_template_type"})
 
+    def test_frame_kit_override_slots_are_not_typos(self):
+        spec = self._base_spec()
+        spec["slots"]["speech_bubble"] = "c.png"
+        spec["slots"]["gem_ruby"] = "c.png"
+        with tempfile.TemporaryDirectory() as td:
+            codes = {i["code"] for i in cover_templates.run_preflight(self._write_spec(Path(td), spec))["issues"]}
+        self.assertNotIn("unknown_slot_key", codes)
+
+    def test_catalog_slots_are_read_by_their_builders(self):
+        import inspect
+
+        for tid, info in cover_templates.TEMPLATE_CATALOG.items():
+            src = inspect.getsource(cover_templates.BUILDERS[tid])
+            for slot in info["slots"]:
+                key = slot.split()[0]
+                self.assertIn(f'"{key}"', src, f"{tid}: catalog slot {key!r} is not read by the builder")
+
+    def test_shadow_threshold_matches_zero_veil_law(self):
+        self.assertEqual(cover_qc.MAX_SHADOW_OPACITY, 0.08)
+        self.assertEqual(cover_templates.ZERO_VEIL_SHADOW_MAX, cover_qc.MAX_SHADOW_OPACITY)
+
+    def test_path_variables_expand_with_env_override(self):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"PSD_COVER_BANK": "D:/bank"}):
+            self.assertEqual(cover_qc.expand_psd_path("${PSD_COVER_BANK}/a.png"), "D:/bank/a.png")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(cover_qc.expand_psd_path("${PSD_MASTER_PSD}").endswith("Black_Empire_shablon.psd"))
+            self.assertEqual(cover_qc.expand_psd_path("${UNKNOWN_X}/a"), "${UNKNOWN_X}/a")
+
+    def test_sources_lock_detects_missing_and_changed_files_with_restore_hints(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            spec = self._base_spec()
+            spec["slots"]["left"] = "08_pirates_sky_admiral_rogers_BG33_823.png"
+            spec["slots"]["right"] = "TH_NZOTH.png"
+            spec_path = self._write_spec(tmp, spec)
+            from PIL import Image
+
+            for name in ("08_pirates_sky_admiral_rogers_BG33_823.png", "TH_NZOTH.png"):
+                Image.new("RGB", (64, 64), (1, 2, 3)).save(tmp / name)
+            lock = cover_templates.build_sources_lock([spec_path])
+            self.assertEqual(len(lock["files"]), 3)
+            self.assertIn("fetch-art BG33_823", lock["files"]["08_pirates_sky_admiral_rogers_BG33_823.png"]["restore"])
+            self.assertIn("hs_client_assets.py search", lock["files"]["TH_NZOTH.png"]["restore"])
+            self.assertEqual(cover_templates.verify_sources_lock(lock, tmp), [])
+            (tmp / "TH_NZOTH.png").unlink()
+            Image.new("RGB", (64, 64), (9, 9, 9)).save(tmp / "c.png")
+            status = {p["path"]: p["status"] for p in cover_templates.verify_sources_lock(lock, tmp)}
+            self.assertEqual(status, {"TH_NZOTH.png": "missing", "c.png": "changed"})
+
+    def test_compare_renders_flags_local_change(self):
+        from PIL import Image, ImageDraw
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            base = Image.new("RGB", (1176, 597), (60, 40, 90))
+            base.save(tmp / "a.png")
+            same = cover_templates.compare_renders(tmp / "a.png", tmp / "a.png", diff_out=tmp / "d.jpg")
+            self.assertEqual((same["mean_abs"], same["changed_ratio"], same["worst_tile"]), (0.0, 0.0, 0.0))
+            self.assertTrue((tmp / "d.jpg").is_file())
+            ImageDraw.Draw(base).rectangle((500, 500, 539, 529), fill=(250, 220, 120))  # e.g. a shifted ribbon letter
+            base.save(tmp / "b.png")
+            diff = cover_templates.compare_renders(tmp / "b.png", tmp / "a.png")
+            self.assertLess(diff["mean_abs"], 0.5)  # below the global thresholds...
+            self.assertLess(diff["changed_ratio"], 0.002)
+            self.assertGreater(diff["worst_tile"], 3.0)  # ...but the local tile check catches it
+            Image.new("RGB", (100, 100)).save(tmp / "small.png")
+            self.assertIn("size_mismatch", cover_templates.compare_renders(tmp / "small.png", tmp / "a.png"))
+
+    def test_example_bank_specs_are_portable_and_locked(self):
+        ex = ROOT / "psd" / "examples"
+        lock = json.loads((ex / "sources.lock.json").read_text(encoding="utf-8"))
+        specs = sorted((ex / "specs").glob("*.json"))
+        self.assertEqual(len(specs), 12)
+        for sp in specs:
+            text = sp.read_text(encoding="utf-8")
+            self.assertNotIn("C:\\\\Users", text, sp.name)
+            spec = json.loads(text)
+            for _label, raw in cover_templates._spec_source_paths(spec):
+                self.assertTrue(raw.startswith("${PSD_COVER_BANK}/"), raw)
+                self.assertIn(raw, lock["files"], f"{sp.name}: {raw} missing from sources.lock.json")
+                self.assertEqual(len(lock["files"][raw].get("sha256", "")), 64)
+            fails = {i["code"] for i in cover_templates.preflight_spec(spec, sp.parent) if i["severity"] == "fail"}
+            self.assertLessEqual(fails, {"missing_source_file"}, sp.name)  # bank binaries live outside Git
+
     def test_build_stops_at_preflight_before_photocraft(self):
         spec = self._base_spec()
         spec["options"]["bokeh_count"] = 26

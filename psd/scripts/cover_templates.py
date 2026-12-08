@@ -28,6 +28,7 @@ import json
 import math
 import random
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -37,6 +38,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+import cover_qc
 import photocraft_bridge  # noqa: E402
 
 CANVAS_W = 1176
@@ -138,7 +140,7 @@ TEMPLATE_CATALOG: dict[str, dict[str, Any]] = {
         "title": "Косой разлом VS (столкновение двух стихий/сборок)",
         "file": "05_diagonal_clash.template.json",
         "best_for": "Дуэты, противостояние двух главных стратегий, нерфы против бафов, Демоны vs Элементали",
-        "slots": ["left", "right", "left_secondary (opt)", "right_secondary (opt)", "vfx_clash (opt)"],
+        "slots": ["left", "right", "left_secondary (opt)", "right_secondary (opt)", "vfx_clash (opt)", "vfx_shockwave (opt)"],
     },
     "triptych-banners": {
         "id": "triptych-banners",
@@ -180,14 +182,14 @@ TEMPLATE_CATALOG: dict[str, dict[str, Any]] = {
         "title": "Экшн-киарт актуального сезона + широкий бабл реплики Hearthstone (VIP)",
         "file": "11_speech_hero.template.json",
         "best_for": "VIP-обзоры меты, тир-лист героев Полей сражений, разбор патча с актуальным киартом или Бобом",
-        "slots": ["hero", "bg (opt)", "flank_left (opt)", "flank_right (opt)", "speech_bubble (opt)"],
+        "slots": ["hero", "bg (opt)", "flank_left (opt)", "flank_right (opt)"],
     },
     "anchor-chains": {
         "id": "anchor-chains",
         "title": "Криволинейные якорные цепи / S-дуги (3 полноростовых героя + двухтемпературный свет)",
         "file": "12_anchor_chains.template.json",
         "best_for": "Уникальные гайды по колодам Стандарта/Вольного (Пират Воин, Разбойник, ДК, Чернокнижник), авторские обложки без прямых коробок",
-        "slots": ["center", "left", "right", "chain_iron (opt)"],
+        "slots": ["center", "left", "right", "chain_iron (opt)", "ribbon (opt)"],
     },
 }
 
@@ -221,7 +223,7 @@ def _slot_cfg(raw: Any) -> dict[str, Any]:
 
 
 def _resolve_path(p: str, base_dir: Path) -> Path:
-    path = Path(p)
+    path = Path(cover_qc.expand_psd_path(p))
     if path.is_absolute():
         return path
     rel = (base_dir / path).resolve()
@@ -551,6 +553,13 @@ def _supersampled_seam(pts: list[tuple[float, float]], rgb: tuple[int, int, int]
 # ==============================================================================
 # BLIZZARD TEXTURED FRAME-KIT ENGINE (real painted metal/gold/stone/crystal UI)
 # ==============================================================================
+# Slot keys with these prefixes override frame-kit sprites/fonts in any template (e.g. slots.speech_bubble).
+KIT_OVERRIDE_PREFIXES = (
+    "beam_", "chain_", "ring_", "gem_", "rivet_", "corner_", "crest_", "seal_", "node_", "medallion_", "speech_bubble", "font_", "tex_", "ribbon_",
+)
+DEFAULT_MASTER_PSD = "${PSD_MASTER_PSD}"
+
+
 def _resolve_frame_kit(spec: dict[str, Any], base_dir: Path) -> dict[str, Path]:
     """Auto-discover curated Blizzard hand-painted frame-kit sprites & Hearthstone fonts."""
     kit: dict[str, Path] = {}
@@ -580,7 +589,7 @@ def _resolve_frame_kit(spec: dict[str, Any], base_dir: Path) -> dict[str, Path]:
     for key, raw in slots.items():
         if not raw or not isinstance(key, str):
             continue
-        if key.startswith(("beam_", "chain_", "ring_", "gem_", "rivet_", "corner_", "crest_", "seal_", "node_", "medallion_", "speech_bubble", "font_", "tex_", "ribbon_")):
+        if key.startswith(KIT_OVERRIDE_PREFIXES):
             p = _resolve_path(_slot_cfg(raw)["path"], base_dir)
             if p.is_file():
                 kit[key] = p
@@ -3890,7 +3899,7 @@ def prepare_template_recipe(
         _UPSCALE_CTX.clear()
         _UPSCALE_CTX.update(prev_ctx)
     recipe: dict[str, Any] = {
-        "template": spec.get("master_psd", r"C:\Users\zulut\Downloads\Telegram Desktop\Black_Empire_shablon.psd"),
+        "template": cover_qc.expand_psd_path(str(spec.get("master_psd") or DEFAULT_MASTER_PSD)),
         "template_type": tpl,
         "genre": spec.get("genre", "battlegrounds"),
         "title": spec.get("title", tpl),
@@ -3914,7 +3923,6 @@ KNOWN_CHROME_KEYS = frozenset(
 GLOBAL_OPTION_KEYS = frozenset({"upscale", "upscale_min_side", "upscale_model", "upscale_scale", "use_frame_kit", "frame_kit"})
 ZERO_VEIL_SHADOW_MAX = 0.08
 _OPT_READ_RE = re.compile(r'opts\.get\(\s*"([a-z0-9_]+)"|opts\[\s*"([a-z0-9_]+)"\s*\]')
-_STR_LITERAL_RE = re.compile(r'"([a-z0-9_]+)"')
 
 
 def _builder_source(tid: str) -> str:
@@ -3931,11 +3939,10 @@ def _allowed_option_keys(tid: str) -> set[str]:
 
 
 def _allowed_slot_keys(tid: str) -> tuple[set[str], set[str]]:
-    """Return (required, allowed) slot keys: catalog slots plus any literal key the builder can read."""
+    """Return (required, allowed) slot keys from TEMPLATE_CATALOG, the single source of truth for slots."""
     catalog = TEMPLATE_CATALOG[tid]["slots"]
     required = {s.split()[0] for s in catalog if "(opt)" not in s}
-    allowed = {s.split()[0] for s in catalog} | set(_STR_LITERAL_RE.findall(_builder_source(tid)))
-    return required, allowed
+    return required, {s.split()[0] for s in catalog}
 
 
 def _issue(severity: str, code: str, message: str) -> dict[str, str]:
@@ -3959,7 +3966,7 @@ def preflight_spec(spec: dict[str, Any], base_dir: Path) -> list[dict[str, str]]
     for key in sorted(required - {k for k, v in slots.items() if v}):
         issues.append(_issue("fail", "missing_required_slot", f"Slot {key!r} is required by {tid}"))
     for key, raw in slots.items():
-        if key not in allowed:
+        if key not in allowed and not key.startswith(KIT_OVERRIDE_PREFIXES):
             issues.append(_issue("warn", "unknown_slot_key", f"Slot {key!r} is not read by {tid} and will be ignored"))
         if not raw:
             continue
@@ -4010,8 +4017,8 @@ def preflight_spec(spec: dict[str, Any], base_dir: Path) -> list[dict[str, str]]
         if shadow > ZERO_VEIL_SHADOW_MAX + 1e-6:
             issues.append(_issue("warn", "zero_veil_shadow", f"[283] shadow opacity {shadow} > {ZERO_VEIL_SHADOW_MAX} (Zero-Veil law)"))
 
-    master = spec.get("master_psd")
-    if master and not Path(master).is_file():
+    master = cover_qc.expand_psd_path(str(spec.get("master_psd") or DEFAULT_MASTER_PSD))
+    if not Path(master).is_file():
         issues.append(_issue("warn", "master_psd_missing", f"master_psd not found: {master}; pass --master-psd to build"))
     return issues
 
@@ -4021,8 +4028,7 @@ def run_preflight(spec_path: Path) -> dict[str, Any]:
     issues = preflight_spec(spec, spec_path.parent)
     source_audit = None
     if not any(i["code"] == "unknown_template_type" for i in issues):
-        import cover_qc  # same folder; sources audit: resolution, watermarks, stale keyart, gamma tamper
-
+        # sources audit: resolution, watermarks, stale keyart, gamma tamper
         source_audit, src_issues = cover_qc.inspect_spec_sources(spec_path)
         issues.extend(src_issues)
     fails = sum(1 for i in issues if i["severity"] == "fail")
@@ -4044,6 +4050,148 @@ def cmd_check(args: argparse.Namespace) -> int:
     if not report["ok"] or (args.strict and report["warn_count"]):
         return 1
     return 0
+
+
+# ==============================================================================
+# SOURCES LOCK: reproducible example bank (sha256 + restore hints, binaries stay out of Git)
+# ==============================================================================
+_CARD_ID_RE = re.compile(r"(BG\d{2}_(?:[A-Z]{2,4}_)?\d{3}[a-z]?|BGS_\d{3}[a-z]?|[A-Z]{2,5}\d?_\d{3}[a-z]?)")
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _restore_hint(raw_path: str) -> str:
+    stem = Path(raw_path).stem
+    ids = _CARD_ID_RE.findall(stem)
+    if ids:
+        return f"python psd/scripts/asset_finder.py fetch-art {ids[-1]} --trim-letterbox --out-dir <dir>  # then save as {Path(raw_path).name}"
+    return f'python psd/scripts/hs_client_assets.py search --query "{stem}"  # then extract --match "{stem}" and save as {Path(raw_path).name}'
+
+
+def _spec_source_paths(spec: dict[str, Any]) -> list[tuple[str, str]]:
+    """(label, raw path) for every slot file a spec reads."""
+    out: list[tuple[str, str]] = []
+    for key, raw in (spec.get("slots") or {}).items():
+        if raw:
+            p = _slot_cfg(raw).get("path")
+            if p:
+                out.append((f"slots.{key}", str(p)))
+    return out
+
+
+def build_sources_lock(spec_paths: list[Path]) -> dict[str, Any]:
+    files: dict[str, dict[str, Any]] = {}
+    for sp in spec_paths:
+        spec = json.loads(sp.read_text(encoding="utf-8-sig"))
+        for label, raw in _spec_source_paths(spec):
+            entry = files.setdefault(raw, {"used_by": [], "restore": _restore_hint(raw)})
+            entry["used_by"].append(f"{sp.name}:{label}")
+            p = _resolve_path(raw, sp.parent)
+            if p.is_file():
+                entry["sha256"] = _sha256(p)
+                entry["bytes"] = p.stat().st_size
+    return {"version": 1, "files": dict(sorted(files.items()))}
+
+
+def verify_sources_lock(lock: dict[str, Any], base_dir: Path) -> list[dict[str, str]]:
+    problems: list[dict[str, str]] = []
+    for raw, entry in lock.get("files", {}).items():
+        p = _resolve_path(raw, base_dir)
+        if not p.is_file():
+            problems.append({"status": "missing", "path": raw, "restore": entry.get("restore", "")})
+        elif entry.get("sha256") and _sha256(p) != entry["sha256"]:
+            problems.append({"status": "changed", "path": raw, "restore": entry.get("restore", "")})
+    return problems
+
+
+def cmd_sources(args: argparse.Namespace) -> int:
+    lock_path = Path(args.lock).resolve()
+    if args.write:
+        lock = build_sources_lock([Path(s).resolve() for s in args.specs])
+        missing = [raw for raw, e in lock["files"].items() if "sha256" not in e]
+        if missing:
+            print(json.dumps({"ok": False, "error": "cannot lock missing files", "missing": missing}, ensure_ascii=False, indent=2), file=sys.stderr)
+            return 1
+        lock_path.write_text(json.dumps(lock, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({"ok": True, "lock": str(lock_path), "files": len(lock["files"])}, ensure_ascii=False, indent=2))
+        return 0
+    lock = json.loads(lock_path.read_text(encoding="utf-8-sig"))
+    problems = verify_sources_lock(lock, lock_path.parent)
+    print(json.dumps({"ok": not problems, "files": len(lock.get("files", {})), "problems": problems}, ensure_ascii=False, indent=2))
+    return 0 if not problems else 1
+
+
+# ==============================================================================
+# VISUAL REGRESSION: rebuild saved specs and diff against approved reference renders
+# ==============================================================================
+def compare_renders(new_path: Path, ref_path: Path, *, diff_out: Path | None = None, pixel_threshold: int = 24) -> dict[str, Any]:
+    """Mean abs difference (0-255), share of changed pixels and the worst 12x6 tile; optional amplified heatmap."""
+    from PIL import Image, ImageChops
+
+    a = Image.open(new_path).convert("RGB")
+    b = Image.open(ref_path).convert("RGB")
+    if a.size != b.size:
+        return {"size_mismatch": [list(a.size), list(b.size)], "mean_abs": 255.0, "changed_ratio": 1.0, "worst_tile": 255.0}
+    diff = ImageChops.difference(a, b).convert("L")
+    hist = diff.histogram()
+    total = a.width * a.height
+    mean_abs = sum(i * n for i, n in enumerate(hist)) / total
+    changed = sum(hist[pixel_threshold + 1 :]) / total
+    worst_tile = diff.resize((12, 6), Image.Resampling.BOX).getextrema()[1]
+    if diff_out is not None:
+        heat = diff.point(lambda v: min(255, v * 6))
+        Image.merge("RGB", (heat, Image.new("L", a.size, 0), Image.new("L", a.size, 0))).save(diff_out, quality=88)
+    return {"mean_abs": round(mean_abs, 3), "changed_ratio": round(changed, 5), "worst_tile": float(worst_tile)}
+
+
+def _example_stem(spec_path: Path) -> str:
+    return spec_path.stem.removesuffix(".filled")
+
+
+def cmd_regress(args: argparse.Namespace) -> int:
+    refs = Path(cover_qc.expand_psd_path(args.refs)).resolve()
+    out_root = Path(args.out_dir).resolve()
+    out_root.mkdir(parents=True, exist_ok=True)
+    results = []
+    for raw in args.specs:
+        sp = Path(raw).resolve()
+        stem = _example_stem(sp)
+        ref = refs / f"{stem}.jpg"
+        row: dict[str, Any] = {"spec": sp.name, "ref": str(ref)}
+        if not ref.is_file() and not args.accept:
+            row.update(status="no_reference")
+            results.append(row)
+            continue
+        out_dir = out_root / stem
+        build_argv = [sys.executable, str(Path(__file__).resolve()), "build", str(sp), "--out-dir", str(out_dir), "--slug", stem, "--no-psd", "--no-qc"]
+        if args.upscale_cache:
+            build_argv += ["--upscale-cache", cover_qc.expand_psd_path(args.upscale_cache)]
+        # separate process: keeps this JSON report clean and isolates one broken template from the rest
+        proc = subprocess.run(build_argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        if proc.returncode != 0:
+            row.update(status="build_failed", error=(proc.stderr or proc.stdout).strip()[-600:])
+            results.append(row)
+            continue
+        fresh = out_dir / f"{stem}.jpg"
+        if args.accept:  # only after eyeballing the fresh render: it becomes the new approved baseline
+            refs.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(fresh, ref)
+            row.update(status="accepted")
+            results.append(row)
+            continue
+        metrics = compare_renders(fresh, ref, diff_out=out_dir / f"{stem}_diff.jpg")
+        drift = metrics["mean_abs"] > args.max_mean or metrics["changed_ratio"] > args.max_changed or metrics["worst_tile"] > args.max_tile
+        row.update(metrics, status="drift" if drift else "same", fresh=str(fresh), diff=str(out_dir / f"{stem}_diff.jpg"))
+        results.append(row)
+    ok = all(r["status"] in ("same", "accepted") for r in results)
+    print(json.dumps({"ok": ok, "results": results}, ensure_ascii=False, indent=2))
+    return 0 if ok else 1
 
 
 def cmd_list(_args: argparse.Namespace) -> int:
@@ -4215,6 +4363,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_check.add_argument("spec", help="Filled template JSON spec path")
     p_check.add_argument("--strict", action="store_true", help="Exit 1 on warnings too")
     p_check.set_defaults(func=cmd_check)
+
+    p_src = sub.add_parser("sources", help="Write or verify a sha256 lock of all source art used by saved specs (with restore hints)")
+    p_src.add_argument("specs", nargs="*", help="Spec files to lock (with --write)")
+    p_src.add_argument("--lock", required=True, help="Lock JSON path")
+    p_src.add_argument("--write", action="store_true", help="Create/refresh the lock from the given specs")
+    p_src.set_defaults(func=cmd_sources)
+
+    p_reg = sub.add_parser("regress", help="Rebuild saved specs and diff against approved reference renders")
+    p_reg.add_argument("specs", nargs="+", help="Spec files; reference is <refs>/<spec stem without .filled>.jpg")
+    p_reg.add_argument("--refs", default="${PSD_COVER_BANK}/baselines", help="Folder with approved baseline JPGs")
+    p_reg.add_argument("--out-dir", required=True, help="Where to write fresh renders and red diff heatmaps")
+    p_reg.add_argument("--upscale-cache", default="${PSD_COVER_BANK}/_upscaled_cache", help="Shared AI-upscale cache")
+    # Builds are pixel-deterministic on one machine; small tolerance only for Pillow/JPEG encoder updates.
+    p_reg.add_argument("--max-mean", type=float, default=0.5, help="Max mean abs pixel difference (0-255)")
+    p_reg.add_argument("--max-changed", type=float, default=0.002, help="Max share of pixels changed by >24 levels")
+    p_reg.add_argument("--max-tile", type=float, default=3.0, help="Max mean difference inside the worst 1/72 tile")
+    p_reg.add_argument("--accept", action="store_true", help="Copy fresh renders into --refs as the new baselines (review them first)")
+    p_reg.set_defaults(func=cmd_regress)
     return p
 
 

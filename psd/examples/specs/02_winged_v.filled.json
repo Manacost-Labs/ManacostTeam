@@ -1,0 +1,44 @@
+{
+  "template_type": "winged-v",
+  "slug": "02_winged_v",
+  "title": "Драконы 15-го сезона: Огнекованная пробудительница и Дракон Пустоты",
+  "genre": "battlegrounds",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "chrome": {
+    "mode": "battlegrounds"
+  },
+  "slots": {
+    "center": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/02_dragons_fire_forged_evoker_BG32_822.jpg",
+      "ax": 0.42,
+      "ay": 0.0
+    },
+    "top_left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/02_dragons_drakkari_enchanter_BG26_ICC_901.jpg",
+      "ax": 0.54,
+      "ay": 0.14
+    },
+    "bottom_left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/02_dragons_nether_drake_BG24_003.jpg",
+      "ax": 0.46,
+      "ay": 0.16
+    },
+    "top_right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/02_dragons_persistent_poet_BG29_813.jpg",
+      "ax": 0.48,
+      "ay": 0.14,
+      "crop_bottom": 0.12
+    },
+    "bottom_right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/02_dragons_scarlet_survivor_BG35_814.jpg",
+      "ax": 0.48,
+      "ay": 0.24
+    }
+  },
+  "options": {
+    "slash_color": "#20a5ff",
+    "left_seam_color": "#60cdff",
+    "right_seam_color": "#86efac"
+  },
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit"
+}
