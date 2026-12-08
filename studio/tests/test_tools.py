@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 
 from conftest import GATEWAY_TOKEN, ORIGIN, login
 
@@ -71,6 +72,14 @@ def test_edit_validation_and_upstream_errors(owner, world):
     world.routes["gateway:8080/v2/edit"] = lambda r, b: httpx.Response(400, json={"error": "пустой текст"})
     response = owner.post("/api/edit/run", json={"text": "т"}, headers=ORIGIN)
     assert response.status_code == 400 and response.json()["detail"] == "пустой текст"
+
+
+@pytest.mark.parametrize("field,value", [("research_handoff", {}), ("source_snapshots", [])])
+def test_studio_edit_does_not_accept_pipeline_evidence(owner, world, field, value):
+    response = owner.post("/api/edit/run", json={"text": "т", field: value}, headers=ORIGIN)
+    assert response.status_code == 400
+    assert response.json() == {"error": f"Неизвестные поля: {field}"}
+    assert not world.calls_to("/v2/edit")
 
 
 # ---------- Шорткоды ----------

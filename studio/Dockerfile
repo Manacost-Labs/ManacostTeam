@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r studio/requirements.txt
 
 # Метаданные игр/профилей для task_context (shared/manacost_context.py ищет ../games).
 COPY shared/manacost_context.py shared/manacost_context.py
+COPY shared/manacost_request.py shared/manacost_request.py
 COPY games/registry.json games/registry.json
 COPY profiles/registry.json profiles/registry.json
 # Шорткоды карт вызываются в процессе — те же модули, что в навыке card-shortcodes.

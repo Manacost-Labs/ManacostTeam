@@ -1,78 +1,50 @@
-"""Тела запросов к редактору и переводчику — так же, как `server/api.py:prepare_request`.
-
-Логика повторена здесь, а не импортирована, чтобы образ Studio не тянул
-транспортный сервер; эквивалентность закреплена тестом
-`tests/test_context_parity.py` против оригинала.
-"""
+"""Подготовка тел в границах Studio и русские сообщения об ошибках."""
 
 from __future__ import annotations
 
-from manacost_context import ROOT, resolve_context
+from manacost_request import ErrorCode, Operation, PreparationError, prepare_payload
 
-EDITOR_GENRES = ("game-guide", "game-article", "news")
-EDIT_MODES = ("proofread", "edit", "rewrite")
 ANALYZE = "/v1/editor/analyze"
 EDIT = "/v1/editor/edit"
 TRANSLATE = "/v1/translate/prepare"
+
+OPERATIONS = {
+    ANALYZE: Operation.ANALYZE,
+    EDIT: Operation.EDIT,
+    TRANSLATE: Operation.TRANSLATE,
+}
+ERROR_MESSAGES = {
+    ErrorCode.NOT_OBJECT: "тело запроса должно быть JSON-объектом",
+    ErrorCode.UNKNOWN_FIELDS: "неизвестные поля: {fields}",
+    ErrorCode.INVALID_TEXT: "текст пустой",
+    ErrorCode.INVALID_GAME: "игра должна быть строкой",
+    ErrorCode.UNKNOWN_GAME: "неизвестная игра: {game}",
+    ErrorCode.INVALID_GENRE: "жанр должен быть строкой",
+    ErrorCode.INVALID_PATCH: "патч должен быть непустой строкой",
+    ErrorCode.TRANSLATION_GENRE_OR_MODE: "жанр и режим не применяются к переводу",
+    ErrorCode.TRANSLATION_PATCH_REQUIRED: "для перевода с контекстом нужен точный патч/билд",
+    ErrorCode.WOW_PRODUCT_REQUIRED: "для перевода WoW укажите продукт (до 80 символов)",
+    ErrorCode.PRODUCT_ONLY_WOW: "продукт указывается только для WoW",
+    ErrorCode.PRODUCT_ONLY_TRANSLATION: "продукт указывается только для перевода WoW",
+    ErrorCode.UNSUPPORTED_GENRE: "для этой игры выберите game-guide, game-article или news",
+    ErrorCode.INVALID_MODE: "режим правки: proofread, edit или rewrite",
+    ErrorCode.MODE_ONLY_EDIT: "режим применяется только к правке",
+}
 
 
 class RequestError(ValueError):
     """Ошибка входных данных, понятная пользователю."""
 
 
-def prepare_request(path: str, value: dict, default_game: str = "hearthstone") -> dict:
-    if not isinstance(value, dict):
-        raise RequestError("тело запроса должно быть JSON-объектом")
-    allowed = {"game", "patch", "text", "genre", "product", "mode"}
-    unknown = set(value) - allowed
-    if unknown:
-        raise RequestError("неизвестные поля: " + ", ".join(sorted(unknown)))
-    text = value.get("text")
-    if not isinstance(text, str) or not text.strip():
-        raise RequestError("текст пустой")
-    game = value.get("game", default_game)
-    if not isinstance(game, str):
-        raise RequestError("игра должна быть строкой")
-    if value.get("genre") is not None and not isinstance(value["genre"], str):
-        raise RequestError("жанр должен быть строкой")
-    patch = value.get("patch")
+def prepare_request(path: str, value: object, default_game: str = "hearthstone") -> dict:
+    operation = OPERATIONS.get(path)
+    if operation is None:
+        raise RequestError("неизвестная операция")
     try:
-        context = resolve_context(ROOT, game=game, execution="server", patch=patch)
+        return prepare_payload(operation, value, default_game, allow_editor_evidence=False)
+    except PreparationError as exc:
+        raise RequestError(
+            ERROR_MESSAGES[exc.code].format(fields=", ".join(exc.unknown_fields), game=exc.game)
+        ) from exc
     except ValueError as exc:
-        message = str(exc)
-        if message.startswith("unknown game"):
-            raise RequestError(f"неизвестная игра: {game}") from exc
-        if message.startswith("patch"):
-            raise RequestError("патч должен быть непустой строкой") from exc
-        raise RequestError(message) from exc
-    result: dict = {"text": text, "task_context": context}
-    if path == TRANSLATE:
-        if value.get("genre") is not None or value.get("mode") is not None:
-            raise RequestError("жанр и режим не применяются к переводу")
-        if context["patch"] is None:
-            raise RequestError("для перевода с контекстом нужен точный патч/билд")
-        product = value.get("product")
-        if context["game"]["id"] == "world-of-warcraft":
-            if not isinstance(product, str) or not product.strip() or len(product) > 80:
-                raise RequestError("для перевода WoW укажите продукт (до 80 символов)")
-            result["product"] = product
-        elif product is not None:
-            raise RequestError("продукт указывается только для WoW")
-        return result
-    if value.get("product") is not None:
-        raise RequestError("продукт указывается только для перевода WoW")
-    genre = value.get("genre")
-    if context["game"]["id"] not in ("hearthstone", "world-of-warcraft"):
-        genre = genre or "game-guide"
-        if genre not in EDITOR_GENRES:
-            raise RequestError("для этой игры выберите game-guide, game-article или news")
-    if genre:
-        result["profile"] = genre
-    if path == EDIT:
-        mode = value.get("mode", "proofread")
-        if mode not in EDIT_MODES:
-            raise RequestError("режим правки: proofread, edit или rewrite")
-        result["mode"] = mode
-    elif value.get("mode") is not None:
-        raise RequestError("режим применяется только к правке")
-    return result
+        raise RequestError(str(exc)) from exc

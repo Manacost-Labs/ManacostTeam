@@ -177,21 +177,40 @@ class ServerAPITests(unittest.TestCase):
 
     def test_editor_handoff_is_forwarded_only_to_edit_validation(self):
         handoff = {"schema_version": 1, "status": "research_blocked"}
-        payload = prepare_request(
-            "/v1/editor/edit",
-            {"text": "Text", "research_handoff": handoff},
-            "hearthstone",
-        )
+        value = {"text": "Text", "patch": "123", "research_handoff": handoff}
+        payload = prepare_request("/v1/editor/edit", value, "deadlock")
         self.assertEqual(payload["research_handoff"], handoff)
-        # Semantic readiness is checked by the existing Go handoff validator,
-        # not inferred by the transport adapter from this status string.
-        for path in ("/v1/editor/analyze", "/v1/translate/prepare"):
-            with self.assertRaises(ValueError):
-                prepare_request(
-                    path,
-                    {"text": "Text", "patch": "123", "research_handoff": handoff},
-                    "hearthstone",
-                )
+        status, _ = self.request("/v1/editor/edit", value)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.calls, [("/v2/edit", payload)])
+
+        # Semantic readiness is checked by the Go validator. This API checks
+        # only field shape and scope, and rejects invalid inputs before forwarding.
+        bad_handoff = "research_handoff must be an object for editor/edit"
+        bad_snapshots = "source_snapshots must be a list of at most 8 objects for editor/edit"
+        for path, invalid, message in (
+            ("/v1/editor/analyze", value, bad_handoff),
+            ("/v1/translate/prepare", value, bad_handoff),
+            ("/v1/editor/edit", {**value, "research_handoff": []}, bad_handoff),
+            ("/v1/editor/edit", {**value, "source_snapshots": [{}] * 9}, bad_snapshots),
+            ("/v1/editor/edit", {**value, "source_snapshots": [None]}, bad_snapshots),
+        ):
+            with self.subTest(path=path, invalid=invalid):
+                self.assertEqual(self.request(path, invalid), (400, {"error": message}))
+        self.assertEqual(self.calls, [("/v2/edit", payload)])
+
+    def test_editor_accepts_eight_snapshots_alongside_handoff(self):
+        snapshots = [{"source_id": str(i)} for i in range(8)]
+        handoff = {"schema_version": 1, "status": "research_blocked"}
+        status, _ = self.request(
+            "/v1/editor/edit",
+            {"text": "Text", "research_handoff": handoff, "source_snapshots": snapshots},
+        )
+        self.assertEqual(status, 200)
+        route, payload = self.calls.pop()
+        self.assertEqual(route, "/v2/edit")
+        self.assertEqual(payload["research_handoff"], handoff)
+        self.assertEqual(payload["source_snapshots"], snapshots)
 
     def test_capacity_and_body_limits_reject_before_forwarding(self):
         for _ in range(16):

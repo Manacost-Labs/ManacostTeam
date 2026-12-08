@@ -6,6 +6,7 @@ on:
       - "studio/**"
       # Studio зависит от этих контрактов: ловим расхождение сразу.
       - "shared/manacost_context.py"
+      - "shared/manacost_request.py"
       - "games/registry.json"
       - "profiles/registry.json"
       - "server/api.py"
@@ -17,6 +18,7 @@ on:
       - "studio/**"
       # Studio зависит от этих контрактов: ловим расхождение сразу.
       - "shared/manacost_context.py"
+      - "shared/manacost_request.py"
       - "games/registry.json"
       - "profiles/registry.json"
       - "server/api.py"
