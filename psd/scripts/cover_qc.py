@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import struct
 import subprocess
 import sys
@@ -17,7 +19,19 @@ MAX_XMP_BYTES = 128 * 1024
 MAX_JPG_BYTES = 800 * 1024
 MAX_PNG_BYTES = 3 * 1024 * 1024
 NATIVE_HD_MIN_SIDE = 800
-MAX_SHADOW_OPACITY = 0.15
+MAX_SHADOW_OPACITY = 0.08  # Zero-Veil law: [283] bottom shadow never above 0.08
+
+# `${NAME}` placeholders in spec paths: env var first, then these machine defaults.
+PSD_PATH_DEFAULTS = {
+    "PSD_COVER_BANK": str(Path.home() / "Documents" / "ManacostTeam" / "output" / "cover-templates"),
+    "PSD_MASTER_PSD": str(Path.home() / "Downloads" / "Telegram Desktop" / "Black_Empire_shablon.psd"),
+}
+_PATH_VAR_RE = re.compile(r"\$\{([A-Z0-9_]+)\}")
+
+
+def expand_psd_path(value: str) -> str:
+    """Expand `${PSD_COVER_BANK}` / `${PSD_MASTER_PSD}` (or any env var) inside a spec path."""
+    return _PATH_VAR_RE.sub(lambda m: os.environ.get(m.group(1)) or PSD_PATH_DEFAULTS.get(m.group(1), m.group(0)), value)
 
 _NON_HERO_SLOTS = frozenset(
     {
@@ -483,7 +497,7 @@ def inspect_spec_sources(spec_path: Path, *, cover_path: Path | None = None) -> 
                 }
             )
 
-        p = Path(p_str)
+        p = Path(expand_psd_path(p_str))
         if not p.is_absolute():
             p = (base_dir / p).resolve()
         low_name = p.name.lower()

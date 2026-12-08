@@ -1,0 +1,60 @@
+{
+  "template_type": "quad-portal",
+  "slug": "04_quad_portal",
+  "title": "15-й сезон Полей сражений — 4 Древних Бога и портал",
+  "genre": "battlegrounds",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "chrome": {
+    "mode": "battlegrounds"
+  },
+  "slots": {
+    "portal": {
+      "path": "${PSD_COVER_BANK}/shared-props/heroes-live/BaconLobby_Keyart_Illustration.png",
+      "portal_crop": [
+        1024,
+        1080,
+        560
+      ],
+      "ax": 0.5,
+      "ay": 0.44
+    },
+    "top_left": {
+      "path": "${PSD_COVER_BANK}/shared-props/heroes-live/old-gods/TH_NZOTH.png",
+      "ax": 0.48,
+      "ay": 0.35,
+      "crop_left": 0.1,
+      "crop_right": 0.1,
+      "crop_top": 0.1,
+      "crop_bottom": 0.1
+    },
+    "bottom_left": {
+      "path": "${PSD_COVER_BANK}/shared-props/heroes-live/old-gods/ChapterArt_372_YShaarj.png",
+      "ax": 0.48,
+      "ay": 0.28
+    },
+    "top_right": {
+      "path": "${PSD_COVER_BANK}/shared-props/heroes-live/old-gods/TH_CTHUN.png",
+      "ax": 0.52,
+      "ay": 0.35,
+      "crop_left": 0.1,
+      "crop_right": 0.1,
+      "crop_top": 0.1,
+      "crop_bottom": 0.1
+    },
+    "bottom_right": {
+      "path": "${PSD_COVER_BANK}/shared-props/heroes-live/old-gods/TH_YOGGSARON.png",
+      "ax": 0.52,
+      "ay": 0.35,
+      "crop_left": 0.1,
+      "crop_right": 0.1,
+      "crop_top": 0.1,
+      "crop_bottom": 0.1
+    }
+  },
+  "options": {
+    "portal_diam": 386,
+    "portal_rim_color": "#6ef09b",
+    "rift_color": "#c084fc"
+  },
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit"
+}

@@ -1,0 +1,380 @@
+{
+  "version": 1,
+  "files": {
+    "${PSD_COVER_BANK}/native-hd-library/01_beasts_ghastcoiler_BGS_008.jpg": {
+      "used_by": [
+        "01_torn_parchment.filled.json:slots.right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BGS_008 --trim-letterbox --out-dir <dir>  # then save as 01_beasts_ghastcoiler_BGS_008.jpg",
+      "sha256": "329696ab0a6c6d0f07146013db354207500efc0f97bbd5d555633496e3366a35",
+      "bytes": 1508629
+    },
+    "${PSD_COVER_BANK}/native-hd-library/01_beasts_loti__devilsaur_form_BG37_324.jpg": {
+      "used_by": [
+        "01_torn_parchment.filled.json:slots.center",
+        "06_triptych_banners.filled.json:slots.center"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG37_324 --trim-letterbox --out-dir <dir>  # then save as 01_beasts_loti__devilsaur_form_BG37_324.jpg",
+      "sha256": "d41d82bfbc295f7b75a8854b52ec0823b6ca9d2099b11cfcc8ff21d77caf0612",
+      "bytes": 212356
+    },
+    "${PSD_COVER_BANK}/native-hd-library/01_beasts_monstrous_macaw_BGS_078.jpg": {
+      "used_by": [
+        "01_torn_parchment.filled.json:slots.left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BGS_078 --trim-letterbox --out-dir <dir>  # then save as 01_beasts_monstrous_macaw_BGS_078.jpg",
+      "sha256": "4c5b2e66aabae9e018fb3c4ad854505a54b0d0ebfb51f284bc67ebd60abdabec",
+      "bytes": 303115
+    },
+    "${PSD_COVER_BANK}/native-hd-library/01_beasts_titus_rivendare_BG25_354.jpg": {
+      "used_by": [
+        "03_shattered_breach.filled.json:slots.top_left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG25_354 --trim-letterbox --out-dir <dir>  # then save as 01_beasts_titus_rivendare_BG25_354.jpg",
+      "sha256": "1ec32d4a8d3f74673fc9989cf2bee67c4cbc06e58d4c5dc759f31d9f8c869bd1",
+      "bytes": 1642050
+    },
+    "${PSD_COVER_BANK}/native-hd-library/02_dragons_drakkari_enchanter_BG26_ICC_901.jpg": {
+      "used_by": [
+        "02_winged_v.filled.json:slots.top_left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG26_ICC_901 --trim-letterbox --out-dir <dir>  # then save as 02_dragons_drakkari_enchanter_BG26_ICC_901.jpg",
+      "sha256": "a24135df2edf538a61f8bf25147be67bfbb1658b12d0e4d057cdfdbb4fb26904",
+      "bytes": 1604357
+    },
+    "${PSD_COVER_BANK}/native-hd-library/02_dragons_fire_forged_evoker_BG32_822.jpg": {
+      "used_by": [
+        "02_winged_v.filled.json:slots.center",
+        "10_cutout_diorama.filled.json:slots.center"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG32_822 --trim-letterbox --out-dir <dir>  # then save as 02_dragons_fire_forged_evoker_BG32_822.jpg",
+      "sha256": "c2c080c9cbdaf46f876ddcb2010aad3e19bcef3a50cfe0f52b83a108d280bfb6",
+      "bytes": 688193
+    },
+    "${PSD_COVER_BANK}/native-hd-library/02_dragons_nether_drake_BG24_003.jpg": {
+      "used_by": [
+        "02_winged_v.filled.json:slots.bottom_left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG24_003 --trim-letterbox --out-dir <dir>  # then save as 02_dragons_nether_drake_BG24_003.jpg",
+      "sha256": "720f530b1d5fef80361c9c0f6818659cb10bbed352334ec5cd779c3e1a2bf645",
+      "bytes": 634865
+    },
+    "${PSD_COVER_BANK}/native-hd-library/02_dragons_persistent_poet_BG29_813.jpg": {
+      "used_by": [
+        "02_winged_v.filled.json:slots.top_right",
+        "10_cutout_diorama.filled.json:slots.left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG29_813 --trim-letterbox --out-dir <dir>  # then save as 02_dragons_persistent_poet_BG29_813.jpg",
+      "sha256": "ff86a337665df071d32561c7f56bbaae4c31b34c117cfb13bae1f5d0046864cf",
+      "bytes": 356626
+    },
+    "${PSD_COVER_BANK}/native-hd-library/02_dragons_razorgore__the_untamed_BGS_036.jpg": {
+      "used_by": [
+        "10_cutout_diorama.filled.json:slots.right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BGS_036 --trim-letterbox --out-dir <dir>  # then save as 02_dragons_razorgore__the_untamed_BGS_036.jpg",
+      "sha256": "5bda452e7588c56b4c93575da85190d72f53247c5d314380ca8acac762975aad",
+      "bytes": 1463752
+    },
+    "${PSD_COVER_BANK}/native-hd-library/02_dragons_scarlet_survivor_BG35_814.jpg": {
+      "used_by": [
+        "02_winged_v.filled.json:slots.bottom_right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG35_814 --trim-letterbox --out-dir <dir>  # then save as 02_dragons_scarlet_survivor_BG35_814.jpg",
+      "sha256": "013074ec7445969a872dd259b69b2b5982576ca14b6f353537d4844eb0ce32a9",
+      "bytes": 298176
+    },
+    "${PSD_COVER_BANK}/native-hd-library/03_undead_deathly_striker_BG31_835.jpg": {
+      "used_by": [
+        "03_shattered_breach.filled.json:slots.top_right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG31_835 --trim-letterbox --out-dir <dir>  # then save as 03_undead_deathly_striker_BG31_835.jpg",
+      "sha256": "ab42217e97398e0dd7d9d5d8fad6ef2693bc83d83b0947027d9ed4caae03fdd5",
+      "bytes": 376219
+    },
+    "${PSD_COVER_BANK}/native-hd-library/03_undead_forsaken_weaver_BG34_692.jpg": {
+      "used_by": [
+        "03_shattered_breach.filled.json:slots.center"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG34_692 --trim-letterbox --out-dir <dir>  # then save as 03_undead_forsaken_weaver_BG34_692.jpg",
+      "sha256": "37948200c681962fd9a8421b3ad8ee84479c7874dcf92c05bd719d7198b84659",
+      "bytes": 826132
+    },
+    "${PSD_COVER_BANK}/native-hd-library/03_undead_thundering_abomination_BG30_124.jpg": {
+      "used_by": [
+        "03_shattered_breach.filled.json:slots.bottom_right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG30_124 --trim-letterbox --out-dir <dir>  # then save as 03_undead_thundering_abomination_BG30_124.jpg",
+      "sha256": "854118aee7edd8ae4d7c733b8abda55c234c351848a558dad8c783494f729ffc",
+      "bytes": 438741
+    },
+    "${PSD_COVER_BANK}/native-hd-library/03_undead_wintergrasp_ghoul_BG34_694.jpg": {
+      "used_by": [
+        "03_shattered_breach.filled.json:slots.bottom_left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG34_694 --trim-letterbox --out-dir <dir>  # then save as 03_undead_wintergrasp_ghoul_BG34_694.jpg",
+      "sha256": "03150dccfd96cea492a9bb7a241be9e79d7d972a33108e8f33022422a993082a",
+      "bytes": 666637
+    },
+    "${PSD_COVER_BANK}/native-hd-library/05_clash_demon_elem_air_revenant_BG34_858.jpg": {
+      "used_by": [
+        "05_diagonal_clash.filled.json:slots.right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG34_858 --trim-letterbox --out-dir <dir>  # then save as 05_clash_demon_elem_air_revenant_BG34_858.jpg",
+      "sha256": "fd39bd2f01833e1fc8a9aa9966803fc2035baaac8b876d9f5d36cb3851272371",
+      "bytes": 2035326
+    },
+    "${PSD_COVER_BANK}/native-hd-library/05_clash_demon_elem_tichondrius_BG26_523.jpg": {
+      "used_by": [
+        "05_diagonal_clash.filled.json:slots.left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG26_523 --trim-letterbox --out-dir <dir>  # then save as 05_clash_demon_elem_tichondrius_BG26_523.jpg",
+      "sha256": "5e9c9b79334a915615492579753a9b17161ad7f55c23f5ecfb4e869b5b7ee2a2",
+      "bytes": 513717
+    },
+    "${PSD_COVER_BANK}/native-hd-library/05_clash_demon_elem_twisted_wrathguard_BG35_155.jpg": {
+      "used_by": [
+        "06_triptych_banners.filled.json:slots.right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG35_155 --trim-letterbox --out-dir <dir>  # then save as 05_clash_demon_elem_twisted_wrathguard_BG35_155.jpg",
+      "sha256": "4c87bcb9c29e5d07f8c80f2238ab13e566adc3c701180488ffb9572b8560320a",
+      "bytes": 565842
+    },
+    "${PSD_COVER_BANK}/native-hd-library/07_mechs_auto_assembler_BG32_172.jpg": {
+      "used_by": [
+        "07_arcane_astrolabe.filled.json:slots.left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG32_172 --trim-letterbox --out-dir <dir>  # then save as 07_mechs_auto_assembler_BG32_172.jpg",
+      "sha256": "6cd261cd2796c7873d231b9c421815f816cc640e3bcacb9f0192ef318320e762",
+      "bytes": 431079
+    },
+    "${PSD_COVER_BANK}/native-hd-library/07_mechs_divine_sparkbot_BG33_809.jpg": {
+      "used_by": [
+        "07_arcane_astrolabe.filled.json:slots.right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG33_809 --trim-letterbox --out-dir <dir>  # then save as 07_mechs_divine_sparkbot_BG33_809.jpg",
+      "sha256": "050f30eb5a9ef1df4f81f7dfb950c20904a9bd6359d94e1436ecfa82b5587f76",
+      "bytes": 1271383
+    },
+    "${PSD_COVER_BANK}/native-hd-library/07_mechs_surging_sanctifier_BG37_173.jpg": {
+      "used_by": [
+        "07_arcane_astrolabe.filled.json:slots.center"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG37_173 --trim-letterbox --out-dir <dir>  # then save as 07_mechs_surging_sanctifier_BG37_173.jpg",
+      "sha256": "f0e57bc9493a39e0eae160f4d42e08a5f464e0d26d029061f6b0a9c86ff29066",
+      "bytes": 2470305
+    },
+    "${PSD_COVER_BANK}/native-hd-library/08_pirates_bigwig_bandit_BG33_822.jpg": {
+      "used_by": [
+        "08_tavern_wanted.filled.json:slots.right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG33_822 --trim-letterbox --out-dir <dir>  # then save as 08_pirates_bigwig_bandit_BG33_822.jpg",
+      "sha256": "60431186bedfef631b09e3bb57a225c6c08ef6020be394489bbe22cf8ffa2efb",
+      "bytes": 1558071
+    },
+    "${PSD_COVER_BANK}/native-hd-library/08_pirates_proud_privateer_BG33_825.jpg": {
+      "used_by": [
+        "08_tavern_wanted.filled.json:slots.left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG33_825 --trim-letterbox --out-dir <dir>  # then save as 08_pirates_proud_privateer_BG33_825.jpg",
+      "sha256": "b617a0566d9da741488bffb1b772743be5ca61bef24db6d8e413669131bb06dd",
+      "bytes": 989509
+    },
+    "${PSD_COVER_BANK}/native-hd-library/08_pirates_sky_admiral_rogers_BG33_823.jpg": {
+      "used_by": [
+        "08_tavern_wanted.filled.json:slots.center"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG33_823 --trim-letterbox --out-dir <dir>  # then save as 08_pirates_sky_admiral_rogers_BG33_823.jpg",
+      "sha256": "216cf1247ad15cbe6ba3fde8319b2b41f8c645f9b6c581347958d1f57fb7d072",
+      "bytes": 844309
+    },
+    "${PSD_COVER_BANK}/native-hd-library/09_aberrations_abyssal_envoy_BG36_311.jpg": {
+      "used_by": [
+        "09_prism_shards.filled.json:slots.bottom_left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG36_311 --trim-letterbox --out-dir <dir>  # then save as 09_aberrations_abyssal_envoy_BG36_311.jpg",
+      "sha256": "0d7ed896bd06f7a041c6361b16e900b185fa25afd06b08e572e3fb4d40c99669",
+      "bytes": 381633
+    },
+    "${PSD_COVER_BANK}/native-hd-library/09_aberrations_faceless_operative_BG36_308.jpg": {
+      "used_by": [
+        "09_prism_shards.filled.json:slots.top_left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG36_308 --trim-letterbox --out-dir <dir>  # then save as 09_aberrations_faceless_operative_BG36_308.jpg",
+      "sha256": "736fb0201d574cadf7dfa98024f0ceaf6ed9968108cd9c708c0497f73ab45fd8",
+      "bytes": 1370586
+    },
+    "${PSD_COVER_BANK}/native-hd-library/09_aberrations_mindbender_ghur_sha_BG36_097.jpg": {
+      "used_by": [
+        "09_prism_shards.filled.json:slots.top_right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG36_097 --trim-letterbox --out-dir <dir>  # then save as 09_aberrations_mindbender_ghur_sha_BG36_097.jpg",
+      "sha256": "f1e597ccccc372bbc5afb2bbdc0986d315ce566d98b59ff5dc041b0851d2d4b9",
+      "bytes": 2514302
+    },
+    "${PSD_COVER_BANK}/native-hd-library/09_aberrations_mindbending_recruiter_BG36_312.jpg": {
+      "used_by": [
+        "09_prism_shards.filled.json:slots.center"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG36_312 --trim-letterbox --out-dir <dir>  # then save as 09_aberrations_mindbending_recruiter_BG36_312.jpg",
+      "sha256": "61649cbb2c96203f44c4b2033813d1662b81f2bf0466fa179e86d4310f54f26e",
+      "bytes": 296074
+    },
+    "${PSD_COVER_BANK}/native-hd-library/09_aberrations_the_shadow_of_doubt_BG36_109.jpg": {
+      "used_by": [
+        "06_triptych_banners.filled.json:slots.left",
+        "09_prism_shards.filled.json:slots.bottom_right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art BG36_109 --trim-letterbox --out-dir <dir>  # then save as 09_aberrations_the_shadow_of_doubt_BG36_109.jpg",
+      "sha256": "aea095cd450173b7c041d99e55a8122eee827682318beb12a32b2aa9def0ae43",
+      "bytes": 2519581
+    },
+    "${PSD_COVER_BANK}/native-hd-library/12_pirates_CAP_104_wiki_full.jpg": {
+      "used_by": [
+        "12_anchor_chains.filled.json:slots.right"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art CAP_104 --trim-letterbox --out-dir <dir>  # then save as 12_pirates_CAP_104_wiki_full.jpg",
+      "sha256": "0755100388e5fcd740e0df57c68f8de260120a0059a239a39a0eba94d95e9591",
+      "bytes": 177388
+    },
+    "${PSD_COVER_BANK}/native-hd-library/12_pirates_CAP_106_wiki_full.jpg": {
+      "used_by": [
+        "12_anchor_chains.filled.json:slots.center"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art CAP_106 --trim-letterbox --out-dir <dir>  # then save as 12_pirates_CAP_106_wiki_full.jpg",
+      "sha256": "b2ccfe364287aed720cfa3d921411177c817c0daae7fabedc69296f75ade76fa",
+      "bytes": 207593
+    },
+    "${PSD_COVER_BANK}/native-hd-library/12_pirates_CAP_107_wiki_full.jpg": {
+      "used_by": [
+        "12_anchor_chains.filled.json:slots.left"
+      ],
+      "restore": "python psd/scripts/asset_finder.py fetch-art CAP_107 --trim-letterbox --out-dir <dir>  # then save as 12_pirates_CAP_107_wiki_full.jpg",
+      "sha256": "6a7c4e9533075e52e21b8f3bea7d9941a4590e9150924f52277ec91636bb874d",
+      "bytes": 226221
+    },
+    "${PSD_COVER_BANK}/native-hd-library/tomb_turning_native.jpg": {
+      "used_by": [
+        "03_shattered_breach.filled.json:slots.center_bottom_wave"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"tomb_turning_native\"  # then extract --match \"tomb_turning_native\" and save as tomb_turning_native.jpg",
+      "sha256": "519c7064c696e6d50a12d08ca8f9eac23e07fd719b2d033fb88c94a99ab1be5b",
+      "bytes": 203051
+    },
+    "${PSD_COVER_BANK}/shared-props/Blizzard_TheBox_OakWall_2048.png": {
+      "used_by": [
+        "08_tavern_wanted.filled.json:slots.bg"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"Blizzard_TheBox_OakWall_2048\"  # then extract --match \"Blizzard_TheBox_OakWall_2048\" and save as Blizzard_TheBox_OakWall_2048.png",
+      "sha256": "ea1530d6ccff13c112aebd55f2d653b4e9a760dc7170e7d634cdb578d0e39596",
+      "bytes": 732168
+    },
+    "${PSD_COVER_BANK}/shared-props/FX_shockwave_arcane.png": {
+      "used_by": [
+        "05_diagonal_clash.filled.json:slots.vfx_shockwave"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"FX_shockwave_arcane\"  # then extract --match \"FX_shockwave_arcane\" and save as FX_shockwave_arcane.png",
+      "sha256": "a6ae640227319c9c9889f5c0c983980d9396b89f1708b05851e0c70d6b3cd1a7",
+      "bytes": 35042
+    },
+    "${PSD_COVER_BANK}/shared-props/Gear_Bronze_A.png": {
+      "used_by": [
+        "01_torn_parchment.filled.json:slots.gear",
+        "07_arcane_astrolabe.filled.json:slots.gear"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"Gear_Bronze_A\"  # then extract --match \"Gear_Bronze_A\" and save as Gear_Bronze_A.png",
+      "sha256": "87ec730bf282119d80119c2d6a05eee17a682d12a50accd3fcacafa43e6259f9",
+      "bytes": 168536
+    },
+    "${PSD_COVER_BANK}/shared-props/Gear_Bronze_InnerA.png": {
+      "used_by": [
+        "07_arcane_astrolabe.filled.json:slots.gear_inner"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"Gear_Bronze_InnerA\"  # then extract --match \"Gear_Bronze_InnerA\" and save as Gear_Bronze_InnerA.png",
+      "sha256": "7e705a5cde6f07ee5a784e8683e0acbd13d8c359d70e978bc6205d234d077ed4",
+      "bytes": 205326
+    },
+    "${PSD_COVER_BANK}/shared-props/PETFX12_Qonzu_BG.png": {
+      "used_by": [
+        "01_torn_parchment.filled.json:slots.bg"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"PETFX12_Qonzu_BG\"  # then extract --match \"PETFX12_Qonzu_BG\" and save as PETFX12_Qonzu_BG.png",
+      "sha256": "5b036ce14c8742f00dd15b41bdc6322417b0f8a2278dee2a2fd7073024727c91",
+      "bytes": 1634255
+    },
+    "${PSD_COVER_BANK}/shared-props/PETFX16_Nzoth_BG.png": {
+      "used_by": [
+        "09_prism_shards.filled.json:slots.bg"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"PETFX16_Nzoth_BG\"  # then extract --match \"PETFX16_Nzoth_BG\" and save as PETFX16_Nzoth_BG.png",
+      "sha256": "e7273fa001df5f686f96c41cbd845f5638f14acbc671520fbdc0761772fe1d18",
+      "bytes": 1516295
+    },
+    "${PSD_COVER_BANK}/shared-props/PETFX_07_Ysera_EndOfGame_Background.png": {
+      "used_by": [
+        "10_cutout_diorama.filled.json:slots.bg"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"PETFX_07_Ysera_EndOfGame_Background\"  # then extract --match \"PETFX_07_Ysera_EndOfGame_Background\" and save as PETFX_07_Ysera_EndOfGame_Background.png",
+      "sha256": "db9254b1d36f7c5132ea00d4f32fc9912339221275bf32a2818805ddf46fb7cb",
+      "bytes": 1872200
+    },
+    "${PSD_COVER_BANK}/shared-props/Parchment_DungeonCrawl.png": {
+      "used_by": [
+        "01_torn_parchment.filled.json:slots.parchment",
+        "08_tavern_wanted.filled.json:slots.parchment"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"Parchment_DungeonCrawl\"  # then extract --match \"Parchment_DungeonCrawl\" and save as Parchment_DungeonCrawl.png",
+      "sha256": "0c4d40b6e2a11562d643be053bc572f4c956e81d06da78e6e8aef647fee74f7a",
+      "bytes": 385548
+    },
+    "${PSD_COVER_BANK}/shared-props/heroes-live/BaconLobby_Keyart_Illustration.png": {
+      "used_by": [
+        "04_quad_portal.filled.json:slots.portal",
+        "11_speech_hero.filled.json:slots.hero"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"BaconLobby_Keyart_Illustration\"  # then extract --match \"BaconLobby_Keyart_Illustration\" and save as BaconLobby_Keyart_Illustration.png",
+      "sha256": "781d96bfabed2a06fba2cb91755aeb06511e8438a423c5f3a30509550152b7f3",
+      "bytes": 3853577
+    },
+    "${PSD_COVER_BANK}/shared-props/heroes-live/old-gods/ChapterArt_372_YShaarj.png": {
+      "used_by": [
+        "04_quad_portal.filled.json:slots.bottom_left"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"ChapterArt_372_YShaarj\"  # then extract --match \"ChapterArt_372_YShaarj\" and save as ChapterArt_372_YShaarj.png",
+      "sha256": "d5e16c680b4fb28852acf4c316e6ad40e0ceafa8fb7a2d3ab7cbc82944f91ae3",
+      "bytes": 1211703
+    },
+    "${PSD_COVER_BANK}/shared-props/heroes-live/old-gods/TH_CTHUN.png": {
+      "used_by": [
+        "04_quad_portal.filled.json:slots.top_right"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"TH_CTHUN\"  # then extract --match \"TH_CTHUN\" and save as TH_CTHUN.png",
+      "sha256": "c784f1553fb57997e81b2efb7a7ab920c703709d7a3b7ce191b093f2d8fb7bab",
+      "bytes": 1139056
+    },
+    "${PSD_COVER_BANK}/shared-props/heroes-live/old-gods/TH_NZOTH.png": {
+      "used_by": [
+        "04_quad_portal.filled.json:slots.top_left"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"TH_NZOTH\"  # then extract --match \"TH_NZOTH\" and save as TH_NZOTH.png",
+      "sha256": "f8173d4a89d7b8170e8cbd73d835d4a45324d615ae5fc88acc31d7fe7654e017",
+      "bytes": 1089475
+    },
+    "${PSD_COVER_BANK}/shared-props/heroes-live/old-gods/TH_YOGGSARON.png": {
+      "used_by": [
+        "04_quad_portal.filled.json:slots.bottom_right"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"TH_YOGGSARON\"  # then extract --match \"TH_YOGGSARON\" and save as TH_YOGGSARON.png",
+      "sha256": "c44d06d88a55108bd9b8dc45cf2a349f8e7ebeb27ef6d1a926a3b25694b7b54f",
+      "bytes": 1181839
+    },
+    "${PSD_COVER_BANK}/shared-props/vfx_lightning_cyan.png": {
+      "used_by": [
+        "05_diagonal_clash.filled.json:slots.vfx_clash"
+      ],
+      "restore": "python psd/scripts/hs_client_assets.py search --query \"vfx_lightning_cyan\"  # then extract --match \"vfx_lightning_cyan\" and save as vfx_lightning_cyan.png",
+      "sha256": "30717abdb12c61602af1d4049bd7f8773de5a7b336620b4fa94c28dbd4aca9fa",
+      "bytes": 18242
+    }
+  }
+}

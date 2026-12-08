@@ -1,0 +1,42 @@
+{
+  "template_type": "anchor-chains",
+  "slug": "12_anchor_chains",
+  "title": "Криволинейные якорные цепи / S-дуги — Пират Воин (Стандарт, Патч 37.2)",
+  "genre": "deck_guide",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit",
+  "chrome": {
+    "class": "warrior",
+    "vip": false,
+    "wild": false,
+    "shadow_opacity": 0.08
+  },
+  "slots": {
+    "center": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/12_pirates_CAP_106_wiki_full.jpg",
+      "headroom_ratio": 0.1225,
+      "ax": 0.5,
+      "ay": 0.0
+    },
+    "left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/12_pirates_CAP_107_wiki_full.jpg",
+      "crop_bottom": 0.09,
+      "ax": 0.5,
+      "ay": 0.14
+    },
+    "right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/12_pirates_CAP_104_wiki_full.jpg",
+      "ax": 0.5,
+      "ay": 0.35
+    }
+  },
+  "options": {
+    "left_rim_color": "#38bdf8",
+    "center_rim_color": "#fb923c",
+    "right_rim_color": "#ffa538",
+    "ribbon_width": 31,
+    "trench_width": 24,
+    "sparks": true,
+    "sparks_opacity": 0.8
+  }
+}

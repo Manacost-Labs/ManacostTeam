@@ -17,3 +17,5 @@
 python -m unittest discover -s tests -p "test_psd_team.py"
 python tools/build_team_skills.py --check
 ```
+
+При правке общего кода шаблонов (`cover_templates.py`: шапка, орнаменты, ленты, загрузка слотов) дополнительно прогони визуальную регрессию всех 12 эталонов по [examples/README.md](examples/README.md): `cover_templates.py regress psd/examples/specs/*.json --out-dir build/cover-regress`. Каждое `drift` разбери по `*_diff.jpg`. Новый эталон принимай через `--accept` только после просмотра свежего рендера.

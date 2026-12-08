@@ -1,0 +1,50 @@
+{
+  "template_type": "prism-shards",
+  "slug": "09_prism_shards",
+  "title": "Аберрации 15-го сезона (Тир-1 меты): Гур'ша, Тень сомнения и Безликие",
+  "genre": "battlegrounds",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "chrome": {
+    "mode": "battlegrounds"
+  },
+  "slots": {
+    "bg": {
+      "path": "${PSD_COVER_BANK}/shared-props/PETFX16_Nzoth_BG.png"
+    },
+    "center": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/09_aberrations_mindbending_recruiter_BG36_312.jpg",
+      "ax": 0.5,
+      "ay": 0.0
+    },
+    "top_left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/09_aberrations_faceless_operative_BG36_308.jpg",
+      "ax": 0.5,
+      "ay": 0.14
+    },
+    "bottom_left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/09_aberrations_abyssal_envoy_BG36_311.jpg",
+      "ax": 0.5,
+      "ay": 0.16
+    },
+    "top_right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/09_aberrations_mindbender_ghur_sha_BG36_097.jpg",
+      "ax": 0.5,
+      "ay": 0.14
+    },
+    "bottom_right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/09_aberrations_the_shadow_of_doubt_BG36_109.jpg",
+      "ax": 0.5,
+      "ay": 0.14,
+      "crop_bottom": 0.05
+    }
+  },
+  "options": {
+    "primary_color": "#a855f7",
+    "secondary_color": "#38bdf8",
+    "accent_color": "#4ade80",
+    "bg_blur": 3.0,
+    "bg_darken": 135,
+    "seed": 919
+  },
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit"
+}

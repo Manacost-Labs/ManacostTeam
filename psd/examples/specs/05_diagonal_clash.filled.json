@@ -1,0 +1,44 @@
+{
+  "template_type": "diagonal-clash",
+  "slug": "05_diagonal_clash",
+  "title": "Демоны против Элементалей (15-й сезон): Тихондрий vs Воздушный призрак",
+  "genre": "battlegrounds",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "chrome": {
+    "mode": "battlegrounds"
+  },
+  "slots": {
+    "left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/05_clash_demon_elem_tichondrius_BG26_523.jpg",
+      "ax": 0.46,
+      "ay": 0.14,
+      "crop_bottom": 0.12
+    },
+    "right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/05_clash_demon_elem_air_revenant_BG34_858.jpg",
+      "ax": 0.52,
+      "ay": 0.16
+    },
+    "vfx_clash": {
+      "path": "${PSD_COVER_BANK}/shared-props/vfx_lightning_cyan.png",
+      "w": 220,
+      "h": 560
+    },
+    "vfx_shockwave": {
+      "path": "${PSD_COVER_BANK}/shared-props/FX_shockwave_arcane.png",
+      "size": 250
+    }
+  },
+  "options": {
+    "top_x": 692,
+    "bot_x": 484,
+    "impact_x": 588,
+    "impact_y": 344,
+    "jagged": 7.0,
+    "left_color": "#4ade80",
+    "right_color": "#38bdf8",
+    "core_color": "#fff7d6",
+    "seed": 515
+  },
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit"
+}

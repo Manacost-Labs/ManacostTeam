@@ -1,0 +1,52 @@
+{
+  "template_type": "cutout-diorama",
+  "slug": "10_cutout_diorama",
+  "title": "Как играть драконами на Полях сражений (15 сезон — бесшовная диорама)",
+  "genre": "battlegrounds",
+  "master_psd": "${PSD_MASTER_PSD}",
+  "chrome": {
+    "mode": "battlegrounds"
+  },
+  "slots": {
+    "bg": {
+      "path": "${PSD_COVER_BANK}/shared-props/PETFX_07_Ysera_EndOfGame_Background.png",
+      "ax": 0.5,
+      "ay": 0.42
+    },
+    "left": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/02_dragons_persistent_poet_BG29_813.jpg",
+      "w": 520,
+      "ax": 0.34,
+      "ay": 0.14,
+      "crop_bottom": 0.14,
+      "crop_right": 0.08,
+      "feather_right": 140
+    },
+    "right": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/02_dragons_razorgore__the_untamed_BGS_036.jpg",
+      "w": 545,
+      "ax": 0.62,
+      "ay": 0.18,
+      "feather_left": 145
+    },
+    "center": {
+      "path": "${PSD_COVER_BANK}/native-hd-library/02_dragons_fire_forged_evoker_BG32_822.jpg",
+      "w": 540,
+      "cx": 588,
+      "ax": 0.5,
+      "ay": 0.02,
+      "feather_left": 118,
+      "feather_right": 118
+    }
+  },
+  "options": {
+    "blend_mode": "painterly",
+    "glow_color": "#38bdf8",
+    "accent_color": "#fbbf24",
+    "bg_blur": 1.6,
+    "bg_darken": 34,
+    "dragon_corners": false,
+    "seed": 1015
+  },
+  "frame_kit": "${PSD_COVER_BANK}/shared-props/frame-kit"
+}
