@@ -1,0 +1,236 @@
+{
+  "benchmark": "MEB-2.0",
+  "date_utc": "2026-12-11",
+  "tasks": 112,
+  "by_task": {
+    "edit_style": 42,
+    "restructure_raw": 21,
+    "titles_headings": 8,
+    "no_op": 25,
+    "invariants": 16
+  },
+  "bench_sha256": "0cff9fb8514410bb4d8c0bcaad98bb27b541b8871faf161872b9091a5c0b3e06",
+  "scorer_sha256": "b67e68adb2649ec9140a8cb9c23fc2b04950096de6434c90e4fa4b90f9d499df",
+  "models": [
+    {
+      "id": "gemma4_12b_v4c_dpo",
+      "label": [
+        "Manacost",
+        "12B v4c"
+      ],
+      "coverage": 112,
+      "mes": 95.3,
+      "mes_ci95": [
+        92.6,
+        97.6
+      ],
+      "passed": 90,
+      "prr": 80.4,
+      "prr_ci95": [
+        73.2,
+        87.5
+      ],
+      "without_cliches": 92,
+      "checked_for_cliches": 96,
+      "cliche_free_pct": 95.8,
+      "by_task": {
+        "edit_style": 96.7,
+        "restructure_raw": 94.2,
+        "titles_headings": 80.4,
+        "no_op": 98.9,
+        "invariants": 100.0
+      },
+      "diagnostics": {
+        "no_cards": {
+          "passed": 98,
+          "mes": 96.3
+        },
+        "no_autojunk": {
+          "passed": 91,
+          "mes": 96.6
+        },
+        "both": {
+          "passed": 100,
+          "mes": 97.6
+        }
+      },
+      "run_sha256": "93854b484f8a884bd12dc35ae03ad4729edf9ddfefbea00b1e8fb3b871d0ec64"
+    },
+    {
+      "id": "opus_5_5",
+      "label": [
+        "Opus",
+        "5.5"
+      ],
+      "coverage": 112,
+      "mes": 96.0,
+      "mes_ci95": [
+        94.1,
+        97.8
+      ],
+      "passed": 88,
+      "prr": 78.6,
+      "prr_ci95": [
+        71.4,
+        86.6
+      ],
+      "without_cliches": 96,
+      "checked_for_cliches": 96,
+      "cliche_free_pct": 100.0,
+      "by_task": {
+        "edit_style": 96.0,
+        "restructure_raw": 91.3,
+        "titles_headings": 100.0,
+        "no_op": 99.1,
+        "invariants": 93.8
+      },
+      "diagnostics": {
+        "no_cards": {
+          "passed": 103,
+          "mes": 97.8
+        },
+        "no_autojunk": {
+          "passed": 88,
+          "mes": 96.0
+        },
+        "both": {
+          "passed": 103,
+          "mes": 97.8
+        }
+      },
+      "run_sha256": "8c609f79a402ca524f46085bbb3061715e965f61e1710b0488d5a5cb26fa0e7b"
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "label": [
+        "GPT-6.2",
+        "Sol"
+      ],
+      "coverage": 112,
+      "mes": 83.8,
+      "mes_ci95": [
+        79.4,
+        87.6
+      ],
+      "passed": 51,
+      "prr": 45.5,
+      "prr_ci95": [
+        37.5,
+        54.5
+      ],
+      "without_cliches": 96,
+      "checked_for_cliches": 96,
+      "cliche_free_pct": 100.0,
+      "by_task": {
+        "edit_style": 90.6,
+        "restructure_raw": 86.2,
+        "titles_headings": 81.8,
+        "no_op": 63.5,
+        "invariants": 93.8
+      },
+      "diagnostics": {
+        "no_cards": {
+          "passed": 80,
+          "mes": 87.7
+        },
+        "no_autojunk": {
+          "passed": 52,
+          "mes": 84.4
+        },
+        "both": {
+          "passed": 81,
+          "mes": 88.4
+        }
+      },
+      "run_sha256": "a31a34749cca9c38dd158c214b37c8ca5036bf0378fb64c0726ccf5ec076a1c2"
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "label": [
+        "GPT-6.2",
+        "Astra"
+      ],
+      "coverage": 112,
+      "mes": 88.5,
+      "mes_ci95": [
+        84.7,
+        91.7
+      ],
+      "passed": 58,
+      "prr": 51.8,
+      "prr_ci95": [
+        42.9,
+        60.7
+      ],
+      "without_cliches": 96,
+      "checked_for_cliches": 96,
+      "cliche_free_pct": 100.0,
+      "by_task": {
+        "edit_style": 91.4,
+        "restructure_raw": 85.2,
+        "titles_headings": 72.8,
+        "no_op": 87.1,
+        "invariants": 93.8
+      },
+      "diagnostics": {
+        "no_cards": {
+          "passed": 86,
+          "mes": 92.1
+        },
+        "no_autojunk": {
+          "passed": 59,
+          "mes": 89.1
+        },
+        "both": {
+          "passed": 87,
+          "mes": 92.7
+        }
+      },
+      "run_sha256": "0dc8c69d189b28504eefd6f3c5357b01fb95da25191a17b8f0bbd5a17877cadd"
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "label": [
+        "GPT-6.3",
+        "Astra"
+      ],
+      "coverage": 112,
+      "mes": 89.2,
+      "mes_ci95": [
+        85.4,
+        92.8
+      ],
+      "passed": 63,
+      "prr": 56.2,
+      "prr_ci95": [
+        46.4,
+        66.1
+      ],
+      "without_cliches": 96,
+      "checked_for_cliches": 96,
+      "cliche_free_pct": 100.0,
+      "by_task": {
+        "edit_style": 92.9,
+        "restructure_raw": 86.5,
+        "titles_headings": 90.9,
+        "no_op": 81.0,
+        "invariants": 93.8
+      },
+      "diagnostics": {
+        "no_cards": {
+          "passed": 90,
+          "mes": 92.8
+        },
+        "no_autojunk": {
+          "passed": 63,
+          "mes": 89.2
+        },
+        "both": {
+          "passed": 90,
+          "mes": 92.8
+        }
+      },
+      "run_sha256": "67590de0601ae439b85f7a060d869275b5411ffe1349d9a8a55ecc2d9d7c3449"
+    }
+  ]
+}

@@ -17,6 +17,12 @@ cd ManacostTeam
 python tools/check.py --list
 ```
 
+## Как модели редактируют тексты о Hearthstone
+
+В [Manacost Editor Benchmark 2.0](docs/benchmarks/meb-2.0/README.md) пять моделей выполнили по 112 заданий. В отчёте есть разбивка по типам правок и проверка того, как поиск названий карт влияет на результаты.
+
+[![Сравнение Manacost 12B v4c, Opus 5.5 и трёх моделей GPT по общему баллу, доле пройденных заданий и текстам без клише](docs/benchmarks/meb-2.0/results.svg)](docs/benchmarks/meb-2.0/README.md)
+
 ## Структура
 
 ```text

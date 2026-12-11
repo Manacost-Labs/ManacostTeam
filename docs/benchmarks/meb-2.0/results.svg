@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1880 1000" role="img" aria-labelledby="title description">
+<title id="title">Manacost Editor Benchmark · 112 заданий</title><desc id="description">Общий балл. Manacost 12B v4c 95.3, Opus 5.5 96.0, GPT-6.2 Sol 83.8, GPT-6.2 Astra 88.5, GPT-6.3 Astra 89.2. Все проверки. Manacost 12B v4c 80.4, Opus 5.5 78.6, GPT-6.2 Sol 45.5, GPT-6.2 Astra 51.8, GPT-6.3 Astra 56.2. Без штампов. Manacost 12B v4c 95.8, Opus 5.5 100.0, GPT-6.2 Sol 100.0, GPT-6.2 Astra 100.0, GPT-6.3 Astra 100.0.</desc>
+<defs>
+<linearGradient id="ribbon" x1="0.27" y1="0" x2="0.57" y2="1">
+ <stop stop-color="#ff448d"/><stop offset=".38" stop-color="#ff7641"/>
+ <stop offset=".65" stop-color="#4476fc"/><stop offset="1" stop-color="#8548f7"/>
+</linearGradient>
+<radialGradient id="glow" cx=".2" cy=".43" r=".29" gradientTransform="translate(-.6 0) scale(4 1)">
+ <stop stop-color="#ff952b"/><stop offset=".55" stop-color="#ff8035" stop-opacity=".85"/>
+ <stop offset="1" stop-color="#ff8035" stop-opacity="0"/>
+</radialGradient>
+</defs>
+<rect x="3" y="3" width="1874" height="994" rx="18" fill="#fff"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<path d="M75 100 L84 62 100 90 119 62 125 100" fill="none" stroke="url(#ribbon)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="147" y="94" font-size="36" font-weight="700" letter-spacing="-1.3" text-anchor="start" fill="#101115">Manacost Labs</text>
+<text x="1808" y="91" font-size="23" font-weight="400" letter-spacing="0" text-anchor="end" fill="#52545c">Manacost Editor Benchmark 2.0    /    112 заданий    /    11 декабря 2026</text>
+<text x="73" y="205" font-size="51" font-weight="800" letter-spacing="-2" text-anchor="start" fill="#101115">Общий балл</text>
+<text x="73" y="249" font-size="23" font-weight="400" letter-spacing="-0.45" text-anchor="start" fill="#52545c">Средний балл MES из 100</text>
+<path d="M73 713h536" stroke="#ececef" stroke-width="1.5"/>
+<text x="63" y="719" font-size="17" font-weight="400" letter-spacing="0" text-anchor="end" fill="#777984">0</text>
+<path d="M73 531h9" stroke="#cbccd0" stroke-width="1.5"/>
+<text x="63" y="537" font-size="17" font-weight="400" letter-spacing="0" text-anchor="end" fill="#777984">50</text>
+<path d="M73 349h9" stroke="#ececef" stroke-width="1.5"/>
+<text x="63" y="355" font-size="17" font-weight="400" letter-spacing="0" text-anchor="end" fill="#777984">100</text>
+<path d="M73 712 V377.11 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="#e7e7e3"/>
+<text x="121" y="351.108" font-size="28" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#565762">95,3</text>
+<text x="121" y="752" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">Manacost</text>
+<text x="121" y="778" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">12B v4c</text>
+<path d="M183 712 V374.56 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#ribbon)"/>
+<path d="M183 712 V374.56 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#glow)"/>
+<text x="231" y="348.56" font-size="33" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#101115">96,0</text>
+<text x="231" y="752" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">Opus</text>
+<text x="231" y="778" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">5.5</text>
+<path d="M293 712 V418.97 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="#e7e7e3"/>
+<text x="341" y="392.968" font-size="28" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#565762">83,8</text>
+<text x="341" y="752" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">GPT-6.2</text>
+<text x="341" y="778" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">Sol</text>
+<path d="M403 712 V401.86 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="#e7e7e3"/>
+<text x="451" y="375.86" font-size="28" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#565762">88,5</text>
+<text x="451" y="752" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">GPT-6.2</text>
+<text x="451" y="778" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">Astra</text>
+<path d="M513 712 V399.31 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="#e7e7e3"/>
+<text x="561" y="373.312" font-size="28" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#565762">89,2</text>
+<text x="561" y="752" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">GPT-6.3</text>
+<text x="561" y="778" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">Astra</text>
+<text x="668" y="205" font-size="51" font-weight="800" letter-spacing="-2" text-anchor="start" fill="#101115">Все проверки</text>
+<text x="668" y="249" font-size="23" font-weight="400" letter-spacing="-0.45" text-anchor="start" fill="#52545c">Задания без замечаний, %</text>
+<path d="M668 713h536" stroke="#ececef" stroke-width="1.5"/>
+<path d="M668 531h9" stroke="#cbccd0" stroke-width="1.5"/>
+<path d="M668 349h9" stroke="#ececef" stroke-width="1.5"/>
+<path d="M668 712 V431.34 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#ribbon)"/>
+<path d="M668 712 V431.34 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#glow)"/>
+<text x="716" y="405.344" font-size="33" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#101115">80,4</text>
+<text x="716" y="752" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">Manacost</text>
+<text x="716" y="778" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">12B v4c</text>
+<path d="M778 712 V437.90 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="#e7e7e3"/>
+<text x="826" y="411.896" font-size="28" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#565762">78,6</text>
+<text x="826" y="752" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">Opus</text>
+<text x="826" y="778" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">5.5</text>
+<path d="M888 712 V558.38 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="#e7e7e3"/>
+<text x="936" y="532.38" font-size="28" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#565762">45,5</text>
+<text x="936" y="752" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">GPT-6.2</text>
+<text x="936" y="778" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">Sol</text>
+<path d="M998 712 V535.45 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="#e7e7e3"/>
+<text x="1046" y="509.448" font-size="28" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#565762">51,8</text>
+<text x="1046" y="752" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">GPT-6.2</text>
+<text x="1046" y="778" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">Astra</text>
+<path d="M1108 712 V519.43 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="#e7e7e3"/>
+<text x="1156" y="493.432" font-size="28" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#565762">56,2</text>
+<text x="1156" y="752" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">GPT-6.3</text>
+<text x="1156" y="778" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">Astra</text>
+<text x="1263" y="205" font-size="51" font-weight="800" letter-spacing="-2" text-anchor="start" fill="#101115">Без штампов</text>
+<text x="1263" y="249" font-size="23" font-weight="400" letter-spacing="-0.45" text-anchor="start" fill="#52545c">Доля среди 96 текстов, %</text>
+<path d="M1263 713h536" stroke="#ececef" stroke-width="1.5"/>
+<path d="M1263 531h9" stroke="#cbccd0" stroke-width="1.5"/>
+<path d="M1263 349h9" stroke="#ececef" stroke-width="1.5"/>
+<path d="M1263 712 V375.29 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="#e7e7e3"/>
+<text x="1311" y="349.288" font-size="28" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#565762">95,8</text>
+<text x="1311" y="752" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">Manacost</text>
+<text x="1311" y="778" font-size="20" font-weight="400" letter-spacing="-0.4" text-anchor="middle" fill="#4c4e55">12B v4c</text>
+<path d="M1373 712 V360.00 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#ribbon)"/>
+<path d="M1373 712 V360.00 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#glow)"/>
+<text x="1421" y="334" font-size="33" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#101115">100,0</text>
+<text x="1421" y="752" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">Opus</text>
+<text x="1421" y="778" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">5.5</text>
+<path d="M1483 712 V360.00 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#ribbon)"/>
+<path d="M1483 712 V360.00 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#glow)"/>
+<text x="1531" y="334" font-size="33" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#101115">100,0</text>
+<text x="1531" y="752" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">GPT-6.2</text>
+<text x="1531" y="778" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">Sol</text>
+<path d="M1593 712 V360.00 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#ribbon)"/>
+<path d="M1593 712 V360.00 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#glow)"/>
+<text x="1641" y="334" font-size="33" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#101115">100,0</text>
+<text x="1641" y="752" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">GPT-6.2</text>
+<text x="1641" y="778" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">Astra</text>
+<path d="M1703 712 V360.00 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#ribbon)"/>
+<path d="M1703 712 V360.00 q0 -11 11 -11 h74 q11 0 11 11 V712 Z" fill="url(#glow)"/>
+<text x="1751" y="334" font-size="33" font-weight="700" letter-spacing="-0.7" text-anchor="middle" fill="#101115">100,0</text>
+<text x="1751" y="752" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">GPT-6.3</text>
+<text x="1751" y="778" font-size="20" font-weight="700" letter-spacing="-0.4" text-anchor="middle" fill="#101115">Astra</text>
+<path d="M73 833H1808" stroke="#dedee0" stroke-width="1.5"/>
+<text x="73" y="893" font-size="25" font-weight="700" letter-spacing="-0.5" text-anchor="start" fill="#101115">Правка стиля</text>
+<text x="73" y="931" font-size="22" font-weight="400" letter-spacing="0" text-anchor="start" fill="#52545c">42 задания</text>
+<text x="425" y="893" font-size="25" font-weight="700" letter-spacing="-0.5" text-anchor="start" fill="#101115">Сырые заметки</text>
+<text x="425" y="931" font-size="22" font-weight="400" letter-spacing="0" text-anchor="start" fill="#52545c">21 задание</text>
+<text x="777" y="893" font-size="25" font-weight="700" letter-spacing="-0.5" text-anchor="start" fill="#101115">Заголовки</text>
+<text x="777" y="931" font-size="22" font-weight="400" letter-spacing="0" text-anchor="start" fill="#52545c">8 заданий</text>
+<text x="1129" y="893" font-size="25" font-weight="700" letter-spacing="-0.5" text-anchor="start" fill="#101115">Чистый текст</text>
+<text x="1129" y="931" font-size="22" font-weight="400" letter-spacing="0" text-anchor="start" fill="#52545c">25 заданий</text>
+<text x="1481" y="893" font-size="25" font-weight="700" letter-spacing="-0.5" text-anchor="start" fill="#101115">Языковые правила</text>
+<text x="1481" y="931" font-size="22" font-weight="400" letter-spacing="0" text-anchor="start" fill="#52545c">16 заданий</text>
+</g></svg>
