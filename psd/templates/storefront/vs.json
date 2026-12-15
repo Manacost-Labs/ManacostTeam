@@ -1,0 +1,12 @@
+{
+  "layout": "vs",
+  "issue": 364,
+  "chrome": "vs.png",
+  "font": "HSDisplay.otf",
+  "crystal": "GenFX_Mana_Glow_Proposed.png",
+  "art": {
+    "left":   {"name": "Айя", "file": "art/JAIL_504_wiki_full.jpg", "width": 1170, "x": -393, "y": -5},
+    "center": {"name": "Повар Нез’рек", "file": "art/JAIL_860_wiki_full.jpg", "width": 1242, "x": -4, "y": -176},
+    "right":  {"name": "Граб’Зи", "file": "art/JAIL_800_wiki_full.jpg", "width": 1152, "x": 404, "y": -110}
+  }
+}

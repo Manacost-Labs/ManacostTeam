@@ -1,0 +1,12 @@
+{
+  "layout": "guide",
+  "title": ["РЕНО", "ЧЕРНОКНИЖНИК"],
+  "subtitle": "ГАЙД ПО КОЛОДЕ · 40 КАРТ",
+  "chrome": "warlock.png",
+  "font": "HSDisplay.otf",
+  "crystal": "GenFX_Mana_Glow_Proposed.png",
+  "art": {
+    "left":  {"name": "Принц Ренатал", "file": "art/REV_018_wiki_full.jpg", "width": 1426, "x": -460, "y": -80},
+    "right": {"name": "Одинокий рейнджер Рено", "file": "art/WW_0700_wiki_full.jpg", "width": 1445, "x": -6, "y": -105}
+  }
+}

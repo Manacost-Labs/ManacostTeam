@@ -481,6 +481,28 @@ class PSDTeamClientAssetsTests(unittest.TestCase):
                 self.assertEqual(rgba.getpixel((6, 6)), (160, 40, 210, 255))
 
 
+class StorefrontTemplateTests(unittest.TestCase):
+    def test_square_presets(self):
+        presets = ROOT / "psd" / "templates" / "storefront"
+        for layout, slots in (("vs", {"left", "center", "right"}), ("guide", {"left", "right"})):
+            with self.subTest(layout=layout):
+                spec = json.loads((presets / f"{layout}.json").read_text(encoding="utf-8"))
+                self.assertEqual(spec["layout"], layout)
+                self.assertEqual(set(spec["art"]), slots)
+                self.assertEqual(spec["font"], "HSDisplay.otf")
+                if layout == "vs":
+                    self.assertGreater(spec["issue"], 0)
+                    self.assertEqual(spec["chrome"], "vs.png")
+                else:
+                    self.assertIn(len(spec["title"]), (1, 2))
+                base = spec["art"].get("center", spec["art"]["right"])
+                self.assertLessEqual(base["x"], 0)
+                self.assertGreaterEqual(base["x"] + base["width"], 1200)
+                for slot in spec["art"].values():
+                    self.assertLessEqual(slot["y"], 0)
+                    self.assertFalse(Path(slot["file"]).is_absolute())
+
+
 class PSDTeamCoverTemplatesTests(unittest.TestCase):
     def test_all_eleven_starter_templates_exist_and_parse(self):
         tdir = cover_templates.find_templates_dir()
