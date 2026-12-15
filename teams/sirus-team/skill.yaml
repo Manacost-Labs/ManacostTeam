@@ -1,0 +1,4 @@
+name: sirus-team
+version: "1.0.0"
+team: SirusTeam
+entrypoint: SKILL.md

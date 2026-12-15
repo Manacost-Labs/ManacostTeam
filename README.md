@@ -6,6 +6,8 @@
 
 ## Быстрый старт
 
+- **Реклама Sirus** — `/sirus-team <ссылка на новость>` для поста и обложки или `$sirus-team только PSD <тема>`. [SirusTeam](teams/sirus-team/SKILL.md) использует локальные ассеты, собирает квадрат без рамки и сохраняет слои в PSD.
+
 - **Подготовить статью в Codex** — вызовите `$manacost-publish` с темой или ссылкой. Отдельный API модели не нужен. [Запуск публикационного процесса](docs/PUBLICATION_QUICKSTART.md).
 - **Запустить специализированный сценарий** — [мета-отчёт ладдера](skills/meta-report/SKILL.md), [мета-отчёт Полей сражений](skills/bg-meta-report/SKILL.md), [фан-колоды](skills/funmeta/SKILL.md), [гайд по герою](skills/battlegrounds-hero-guides/SKILL.md).
 - **Установить навыки или сервер** — [Codex, Claude, серверный API и WordPress](docs/INSTALL.md). Для редакторских инструментов в браузере есть отдельная [Studio](studio/README.md).

@@ -1,0 +1,4 @@
+interface:
+  display_name: "SirusTeam"
+  short_description: "Рекламные посты и многослойные PSD для Sirus"
+  default_prompt: "Используй $sirus-team для рекламного поста и обложки Sirus по приложенной новости."

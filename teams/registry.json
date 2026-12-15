@@ -583,7 +583,24 @@
           "destination": "templates"
         }
       ]
+    },
+    {
+      "name": "sirus-team",
+      "team": "SirusTeam",
+      "module": "marketing",
+      "version": "1.0.0",
+      "source": "teams/sirus-team",
+      "resources": [
+        {
+          "source": "psd/scripts/photocraft_bridge.py",
+          "destination": "scripts/photocraft_bridge.py"
+        },
+        {
+          "source": "svg/hearthstone-svg-charts/assets/fonts/HSDisplay.otf",
+          "destination": "assets/HSDisplay.otf"
+        }
+      ]
     }
   ],
-  "release_version": "1.20.53"
+  "release_version": "1.20.54"
 }

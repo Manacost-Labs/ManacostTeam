@@ -18,8 +18,8 @@ class TeamPackageTests(unittest.TestCase):
         import build_team_skills as builder
 
         entries = builder.load_registry(ROOT)
-        self.assertEqual(len(entries), 13)
-        self.assertEqual(len({entry["team"] for entry in entries}), 8)
+        self.assertEqual(len(entries), 14)
+        self.assertEqual(len({entry["team"] for entry in entries}), 9)
         self.assertIn("card-shortcodes", {entry["name"] for entry in entries})
         self.assertIn("article-seo", {entry["name"] for entry in entries})
         self.assertIn("article-titles", {entry["name"] for entry in entries})
@@ -215,6 +215,28 @@ with tempfile.TemporaryDirectory() as temporary:
         self.assertIn(process.returncode, codes, process.stdout + process.stderr)
         return process
 
+    def test_sirus_portable_assets_and_external_library(self):
+        skill = self.unpacked / "sirus-team"
+        self.assertTrue((skill / "scripts/photocraft_bridge.py").is_file())
+        self.assertFalse(list(skill.rglob("*.webp")))
+        root = self.root / "example-sirus"
+        root.mkdir()
+        for name in ("logos/logo.98c_aosu.svg", "pve/scene.webp"):
+            path = root / name
+            path.parent.mkdir()
+            path.touch()
+        result = self.run_helper(
+            "sirus-team", "scripts/cover.py", "--check", "--assets", root,
+            "--scene", "pve/scene.webp",
+        )
+        files = json.loads(result.stdout)["files"]
+        self.assertEqual(Path(files["font"]), (skill / "assets/HSDisplay.otf").resolve())
+        self.assertEqual(Path(files["scene"]), (root / "pve/scene.webp").resolve())
+        self.run_helper(
+            "sirus-team", "scripts/cover.py", "--check", "--assets", root,
+            "--scene", "../other.webp", codes=(2,),
+        )
+
     def test_real_archives_checksums_manifests_and_all_workflow_links(self):
         import build_team_skills as builder
 
@@ -246,7 +268,7 @@ with tempfile.TemporaryDirectory() as temporary:
             (plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
         )
         self.assertEqual(portable["name"], claude["name"])
-        self.assertEqual(len(list((plugin / "skills").glob("*/SKILL.md"))), 13)
+        self.assertEqual(len(list((plugin / "skills").glob("*/SKILL.md"))), 14)
 
     def test_editor_config_and_audit_work_without_repository_or_installed_dependencies(
         self,

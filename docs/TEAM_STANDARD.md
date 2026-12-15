@@ -2,7 +2,7 @@
 
 Основной Git-репозиторий — https://github.com/Manacost-Labs/ManacostTeam. Основная локальная рабочая копия — `C:\Users\zulut\Documents\ManacostTeam-unified`. Соседняя папка ManacostTeam сохраняется как источник прежних рабочих копий и локальных материалов; её команды должны направлять работу в основной репозиторий.
 
-Восемь направлений: EditorTeam, ResearchTeam, SVGTeam, PSDTeam, TranslateTeam, XMLTeam, JobTeam и MarketingTeam. У модулей остаются собственные зависимости, инструменты и тесты. Общими являются карта команд, упаковка переносимых навыков и правила передачи результата.
+Девять направлений: EditorTeam, ResearchTeam, SVGTeam, PSDTeam, TranslateTeam, XMLTeam, JobTeam, MarketingTeam и SirusTeam. SirusTeam специализируется на рекламе Sirus в модуле marketing и использует PhotoCraft из PSDTeam. У модулей остаются собственные зависимости, инструменты и тесты. Общими являются карта команд, упаковка переносимых навыков и правила передачи результата.
 
 ## Терминология Полей сражений
 
