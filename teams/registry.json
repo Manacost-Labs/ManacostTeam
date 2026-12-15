@@ -588,7 +588,7 @@
       "name": "sirus-team",
       "team": "SirusTeam",
       "module": "marketing",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "source": "teams/sirus-team",
       "resources": [
         {
@@ -602,5 +602,5 @@
       ]
     }
   ],
-  "release_version": "1.20.54"
+  "release_version": "1.20.55"
 }

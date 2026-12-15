@@ -219,6 +219,7 @@ with tempfile.TemporaryDirectory() as temporary:
         skill = self.unpacked / "sirus-team"
         self.assertTrue((skill / "scripts/photocraft_bridge.py").is_file())
         self.assertFalse(list(skill.rglob("*.webp")))
+        self.assertIn("https://sirus.cc/hsmanacost", (skill / "SKILL.md").read_text(encoding="utf-8"))
         root = self.root / "example-sirus"
         root.mkdir()
         for name in ("logos/logo.98c_aosu.svg", "pve/scene.webp"):
